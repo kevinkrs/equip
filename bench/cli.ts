@@ -3,7 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { ensureImage, LIMITS, platform } from "./image";
-import { benchRun, RUN_TIMEOUT, RUNS_DIR } from "./run";
+import { benchMarker, checkUsage, PILOT, pilotGates, pilotPlan } from "./pilot";
+import { benchRun, prepare, RUN_TIMEOUT, RUNS_DIR } from "./run";
 import { must, sh, yieldToSignals } from "./sh";
 import {
 	actualImage,
@@ -30,10 +31,17 @@ import { benchTokens } from "./tokens";
 //                                        claude -p per task × arm × rep in the sandbox, graded offline; needs BENCH_CREDENTIAL.
 //                                        --claude-bin swaps in a fake claude (tests only).
 // bun bench tokens <run-id>              telemetry tokens against modelUsage, 2% per run and token type
+// bun bench pilot [--tasks a,b] [--usage-file f] [--force] [--arm-b-file f] [--claude-bin f]
+//                                        gold, then the pilot plan in one run, then tokens; prints the four gates.
+//                                        Refuses unless the usage file (or BENCH_USAGE_FILE) reads seven_day_pct under 30.
+// bun bench marker --arm-b-file f [--claude-bin f]
+//                                        one Haiku run that must answer with a nonce appended to arm B's prompt
 // The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
 const usage =
 	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr> | bench sandbox-check\n" +
-	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path] | bench tokens <run-id>";
+	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path] | bench tokens <run-id>\n" +
+	"  | bench pilot [--tasks a,b] [--usage-file path] [--force] [--timeout seconds] [--arm-b-file path] [--claude-bin path]\n" +
+	"  | bench marker --arm-b-file path [--claude-bin path]";
 
 // Test env per Actual package, from each package's own "test" script.
 const ACTUAL_TEST_ENV: Record<string, string> = {
@@ -46,8 +54,13 @@ const ACTUAL_TEST_ENV: Record<string, string> = {
 const DEFAULT_TIMEOUT = 600;
 // spawnSync blocks the event loop, so a SIGINT is handled at the next yield, after the
 // running container has finished and its finally has removed it. Only gold and import
-// register this: sandbox-check has its own handler that tears the sandbox down.
-const exitOnSigint = () => process.on("SIGINT", () => process.exit(130));
+// register this: sandbox-check has its own handler that tears the sandbox down, and pilot
+// removes it before its sandbox starts.
+const exitOnSigint = () => {
+	const exit = () => process.exit(130);
+	process.on("SIGINT", exit);
+	return () => process.off("SIGINT", exit);
+};
 
 /**
  * Applies a patch in a fresh offline container, then runs the task's test_cmd, both under
@@ -114,6 +127,15 @@ const gold = async (t: Task, seconds?: number): Promise<GoldRow> => {
 		`${t.id}: before ${row.before ? "ok" : "WRONG"}, after ${row.after ? "ok" : "WRONG"}, ${row.seconds.toFixed(1)} s`,
 	);
 	return row;
+};
+
+const goldRows = async (tasks: Task[], seconds?: number) => {
+	const rows: GoldRow[] = [];
+	for (const t of tasks) {
+		await yieldToSignals();
+		rows.push(await gold(t, seconds));
+	}
+	return rows;
 };
 
 const write = (t: Task) => {
@@ -206,6 +228,8 @@ const args = (() => {
 				reps: { type: "string" },
 				"arm-b-file": { type: "string" },
 				"claude-bin": { type: "string" },
+				"usage-file": { type: "string" },
+				force: { type: "boolean" },
 			},
 			allowPositionals: true,
 			strict: true,
@@ -238,14 +262,57 @@ try {
 			DEFAULT_TIMEOUT,
 			"--timeout",
 		);
-		const rows: GoldRow[] = [];
-		for (const t of tasks) {
-			await yieldToSignals();
-			rows.push(await gold(t, seconds));
-		}
-		const { text, ok } = goldTable(rows);
+		const { text, ok } = goldTable(await goldRows(tasks, seconds));
 		console.log(text);
 		if (!ok) process.exitCode = 1;
+	} else if (command === "pilot" && !rest.length) {
+		const v = args?.values ?? {};
+		const guard = checkUsage(
+			v["usage-file"] ?? process.env.BENCH_USAGE_FILE,
+			v.force ?? false,
+		);
+		if (!guard.ok) throw new Error(guard.text);
+		console.error(guard.text);
+		const tasks = pickTasks(list(v.tasks));
+		const request = {
+			...PILOT,
+			tasks,
+			timeout: positive(v.timeout, RUN_TIMEOUT, "--timeout"),
+			armBFile: v["arm-b-file"],
+			claudeBin: v["claude-bin"],
+		};
+		// Arm B's file and the credential are checked before gold, which takes minutes.
+		prepare(request);
+		console.error(pilotPlan(tasks).text);
+		const stop = exitOnSigint();
+		const rows = await goldRows(tasks);
+		stop();
+		const g = goldTable(rows);
+		console.error(g.text);
+		if (!g.ok) throw new Error("gold failed: the pilot stops before any run");
+		const runDir = await benchRun(request);
+		const gates = pilotGates({
+			gold: rows,
+			tokens: benchTokens(runDir),
+			csv: readFileSync(join(runDir, "results.csv"), "utf8"),
+		});
+		console.log(`${runDir}\n${gates.text}`);
+		if (!gates.ok) process.exitCode = 1;
+	} else if (command === "marker" && !rest.length) {
+		const v = args?.values ?? {};
+		if (!v["arm-b-file"])
+			throw new Error(
+				"bench marker needs --arm-b-file <path to arm-b/AGENTS.md>",
+			);
+		const m = await benchMarker({
+			task: pickTasks([PILOT.spread.task])[0],
+			armBFile: v["arm-b-file"],
+			claudeBin: v["claude-bin"],
+		});
+		console.log(
+			`marker: ${m.pass ? "pass" : "FAIL"}, nonce ${m.nonce}, result ${JSON.stringify(m.result)}, ${join(m.runDir, "marker", "marker.json")}`,
+		);
+		if (!m.pass) process.exitCode = 1;
 	} else if (
 		command === "import" &&
 		rest[0] === "actual" &&
