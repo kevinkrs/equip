@@ -15,12 +15,12 @@ flowchart LR
     DB -->|live query| UI
     TRIAGE -.->|optional| OTLP[OTLP traces<br/>src/lib/tracing.ts]
     TRIAGE -.->|optional| FILE[JSON-lines trace file]
-    CFG[src/lib/config.ts<br/>settings from the environment] --> TRIAGE
+    CFG[src/lib/config.ts<br/>settings from the environment,<br/>then orca.config.json] --> TRIAGE
 ```
 
 ### Triage (Built)
 
-A triage has four steps, each a span in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the directory the dev server runs from, or `ORCA_REPO`.
+A triage has four steps, each a span in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the git root of the directory the dev server runs from, or `ORCA_REPO`.
 
 1. **`fetch_asana_ticket`** turns a link into the ticket's name and description. The Asana tasks are mock data; plain text is passed through.
 2. **`load_project_profile`** reads the project profile from `.orca/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
@@ -57,7 +57,7 @@ A full-screen canvas with the chain of agents, floating windows for the input an
 
 ### Configuration (Built)
 
-Every setting is an environment variable, documented in `.env.example`. The `ORCA_*` settings are validated in `src/lib/config.ts`; the provider, OpenTelemetry and Convex settings are read by the SDKs, the CLI and the app as they are.
+The team settings live in `orca.config.json` at the repository root, committed; `schema/orca-config-1.json` is its JSON Schema. Each one can be overridden by an environment variable, documented in `.env.example`; precedence is env, then the file, then the built-in default. Keys, endpoints and the Convex URL stay in `.env`. The `ORCA_*` settings and the file are validated in `src/lib/config.ts`; the provider, OpenTelemetry and Convex settings are read by the SDKs, the CLI and the app as they are.
 
 - **The triage model** (`ORCA_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
 - **The harness** (`ORCA_HARNESS`): the Deep Agents harness, or one plain model call.

@@ -38,17 +38,17 @@ The model only assesses. The setup always comes from the rules in `src/lib/agent
 
 ## Run it from inside a project
 
-The triage runs from inside the repository a ticket lands in, so it knows that codebase.
+The triage runs from inside the repository a ticket lands in, so it knows that codebase. `bun link` in a clone of this repo gives an `orca` command (`bun unlink` removes it); `bun <clone>/src/cli.ts` works the same without it.
 
 ```
 cd ~/code/my-project
-bun ~/code/triage/src/cli.ts profile                 # build or refresh the project profile
-bun ~/code/triage/src/cli.ts triage "<link or text>" # triage a ticket against this project
-bun ~/code/triage/src/cli.ts triage "<link or text>" --out=setup.json # also write the setup to a file
+orca profile                                 # build or refresh the project profile
+orca triage "<link or text>"                 # triage a ticket against this project
+orca triage "<link or text>" --out=setup.json # also write the setup to a file
 ```
 
-- **The project profile** is a plain scan of the repository, no model call: stack, package manager, dependencies, areas with their file and test counts, test commands, and agent docs such as `AGENTS.md` or `CLAUDE.md`. It is stored in the project as `.orca/profile.json`, built on the first triage if missing, and meant to be committed so the team reuses it.
-- **Settings** come from the `.env` in the project's directory. `ORCA_REPO` points at another directory if needed.
+- **The project profile** is a plain scan of the repository, no model call: stack, package manager, dependencies, areas with their file and test counts, test commands, and agent docs such as `AGENTS.md` or `CLAUDE.md`. It is stored at the project's git root as `.orca/profile.json`, built on the first triage if missing, and meant to be committed so the team reuses it.
+- **Settings** come from the team's `orca.config.json` at the project's git root and the personal `.env` in the working directory (see Configuration). `ORCA_REPO` points at another directory if needed.
 - **The web app** shows every triage on its canvas and can start one. A triage started on the canvas runs against the directory the dev server runs from, or `ORCA_REPO`. With `VITE_CONVEX_URL` set, each triage from the CLI also appears on the canvas.
 - **Per work package,** the triage estimates the files it changes, the areas it likely touches, and the hours a developer would need. These are the signals the research finds best at predicting agent success. They are recorded and not used by the rules.
 
@@ -58,22 +58,54 @@ A triage prints, and with `--out` writes, one JSON document of schema `orca.setu
 
 ## Configuration
 
-Every setting is an environment variable, documented in `.env.example`. The `ORCA_*` settings are validated in `src/lib/config.ts`; a malformed value stops the app and names the variable. The provider, OpenTelemetry and Convex settings are read by the SDKs, the CLI and the app as they are.
+Settings come from two places:
 
-| Setting | What it controls | Default |
-|---|---|---|
-| `ORCA_AGENT_MODEL` | The model that assesses a ticket, as `provider:model-name` | `anthropic:claude-sonnet-5` |
-| `ORCA_HARNESS` | How the assessment runs: `deepagents` (Deep Agents harness, web search) or `model` (one plain call to any chat model) | `deepagents` |
-| `ORCA_REPO` | The repository a ticket lands in | the working directory |
-| `ORCA_TRACE_FILE` | A file that gets one JSON line per triage, for any log or tracing system | off |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Key and endpoint of the provider | the provider's own API |
-| `ORCA_WEB_SEARCH`, `ORCA_WEB_SEARCH_MAX_USES` | Whether the triage may search the web, and how often per model call | `true`, `3` |
-| `ORCA_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER` | Which model each tier of the proposed setup stands for, as `provider:model-name` | `anthropic:claude-haiku-5-5`, `anthropic:claude-sonnet-5-5`, `anthropic:claude-opus-5-5`, `anthropic:claude-fable-5-2` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Where the triage sends its trace, over OTLP HTTP/protobuf. Tracing is off while neither is set | off |
-| `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the OTLP backend, e.g. its API key, as `key=value` pairs | none |
-| `OTEL_SERVICE_NAME` | The service name on every span | `orca` |
-| `OTEL_EXPORTER_OTLP_TIMEOUT` | Milliseconds one export may take, retries included. The CLI waits for the export before it exits, so this caps the wait when the backend is down; the web app does not wait | `10000` |
-| `VITE_CONVEX_URL` | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
+- **`orca.config.json`**, committed at the project's root (`ORCA_REPO`, else the git root of the working directory, else the working directory). It holds the team's settings: the providers in use, the triage model and harness, the four tier models, web search, and whether and how to trace. Its JSON Schema is `schema/orca-config-1.json`, generated from the zod source in `src/lib/config.ts` with `bun run schema`. The file refuses any key it does not know, so a key or token cannot be committed in it.
+- **The environment**, usually the `.env` in the working directory, documented in `.env.example`. It holds what is personal: provider keys and base URLs, the OTLP endpoint and its headers, the Convex URL. Each `ORCA_*` variable also overrides one team setting.
+
+Each setting is read from the environment first, then from `orca.config.json`, then from the built-in default. When an environment value differs from the file, the CLI prints one line per setting on stderr before anything else:
+
+```
+note  ORCA_MODEL_STRONG from your environment overrides tiers.strong in orca.config.json (openai:o5 instead of anthropic:claude-opus-5-5).
+```
+
+A malformed value in either place stops the app and names the variable or the file and key.
+
+An example `orca.config.json`; every key is optional:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/kevinkrs/orca/main/schema/orca-config-1.json",
+  "providers": ["anthropic"],
+  "triageModel": "anthropic:claude-fable-5-2",
+  "harness": "deepagents",
+  "tiers": {
+    "light": "anthropic:claude-haiku-5-5",
+    "standard": "anthropic:claude-sonnet-5-5",
+    "strong": "anthropic:claude-opus-5-5",
+    "frontier": "anthropic:claude-fable-5-2"
+  },
+  "webSearch": { "enabled": true, "maxUses": 3 },
+  "tracing": { "enabled": true, "exporter": "otlp" }
+}
+```
+
+With `"tracing": { "enabled": true, "exporter": "otlp" }` and no OTLP endpoint in the environment, the CLI prints one warning and runs without tracing. `"exporter": "file"` needs `"file": "triage.jsonl"` and writes one JSON line per triage.
+
+| Setting | In `orca.config.json` | What it controls | Default |
+|---|---|---|---|
+| `ORCA_AGENT_MODEL` | `triageModel` | The model that assesses a ticket, as `provider:model-name`. Pinned to the frontier tier's model, since the triage's quality sets every later decision | `anthropic:claude-fable-5-2` |
+| `ORCA_HARNESS` | `harness` | How the assessment runs: `deepagents` (Deep Agents harness, web search) or `model` (one plain call to any chat model) | `deepagents` |
+| `ORCA_REPO` | | The repository a ticket lands in | the git root of the working directory, else the working directory |
+| `ORCA_TRACE_FILE` | `tracing.file` | A file that gets one JSON line per triage, for any log or tracing system | off |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` | | Key and endpoint of the provider | the provider's own API |
+| `ORCA_WEB_SEARCH`, `ORCA_WEB_SEARCH_MAX_USES` | `webSearch.enabled`, `webSearch.maxUses` | Whether the triage may search the web, and how often per model call | `true`, `3` |
+| `ORCA_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER` | `tiers.light`, `.standard`, `.strong`, `.frontier` | Which model each tier of the proposed setup stands for, as `provider:model-name` | `anthropic:claude-haiku-5-5`, `anthropic:claude-sonnet-5-5`, `anthropic:claude-opus-5-5`, `anthropic:claude-fable-5-2` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | | Where the triage sends its trace, over OTLP HTTP/protobuf. Tracing is off while neither is set | off |
+| `OTEL_EXPORTER_OTLP_HEADERS` | | Headers for the OTLP backend, e.g. its API key, as `key=value` pairs | none |
+| `OTEL_SERVICE_NAME` | | The service name on every span | `orca` |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | | Milliseconds one export may take, retries included. The CLI waits for the export before it exits, so this caps the wait when the backend is down; the web app does not wait | `10000` |
+| `VITE_CONVEX_URL` | | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
 
 Rules pick a tier, not a model, so a team on another provider, or a mix of providers, only changes the tier settings. The web search is Anthropic's hosted tool and is switched off automatically when `ORCA_AGENT_MODEL` is not an `anthropic:` model.
 
