@@ -56,7 +56,7 @@ function Home() {
 	const tickets = [...runs].reverse().flatMap<Ticket>(({ ask, answer }, i) => {
 		const triage = answer?.triage as Triage | undefined;
 		const base = { id: ask._id as string, name: nameOf(ask.text) };
-		if (triage?.setup?.steps?.[0]?.agents[0]?.tier)
+		if (triage?.assessment && triage.setup?.steps?.[0]?.agents[0]?.tier)
 			return [{ ...base, name: triage.ticket, triage }];
 		// Results stored by an older ruleset have another shape and are left out.
 		if (triage) return [];
@@ -92,7 +92,9 @@ function Home() {
 
 	const node =
 		t &&
-		buildGraph(t.setup.steps).nodes.find((n) => n.id === shown.node && n.agent);
+		buildGraph(t.setup.steps, t.assessment.packages).nodes.find(
+			(n) => n.id === shown.node && n.agent,
+		);
 	const runId = t?.runId;
 	const flag = runId && flagged[runId];
 

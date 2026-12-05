@@ -1,8 +1,11 @@
-import type { triage } from "../lib/agent";
+import type { Assessment, triage } from "../lib/agent";
 
 export type Triage = Awaited<ReturnType<typeof triage>>;
 export type Step = Triage["setup"]["steps"][number];
 export type Agent = Step["agents"][number];
+
+export const decisionsFor = (t: Pick<Triage, "decisions">, agent: Agent) =>
+	t.decisions.filter((d) => d.rule === agent.rule);
 
 export const NODE_W = 204;
 export const NODE_H = 80;
@@ -20,7 +23,8 @@ export type GraphNode = {
 };
 
 // Columns run left to right: the ticket, then one column per step. Every column is centred vertically.
-export function buildGraph(steps: Step[]) {
+export function buildGraph(steps: Step[], packages: Assessment["packages"]) {
+	const dependsOn = new Map(packages.map((p) => [p.id, p.dependsOn]));
 	const tallest = Math.max(1, ...steps.map((s) => s.agents.length));
 	const colHeight = (n: number) => n * NODE_H + (n - 1) * ROW_GAP;
 	const height = LABEL_H + colHeight(tallest);
@@ -59,8 +63,8 @@ export function buildGraph(steps: Step[]) {
 			step.agents.forEach((agent, i) => {
 				const deps = [
 					...new Set(
-						(agent.packages ?? [])
-							.flatMap((p) => p.dependsOn)
+						agent.packages
+							.flatMap((id) => dependsOn.get(id) ?? [])
 							.map((d) => owner.get(d))
 							.filter((id): id is string => !!id),
 					),
@@ -71,7 +75,7 @@ export function buildGraph(steps: Step[]) {
 			});
 			// Registered after the column, so packages done by one worker never link it to itself.
 			step.agents.forEach((agent, i) => {
-				for (const p of agent.packages ?? []) owner.set(p.id, ids[i]);
+				for (const id of agent.packages) owner.set(id, ids[i]);
 			});
 			work.push(...ids);
 		} else {

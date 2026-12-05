@@ -63,7 +63,7 @@ Every setting is an environment variable, documented in `.env.example`. The `TRI
 | `TRIAGE_TRACE_FILE` | A file that gets one JSON line per triage, for any log or tracing system | off |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Key and endpoint of the provider | the provider's own API |
 | `TRIAGE_WEB_SEARCH`, `TRIAGE_WEB_SEARCH_MAX_USES` | Whether the triage may search the web, and how often per model call | `true`, `3` |
-| `TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER` | Which model each tier of the proposed setup stands for | `haiku`, `sonnet`, `opus`, `fable` |
+| `TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER` | Which model each tier of the proposed setup stands for, as `provider:model-name` | `anthropic:claude-haiku-5-5`, `anthropic:claude-sonnet-5-5`, `anthropic:claude-opus-5-5`, `anthropic:claude-fable-5-2` |
 | `LANGSMITH_*` | Optional LangSmith tracing: key, endpoint, workspace, agent and environment | none in code; `.env.example` suggests the EU endpoint, agent `test`, environment `local` |
 | `VITE_CONVEX_URL` | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
 

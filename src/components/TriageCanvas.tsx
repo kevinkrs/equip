@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { modelName } from "../lib/model";
 import {
 	buildGraph,
 	type GraphNode,
@@ -41,7 +42,10 @@ export function TriageCanvas({
 	selected: string;
 	onSelect: (id: string) => void;
 }) {
-	const graph = useMemo(() => buildGraph(t.setup.steps), [t]);
+	const graph = useMemo(
+		() => buildGraph(t.setup.steps, t.assessment.packages),
+		[t],
+	);
 	const ref = useRef<HTMLElement>(null);
 	const [view, setView] = useState<View>();
 	const navigated = useRef(false);
@@ -267,7 +271,8 @@ export function TriageCanvas({
 						{n.agent ? (
 							<>
 								<span className="flex items-baseline justify-between gap-2">
-									<span className="model">{n.agent.model}</span>
+									{/* The details show the full ID. */}
+									<span className="model">{modelName(n.agent.model)}</span>
 									{n.agent.title && (
 										<span className="truncate text-xs text-[var(--muted)]">
 											{n.agent.role}

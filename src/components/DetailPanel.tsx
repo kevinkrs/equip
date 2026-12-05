@@ -1,4 +1,4 @@
-import type { GraphNode, Triage } from "./graph";
+import { decisionsFor, type GraphNode, type Triage } from "./graph";
 import { HEAT } from "./TriageCanvas";
 
 const PATTERN = {
@@ -40,18 +40,10 @@ function Decision({
 export function AgentDetail({ t, node }: { t: Triage; node: GraphNode }) {
 	const { agent, step } = node;
 	if (!agent || !step) return null;
-	// A rule is recorded once, with the reason of the first agent it placed. Later workers of the same tier
-	// carry their own reason, so they are matched by the worker rule of their tier (S1-light-worker and so on).
-	const rules = t.decisions.filter(
-		(d) =>
-			d.because === agent.because ||
-			(agent.role === "worker" && d.rule.endsWith(`-${agent.tier}-worker`)),
-	);
-	const names = new Map(
-		t.setup.steps.flatMap((s) =>
-			s.agents.flatMap((a) => (a.packages ?? []).map((p) => [p.id, p.name])),
-		),
-	);
+	const rules = decisionsFor(t, agent);
+	const byId = new Map(t.assessment.packages.map((p) => [p.id, p]));
+	// In the agent's order, which is the order a pipeline works through them.
+	const packages = agent.packages.flatMap((id) => byId.get(id) ?? []);
 
 	return (
 		<div data-tier={agent.tier}>
@@ -91,15 +83,15 @@ export function AgentDetail({ t, node }: { t: Triage; node: GraphNode }) {
 				</section>
 			)}
 
-			{agent.packages && (
+			{packages.length > 0 && (
 				<section className="detail-section">
 					<h3>
-						{agent.packages.length > 1
-							? `${agent.packages.length} work packages, in order`
+						{packages.length > 1
+							? `${packages.length} work packages, in order`
 							: "Work package"}
 					</h3>
 					<ul className="space-y-3">
-						{agent.packages.map((p) => (
+						{packages.map((p) => (
 							<li key={p.id} className="package">
 								<p className="flex flex-wrap items-baseline justify-between gap-x-3">
 									<span className="font-semibold">{p.name}</span>
@@ -110,17 +102,14 @@ export function AgentDetail({ t, node }: { t: Triage; node: GraphNode }) {
 								{p.reason && (
 									<p className="mt-1 text-[var(--muted)]">{p.reason}</p>
 								)}
-								{/* Results stored before the project profile existed have no estimates. */}
-								{p.files !== undefined && (
-									<p className="mt-1 text-[var(--muted)] tabular-nums">
-										About {p.files} file{p.files === 1 ? "" : "s"}, about{" "}
-										{p.humanHours} h for a developer
-										{p.paths.length ? `, in ${p.paths.join(", ")}` : ""}
-									</p>
-								)}
+								<p className="mt-1 text-[var(--muted)] tabular-nums">
+									About {p.files} file{p.files === 1 ? "" : "s"}, about{" "}
+									{p.humanHours} h for a developer
+									{p.paths.length ? `, in ${p.paths.join(", ")}` : ""}
+								</p>
 								<p className="mt-1 text-[var(--muted)]">
 									{p.dependsOn.length
-										? `Depends on: ${p.dependsOn.map((d) => names.get(d) ?? d).join(", ")}`
+										? `Depends on: ${p.dependsOn.map((d) => byId.get(d)?.name ?? d).join(", ")}`
 										: "Depends on nothing, can start right away"}
 								</p>
 							</li>
