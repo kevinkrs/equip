@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, test } from "node:test";
 import { runInit } from "./init-run";
+import { writeProfile } from "./profile";
 
 const KEY = "sk-ant-test-SECRET-9f3a";
 const ANTHROPIC = [
@@ -160,7 +161,7 @@ test("an unknown model id with --yes names close matches and exits 1", async () 
 	assert.equal(r.code, 1);
 	assert.match(
 		r.err,
-		/^failed {2}Anthropic has no model "claude-opus-5"\.\nClose matches: claude-opus-5-5[^\n]*\nType one of them, or another id\.\nNothing was written\.\n$/,
+		/^failed {2}Anthropic has no model by that id\.\nClose matches: claude-opus-5-5[^\n]*\nType one of them, or another id\.\nNothing was written\.\n$/,
 	);
 	assert.deepEqual(files(r.root), [".git"]);
 });
@@ -181,7 +182,7 @@ test("a key flag is refused with the reason, and an unknown flag exits 2", async
 	assert.match(k.err, /Usage: orca init/);
 	const u = await init(["--yes", "--provider", "gemini"]);
 	assert.equal(u.code, 2);
-	assert.match(u.err, /^Unknown provider: gemini\nUsage:/);
+	assert.match(u.err, /^Unknown provider \(see the usage below\)\.\nUsage:/);
 });
 
 test("--skip-checks warns, calls no server, and marks values as not checked", async () => {
@@ -527,10 +528,14 @@ test("a repeated --provider is written once", async () => {
 	assert.deepEqual(config(r.root).providers, ["anthropic"]);
 });
 
-test("env override notes come before any other output", async () => {
+test("env override notes about the existing config come before any other output", async () => {
 	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({ tiers: { strong: "anthropic:claude-opus-5-5" } }),
+	);
 	const both = sink();
-	const code = await runInit(["--yes"], {
+	const code = await runInit(["--yes", "--force"], {
 		cwd: root,
 		env: { ...env, ORCA_MODEL_STRONG: "anthropic:claude-haiku-5-5" },
 		io: { input: new PassThrough(), out: both.s, err: both.s, isTTY: false },
@@ -614,4 +619,153 @@ test("init checks the OpenAI base URL LangChain reads first, OPENAI_API_BASE", a
 	});
 	assert.equal(r.code, 0, r.err);
 	assert.match(r.out, new RegExp(`Connected to ${local} `));
+});
+
+test("with --force, an unreadable config is replaced and a directory there is refused", async () => {
+	const root = gitRepo();
+	writeFileSync(join(root, "orca.config.json"), "{}", { mode: 0o000 });
+	const r = await init(["--yes", "--force"], { root });
+	assert.equal(r.code, 0, r.err);
+	assert.match(
+		r.out,
+		/orca\.config\.json {4}replaced \(the old file could not be read\)/,
+	);
+	const dir = gitRepo();
+	mkdirSync(join(dir, "orca.config.json"));
+	const d = await init(["--yes", "--force"], { root: dir });
+	assert.equal(d.code, 1);
+	assert.match(d.err, /^failed {2}orca\.config\.json is a directory/);
+});
+
+test("no triage model to default to: the hint has no raw argv, URL secrets or angle brackets", async () => {
+	const r = await init(
+		[
+			"--yes",
+			"--skip-checks",
+			"--provider",
+			"openai-compatible",
+			"--base-url",
+			"http://me:pw@localhost:9/v1?t=x",
+		],
+		{ env: {} },
+	);
+	assert.equal(r.code, 2);
+	assert.doesNotMatch(r.err, /pw|t=x|</);
+	assert.match(r.err, /--base-url http:\/\/localhost:9\/v1 /);
+	assert.match(
+		r.err,
+		/\nAdd --triage-model with a model id your server lists\.\n$/,
+	);
+});
+
+test("the key heuristic passes long model ids and refuses Google and Mistral-style keys", async () => {
+	const ok = await init(
+		[
+			"--yes",
+			"--skip-checks",
+			"--provider",
+			"openai-compatible",
+			"--base-url",
+			local,
+			"--triage-model",
+			"gemini-2.5-flash-preview-native-audio-dialog",
+		],
+		{ env: {} },
+	);
+	assert.equal(ok.code, 0, ok.err);
+	for (const k of ["AIzaSyD-shortish", "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY"]) {
+		const r = await init(["--yes", "--triage-model", k]);
+		assert.equal(r.code, 2);
+		assert.ok(!r.err.includes(k));
+	}
+	for (const args of [
+		["--provider", "nope-x"],
+		["--tracing", "nope-x"],
+		["--tier", "nope-x"],
+	]) {
+		const r = await init(["--yes", ...args]);
+		assert.equal(r.code, 2);
+		assert.ok(!r.err.includes("nope-x"), r.err);
+	}
+});
+
+test("Checking key… prints while the check runs, not after it", async () => {
+	const slow = createServer((_req, res) => {
+		setTimeout(() => res.end(JSON.stringify({ data: [] })), 700);
+	});
+	await new Promise<void>((done) => slow.listen(0, "127.0.0.1", done));
+	const out = sink();
+	const err = sink();
+	const run = runInit(["--yes", "--provider", "anthropic"], {
+		cwd: gitRepo(),
+		env: {
+			ANTHROPIC_API_KEY: "sk-x",
+			ANTHROPIC_BASE_URL: `http://127.0.0.1:${(slow.address() as AddressInfo).port}`,
+		},
+		io: { input: new PassThrough(), out: out.s, err: err.s, isTTY: false },
+		localServers: [],
+	});
+	await new Promise((r) => setTimeout(r, 500));
+	assert.match(out.text(), /Checking key with Anthropic…/);
+	await run;
+	slow.close();
+});
+
+test("an OPENAI_API_BASE that differs from the checked base URL stops init", async () => {
+	const r = await init(
+		["--yes", "--provider", "openai-compatible", "--base-url", local],
+		{
+			env: { OPENAI_API_BASE: "http://other:1/v1" },
+		},
+	);
+	assert.equal(r.code, 1);
+	assert.equal(
+		r.err,
+		"failed  OPENAI_API_BASE is set to http://other:1/v1 and wins over OPENAI_BASE_URL.\nUnset it, or pass --base-url with that value.\nNothing was written.\n",
+	);
+});
+
+test("from a subfolder, the root .env counts as the environment", async () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), ".env\n");
+	writeFileSync(join(root, ".env"), `OPENAI_BASE_URL=${local}\n`, {
+		mode: 0o600,
+	});
+	mkdirSync(join(root, "sub"));
+	const r = await init(
+		["--yes", "--provider", "openai-compatible", "--triage-model", "qwen3:8b"],
+		{
+			root,
+			cwd: join(root, "sub"),
+			env: {},
+		},
+	);
+	assert.equal(r.code, 0, r.err);
+	assert.match(
+		readFileSync(join(root, ".env"), "utf8"),
+		new RegExp(`^OPENAI_BASE_URL=${local}\\nOPENAI_API_KEY=local\\n$`),
+	);
+});
+
+test("local servers are probed only when the answer can matter", async () => {
+	let hits = 0;
+	const probe = createServer((_req, res) => {
+		hits++;
+		res.end(JSON.stringify({ data: [] }));
+	});
+	await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
+	const url = `http://127.0.0.1:${(probe.address() as AddressInfo).port}/v1`;
+	for (const args of [["--skip-checks"], ["--provider", "anthropic"]])
+		await init(["--yes", ...args], { localServers: [["Ollama", url]] });
+	probe.close();
+	assert.equal(hits, 0);
+});
+
+test("the profile is written through a temp file and a rename", async () => {
+	const root = gitRepo();
+	await writeProfile(root);
+	const ino = statSync(join(root, ".orca/profile.json")).ino;
+	await writeProfile(root);
+	assert.notEqual(statSync(join(root, ".orca/profile.json")).ino, ino);
+	assert.deepEqual(readdirSync(join(root, ".orca")), ["profile.json"]);
 });

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
 import { NAME } from "./name";
 
@@ -200,7 +200,10 @@ export async function loadProfile(
 async function storeProfile(root: string, profile: Profile) {
 	const json = `${JSON.stringify(profile, null, 2)}\n`;
 	await mkdir(join(root, ORCA_DIR), { recursive: true });
-	await writeFile(join(root, PROFILE_PATH), json);
+	// A temp file and a rename, so a stopped run never leaves half a profile.
+	const tmp = join(root, `${PROFILE_PATH}.${process.pid}.tmp`);
+	await writeFile(tmp, json);
+	await rename(tmp, join(root, PROFILE_PATH));
 	return json;
 }
 

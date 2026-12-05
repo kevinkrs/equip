@@ -143,9 +143,15 @@ export function planFiles(
 	envFile = ENV_FILE,
 ) {
 	const configPath = join(root, CONFIG_FILE);
-	const before = read(configPath);
+	if (replace && statSync(configPath, { throwIfNoEntry: false })?.isDirectory())
+		throw new Refusal(
+			`failed  ${CONFIG_FILE} is a directory, so ${NAME} init won't replace it.\nMove it away, then run ${NAME} init again.`,
+		);
+	// A file --force replaces is never read: it may be unreadable.
+	const existed = existsSync(configPath);
+	const before = replace ? undefined : read(configPath);
 	const old: TeamConfig | undefined =
-		before === undefined || replace ? undefined : JSON.parse(before);
+		before === undefined ? undefined : JSON.parse(before);
 	const config = {
 		...(old ?? { $schema: SCHEMA_URL }),
 		providers: a.providers,
@@ -197,8 +203,8 @@ export function planFiles(
 				: undefined,
 		config: {
 			path: configPath,
-			exists: before !== undefined,
-			replaced: replace && before !== undefined,
+			exists: existed,
+			replaced: replace && existed,
 			write,
 			value: config,
 			text: `${JSON.stringify(config, null, 2)}\n`,
