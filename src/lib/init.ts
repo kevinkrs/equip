@@ -45,7 +45,7 @@ const git = (cwd: string, ...args: string[]) => {
 	}
 };
 export const isGitRepo = (dir: string) =>
-	existsSync(dir) && git(dir, "rev-parse", "--is-inside-work-tree");
+	git(dir, "rev-parse", "--is-inside-work-tree");
 export const envTracked = (root: string) =>
 	git(root, "ls-files", "--error-unmatch", ".env");
 
@@ -126,7 +126,8 @@ function refuseLink(path: string, name: string, what: string) {
 export function planFiles(root: string, a: Answers) {
 	const configPath = join(root, CONFIG_FILE);
 	const before = read(configPath);
-	const old = before === undefined ? undefined : JSON.parse(before);
+	const old: TeamConfig | undefined =
+		before === undefined ? undefined : JSON.parse(before);
 	const config = {
 		...(old ?? { $schema: SCHEMA_URL }),
 		providers: a.providers,
@@ -164,6 +165,7 @@ export function planFiles(root: string, a: Answers) {
 		config: {
 			path: configPath,
 			exists: old !== undefined,
+			value: config,
 			text: `${JSON.stringify(config, null, 2)}\n`,
 			diff,
 		},
@@ -176,7 +178,7 @@ export function planFiles(root: string, a: Answers) {
 				? {
 						path: gitignorePath,
 						exists: gitignoreBefore !== undefined,
-						text: `${gitignoreBefore ? `${gitignoreBefore.replace(/\n?$/, "\n")}` : ""}.env\n`,
+						text: `${gitignoreBefore?.replace(/\n?$/, "\n") ?? ""}.env\n`,
 					}
 				: undefined,
 	};
@@ -193,7 +195,7 @@ export function summary(
 	o: { baseUrl?: string; tiers: string; unchecked?: boolean },
 ) {
 	const mark = o.unchecked ? " (not checked)" : "";
-	const c = JSON.parse(p.config.text) as Required<TeamConfig>;
+	const c = p.config.value;
 	const t = c.tracing;
 	const out = [`Ready to write in ${p.root}`, ""];
 	if (!p.config.exists)
@@ -226,7 +228,7 @@ export function summary(
 			...p.config.diff.map(([k, from, to]) =>
 				row(
 					k,
-					`${from ?? "(none)"} → ${to ?? "(none)"}${k === "tracing" || k.startsWith("tracing.") ? "" : mark}`,
+					`${from ?? "(none)"} → ${to ?? "(none)"}${k.startsWith("tracing.") ? "" : mark}`,
 				),
 			),
 		);

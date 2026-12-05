@@ -1,7 +1,6 @@
 import assert from "node:assert";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -166,7 +165,6 @@ test("a tracked .env is detected", () => {
 	writeFileSync(join(root, ".env"), "X=1\n");
 	execFileSync("git", ["add", "-f", ".env"], { cwd: root });
 	assert.equal(envTracked(root), true);
-	assert.ok(existsSync(join(root, ".env")));
 });
 
 test("a failed rename leaves no temp file, and .env is renamed last", () => {
