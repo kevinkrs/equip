@@ -15,6 +15,7 @@ import {
 	CSV_HEADER,
 	csvLine,
 	planArm,
+	planRuns,
 	prepare,
 	readCopied,
 	redact,
@@ -125,6 +126,43 @@ const armB = join(tmp, "AGENTS.md");
 writeFileSync(armB, "Plan first.\n");
 const empty = join(tmp, "empty.md");
 writeFileSync(empty, " \n");
+
+test("a run plan is every task × arm × rep, then the spread's extra reps when its task and arm are in the run", () => {
+	const tasks = ["a", "b"].map((id) => ({ ...task, id }));
+	const spread = { task: "b", arm: "A", reps: 3 };
+	const cells = planRuns({ arms: ["A", "B"], tasks, reps: 1, spread });
+	assert.deepEqual(
+		cells.map((c) => `${c.t.id}/${c.arm}/${c.rep}`),
+		["a/A/1", "a/B/1", "b/A/1", "b/B/1", "b/A/2", "b/A/3"],
+	);
+	assert.equal(
+		planRuns({ arms: ["B"], tasks, reps: 1, spread }).length,
+		2,
+		"spread arm not in the run",
+	);
+	assert.equal(
+		planRuns({ arms: ["A"], tasks, reps: 1, spread: { ...spread, task: "c" } })
+			.length,
+		2,
+		"spread task not in the run",
+	);
+});
+
+test("the marker plan is Haiku with the marker prompt appended, no tools and one turn, and no arm takes it", () => {
+	const p = planArm({ ...run, arm: "A", marker: "Plan first.\nMarker: n1" });
+	const at = (flag: string) => p.argv[p.argv.indexOf(flag) + 1];
+	assert.equal(at("--model"), "claude-haiku-5-5");
+	assert.equal(at("--tools"), "");
+	assert.equal(at("--max-turns"), "1");
+	assert.equal(
+		p.files[at("--append-system-prompt-file")],
+		"Plan first.\nMarker: n1\n",
+	);
+	assert.throws(
+		() => prepare({ arms: ["marker"], tasks: [], reps: 1, timeout: 1 }),
+		/Unknown arms: marker/,
+	);
+});
 
 test("arms pin their models, and only B appends a prompt", () => {
 	assert.deepEqual(

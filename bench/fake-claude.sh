@@ -3,14 +3,20 @@
 # It reads the task, edits the repo, posts canned api_request events to the collector and
 # prints a canned -p JSON whose modelUsage matches them. A copy with sections after the
 # final `exit 0`, each a line `__PATCH__ <task id>` and a patch, applies its task's patch
-# instead of the edit, so grading can resolve.
+# instead of the edit, so grading can resolve. Its -p result is the run marker when the
+# appended prompt names one (bench marker), in 1 turn, else "fake" in 3.
 set -euo pipefail
 cat >/dev/null
 model=unknown
+appended=/dev/null
 while (($#)); do
 	[[ $1 == --model ]] && model=$2
+	[[ $1 == --append-system-prompt-file ]] && appended=$2
 	shift
 done
+answer=$(sed -n 's/^When asked for the run marker, answer with exactly: //p' "$appended")
+turns=3
+[[ -n $answer ]] && turns=1
 task=$(tr , '\n' <<<"$OTEL_RESOURCE_ATTRIBUTES" | sed -n 's/^bench\.task=//p')
 patch=$(awk -v t="__PATCH__ $task" '$0 == t { on = 1; next } /^__PATCH__ / { on = 0 } on' "$0")
 if [[ -n $patch ]]; then
@@ -33,6 +39,6 @@ curl -sS --fail -o /dev/null -X POST -H 'Content-Type: application/json' \
 	"$OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs" \
 	-d "{\"resourceLogs\":[{\"resource\":{\"attributes\":[${resource%,}]},\"scopeLogs\":[{\"logRecords\":[$(event sdk 1200 300 5000 800),$(event sdk 100 50 0 0),$(event auto_mode 999 999 999 999)]}]}]}"
 
-printf '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"fake","session_id":"%s","total_cost_usd":0.0123,"modelUsage":{"%s":{"inputTokens":1300,"outputTokens":350,"cacheReadInputTokens":5000,"cacheCreationInputTokens":800,"costUSD":0.0123}}}\n' \
-	"$session" "$model"
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":%s,"result":"%s","session_id":"%s","total_cost_usd":0.0123,"modelUsage":{"%s":{"inputTokens":1300,"outputTokens":350,"cacheReadInputTokens":5000,"cacheCreationInputTokens":800,"costUSD":0.0123}}}\n' \
+	"$turns" "${answer:-fake}" "$session" "$model"
 exit 0

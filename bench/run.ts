@@ -34,6 +34,8 @@ export const ARMS: Record<string, { model: string; appendPrompt: boolean }> = {
 	B: { model: "claude-sonnet-5-5", appendPrompt: true },
 	C: { model: "claude-fable-5-2", appendPrompt: false },
 };
+// bench marker's one call: Haiku, cheapest, since it only has to repeat a line of its prompt.
+export const MARKER_MODEL = "claude-haiku-5-5";
 // The caps, the same for every arm: turns, and wall-clock seconds per claude -p run.
 export const MAX_TURNS = 100;
 export const RUN_TIMEOUT = 1800;
@@ -44,7 +46,11 @@ const GRADE_TIMEOUT = 600;
 const sha256 = (data: string | Buffer) =>
 	createHash("sha256").update(data).digest("hex");
 
-/** The claude -p process for one task × arm × rep, with the executor's isolation flags. */
+/**
+ * The claude -p process for one task × arm × rep, with the executor's isolation flags. With a
+ * marker prompt it is bench marker's process instead: that prompt appended the way arm B's is,
+ * on Haiku, with no tools and one turn, so only the system prompt can hold the answer.
+ */
 export function planArm(o: {
 	arm: string;
 	armPrompt: string | null;
@@ -52,15 +58,17 @@ export function planArm(o: {
 	rep: number;
 	runId: string;
 	cwd: string;
+	marker?: string;
 }) {
 	const arm = ARMS[o.arm];
+	const plain = o.marker === undefined;
 	return planWorker({
 		stage: "bench",
 		agent: `arm-${o.arm.toLowerCase()}`,
-		model: arm.model,
-		tools: WRITE,
-		maxTurns: MAX_TURNS,
-		prompt: arm.appendPrompt ? o.armPrompt : null,
+		model: plain ? arm.model : MARKER_MODEL,
+		tools: plain ? WRITE : [],
+		maxTurns: plain ? MAX_TURNS : 1,
+		prompt: o.marker ?? (arm.appendPrompt ? o.armPrompt : null),
 		task: o.task.problem_statement,
 		cwd: o.cwd,
 		runDir: IN,
@@ -85,6 +93,7 @@ type ModelUsage = Record<
 	}
 >;
 export type Result = {
+	result?: string;
 	session_id?: string;
 	total_cost_usd?: number;
 	num_turns?: number;
@@ -348,9 +357,14 @@ type RunOptions = {
 	armFile: { text: string; sha256: string } | null;
 	claudeBin: string | null;
 	credential: Record<string, string>;
+	// bench marker's prompt: run it (see planArm) and return the -p JSON, with no diff, grading, record or row.
+	marker?: string;
 };
 
-/** One task × arm × rep: claude -p in a fresh container on the sandbox network, then grading. */
+/**
+ * One task × arm × rep: claude -p in a fresh container on the sandbox network, then grading.
+ * Returns its results.csv line, or with a marker prompt the redacted -p JSON.
+ */
 export async function runOne(
 	t: Task,
 	arm: string,
@@ -367,6 +381,7 @@ export async function runOne(
 		rep,
 		runId: o.runId,
 		cwd: img.cwd,
+		marker: o.marker,
 	});
 	const stage = stageDir();
 	for (const [path, text] of Object.entries(p.files)) {
@@ -442,6 +457,7 @@ export async function runOne(
 		stdout = clean(r.out);
 		writeFileSync(join(dir, "result.json"), stdout);
 		writeFileSync(join(dir, "claude.stderr.log"), clean(r.err));
+		if (o.marker !== undefined) return stdout;
 		// The repo is the agent's: no fsmonitor or hook it set may run.
 		const git = (args: string[]) =>
 			docker(
@@ -540,7 +556,26 @@ type RunRequest = {
 	timeout: number;
 	armBFile?: string;
 	claudeBin?: string;
+	// More identical runs of one arm on one task, `reps` in all, when that task and arm are in the run.
+	spread?: { task: string; arm: string; reps: number };
 };
+
+/** Every task × arm × rep, then the spread's extra reps. */
+export function planRuns(
+	o: Pick<RunRequest, "arms" | "tasks" | "reps" | "spread">,
+) {
+	const cells = o.tasks.flatMap((t) =>
+		o.arms.flatMap((arm) =>
+			Array.from({ length: o.reps }, (_, i) => ({ t, arm, rep: i + 1 })),
+		),
+	);
+	const s = o.spread;
+	const t = s && o.tasks.find((x) => x.id === s.task);
+	if (s && t && o.arms.includes(s.arm))
+		for (let rep = o.reps + 1; rep <= s.reps; rep++)
+			cells.push({ t, arm: s.arm, rep });
+	return cells;
+}
 
 /**
  * Everything a run checks before it builds an image: known arms (once each), arm B's file
@@ -586,49 +621,47 @@ export async function benchRun(o: RunRequest) {
 	const redactOnExit = () => redactRunFiles(runDir, Object.values(credential));
 	process.once("exit", redactOnExit);
 	await withSandbox(runDir, async () => {
-		for (const t of o.tasks)
-			for (const arm of arms)
-				for (let rep = 1; rep <= o.reps; rep++) {
-					let line: string;
-					try {
-						line = await runOne(t, arm, rep, images.get(t.id) as Image, {
-							runId,
-							runDir,
-							timeout: o.timeout,
-							armFile,
-							claudeBin: o.claudeBin ?? null,
-							credential,
-						});
-					} catch (e) {
-						// One broken run must not cost the rest of the matrix.
-						const error = e instanceof Error ? e.message : String(e);
-						const dir = join(runDir, t.id, arm, String(rep));
-						mkdirSync(dir, { recursive: true });
-						writeFileSync(
-							join(dir, "record.json"),
-							`${JSON.stringify(
-								{
-									...recordHeader(runId, t, arm, rep),
-									error: redact(error, Object.values(credential)).text,
-								},
-								null,
-								2,
-							)}\n`,
-						);
-						line = csvLine({
-							run_id: runId,
-							task: t,
-							arm,
-							rep,
-							resolved: false,
-							result: undefined,
-							exit_code: -1,
-						});
-					}
-					appendFileSync(csv, `${line}\n`);
-					console.error(line);
-					await yieldToSignals();
-				}
+		for (const { t, arm, rep } of planRuns({ ...o, arms })) {
+			let line: string;
+			try {
+				line = await runOne(t, arm, rep, images.get(t.id) as Image, {
+					runId,
+					runDir,
+					timeout: o.timeout,
+					armFile,
+					claudeBin: o.claudeBin ?? null,
+					credential,
+				});
+			} catch (e) {
+				// One broken run must not cost the rest of the matrix.
+				const error = e instanceof Error ? e.message : String(e);
+				const dir = join(runDir, t.id, arm, String(rep));
+				mkdirSync(dir, { recursive: true });
+				writeFileSync(
+					join(dir, "record.json"),
+					`${JSON.stringify(
+						{
+							...recordHeader(runId, t, arm, rep),
+							error: redact(error, Object.values(credential)).text,
+						},
+						null,
+						2,
+					)}\n`,
+				);
+				line = csvLine({
+					run_id: runId,
+					task: t,
+					arm,
+					rep,
+					resolved: false,
+					result: undefined,
+					exit_code: -1,
+				});
+			}
+			appendFileSync(csv, `${line}\n`);
+			console.error(line);
+			await yieldToSignals();
+		}
 		// The collector's file exporter flushes every second.
 		await new Promise((r) => setTimeout(r, 3000));
 		docker([
