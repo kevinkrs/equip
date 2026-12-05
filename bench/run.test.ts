@@ -1,5 +1,11 @@
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,6 +18,7 @@ import {
 	prepare,
 	readCopied,
 	redact,
+	redactRunFiles,
 } from "./run";
 import type { Task } from "./task";
 
@@ -23,6 +30,29 @@ test("credential values are redacted from run output, and the redaction is repor
 	});
 	assert.deepEqual(redact("clean", [secret]), { text: "clean", seen: false });
 	assert.deepEqual(redact("clean", []), { text: "clean", seen: false });
+});
+
+test("the proxy log and every otel file, rotated ones too, are redacted in place, and the run notes it", () => {
+	const secret = "sk-ant-oat01-secret";
+	const dir = mkdtempSync(join(tmpdir(), "orca-redact-"));
+	const rotated = join(dir, "otel", "otel-2026-12-05T18-00-00.000.jsonl");
+	mkdirSync(join(dir, "otel"));
+	writeFileSync(join(dir, "proxy-access.log"), `GET http://x/${secret} 403\n`);
+	writeFileSync(join(dir, "otel", "otel.jsonl"), "clean\n");
+	writeFileSync(rotated, `{"body":"${secret}"}\n`);
+	assert.equal(redactRunFiles(dir, [secret]), true);
+	assert.equal(
+		readFileSync(join(dir, "proxy-access.log"), "utf8"),
+		"GET http://x/[REDACTED] 403\n",
+	);
+	assert.equal(readFileSync(rotated, "utf8"), '{"body":"[REDACTED]"}\n');
+	assert.equal(
+		readFileSync(join(dir, "otel", "otel.jsonl"), "utf8"),
+		"clean\n",
+	);
+	assert.equal(redactRunFiles(dir, [secret]), false);
+	const empty = mkdtempSync(join(tmpdir(), "orca-empty-"));
+	assert.equal(redactRunFiles(empty, [secret]), false);
 });
 
 test("a copied report counts only as a regular file, not a symlink, a directory or nothing", () => {

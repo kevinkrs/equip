@@ -7,6 +7,7 @@ import {
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
@@ -162,6 +163,33 @@ export const redact = (text: string, secrets: string[]) => {
 			text = text.replaceAll(s, "[REDACTED]");
 		}
 	return { text, seen };
+};
+
+/**
+ * Redacts the run-level files the sandbox wrote, in place: the proxy log (agent code can put
+ * the token into a denied URL) and every otel file, rotated ones too (it can POST the token).
+ * Tells whether a credential was there.
+ */
+export const redactRunFiles = (runDir: string, secrets: string[]) => {
+	const otel = join(runDir, "otel");
+	const files = [
+		join(runDir, "proxy-access.log"),
+		...(existsSync(otel)
+			? readdirSync(otel)
+					.filter((f) => /^otel.*\.jsonl$/.test(f))
+					.map((f) => join(otel, f))
+			: []),
+	];
+	let seen = false;
+	for (const f of files) {
+		if (!existsSync(f)) continue;
+		const r = redact(readFileSync(f, "utf8"), secrets);
+		if (r.seen) {
+			writeFileSync(f, r.text);
+			seen = true;
+		}
+	}
+	return seen;
 };
 
 /** A path docker cp'd out of a container, read only when it is a regular file: a symlink or a directory is no file. */
@@ -574,5 +602,10 @@ export async function benchRun(o: RunRequest) {
 			join(runDir, "proxy-access.log"),
 		]);
 	});
+	const credential_seen = redactRunFiles(runDir, Object.values(credential));
+	writeFileSync(
+		join(runDir, "run.json"),
+		`${JSON.stringify({ run_id: runId, credential_seen }, null, 2)}\n`,
+	);
 	return runDir;
 }
