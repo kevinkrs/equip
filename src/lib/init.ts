@@ -136,7 +136,7 @@ export function planFiles(root: string, a: Answers) {
 	};
 	const was = flatten(old ?? {});
 	const now = flatten(config);
-	const diff = Object.keys(now)
+	const diff = [...new Set([...Object.keys(now), ...Object.keys(was)])]
 		.filter((k) => was[k] !== now[k])
 		.map((k) => [k, was[k], now[k]] as const);
 
@@ -226,7 +226,7 @@ export function summary(
 			...p.config.diff.map(([k, from, to]) =>
 				row(
 					k,
-					`${from ?? "(none)"} → ${to}${k === "tracing" || k.startsWith("tracing.") ? "" : mark}`,
+					`${from ?? "(none)"} → ${to ?? "(none)"}${k === "tracing" || k.startsWith("tracing.") ? "" : mark}`,
 				),
 			),
 		);

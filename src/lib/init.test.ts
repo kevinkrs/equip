@@ -253,3 +253,22 @@ test("the summary shows a base URL without its credentials or query", () => {
 	assert.match(s, /openai-compatible \(http:\/\/localhost:11434\/v1\)\n/);
 	assert.doesNotMatch(s, /hunter2|t0k/);
 });
+
+test("the diff lists removed keys as (none)", () => {
+	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({
+			providers: ["anthropic"],
+			triageModel: "anthropic:claude-fable-5-2",
+			tiers,
+			tracing: { enabled: true, exporter: "file", file: "t.jsonl" },
+		}),
+	);
+	assert.match(
+		summary(planFiles(root, answers({ tracing: { enabled: false } })), {
+			tiers: "current",
+		}),
+		/ {4}tracing\.enabled {3}true → false\n {4}tracing\.exporter {2}file → \(none\)\n {4}tracing\.file {6}t\.jsonl → \(none\)$/,
+	);
+});
