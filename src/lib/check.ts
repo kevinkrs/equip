@@ -1,13 +1,13 @@
-import { MODEL_ID, modelName } from "./model";
+import { modelName } from "./model";
 
-// The header values @anthropic-ai/sdk 1.17.0 sends, the SDK the triage runs on.
+// The header value @anthropic-ai/sdk 1.17.0 sends, the SDK the triage runs on.
 const ANTHROPIC_VERSION = "2026-10-21";
 
 const PROVIDERS = {
 	anthropic: {
 		label: "Anthropic",
 		base: "https://api.anthropic.com",
-		path: "/v1/models?limit=1000",
+		path: "/v1/models",
 	},
 	openai: {
 		label: "OpenAI",
@@ -15,116 +15,135 @@ const PROVIDERS = {
 		path: "/models",
 	},
 };
+export type Provider = keyof typeof PROVIDERS;
 
 export type CheckKind =
 	| "bad-key" // 401
 	| "no-access" // 403
-	| "bad-url" // 404, another unexpected status, a non-JSON body or no model list in it
-	| "refused" // nothing listens at the base URL
-	| "unreachable" // timeout or DNS failure
+	| "bad-url" // 404, another unexpected status, no model list in the body, or a base URL that isn't http(s)
+	| "refused" // nothing listens at a local base URL
+	| "unreachable" // DNS, TLS, or a refused connection to a hosted base URL
+	| "timeout" // no full answer within timeoutMs
 	| "unavailable" // 429 or 5xx: the key was not checked
 	| "unknown-model"; // the key works, but the list lacks the model
 
-export type CheckResult =
-	| { ok: true }
-	| { ok: false; kind: CheckKind; message: string; suggestions?: string[] };
+export type Failure = { ok: false; kind: CheckKind; message: string };
+export type ModelList = { ok: true; ids: string[]; name: string };
+export type CheckResult = { ok: true } | (Failure & { suggestions?: string[] });
 
-type ModelList = {
-	data: { id: string }[];
-	has_more?: boolean;
-	last_id?: string;
-};
+// The base URL as it may be shown: no username, password, query or hash. Undefined if it isn't http(s).
+function shown(baseUrl: string) {
+	if (!URL.canParse(baseUrl)) return undefined;
+	const u = new URL(baseUrl);
+	if (u.protocol !== "http:" && u.protocol !== "https:") return undefined;
+	return (u.origin + u.pathname).replace(/\/$/, "");
+}
 
-// Checks a key and model against GET /v1/models, which costs no tokens. Messages never hold the key.
-export async function checkModel(opts: {
-	model: string;
+// How messages name the provider. A custom OpenAI base URL is another compatible server; Anthropic's is a proxy.
+export function providerName(provider: Provider, baseUrl?: string) {
+	const p = PROVIDERS[provider];
+	if (!baseUrl || provider === "anthropic") return p.label;
+	const url = shown(baseUrl);
+	if (!url) return "The base URL";
+	return url === p.base ? p.label : url;
+}
+
+const isLocal = (url: URL) =>
+	["localhost", "[::1]"].includes(url.hostname) ||
+	/^127(\.\d+){3}$/.test(url.hostname);
+
+// Lists every model a key can see, via GET /v1/models, which costs no tokens. Messages never hold the key.
+export async function listModels(opts: {
+	provider: Provider;
 	key: string;
 	baseUrl?: string;
 	timeoutMs?: number;
-}): Promise<CheckResult> {
-	const provider = opts.model.slice(0, opts.model.indexOf(":"));
-	if (!MODEL_ID.test(opts.model) || !(provider in PROVIDERS))
-		throw new Error(
-			`checkModel: ${opts.model} is not anthropic:<id> or openai:<id>`,
-		);
-	const p = PROVIDERS[provider as keyof typeof PROVIDERS];
-	const id = modelName(opts.model);
+}): Promise<ModelList | Failure> {
+	const p = PROVIDERS[opts.provider];
 	const base = opts.baseUrl || p.base;
-	// A custom OpenAI base URL is a local or other compatible server, not OpenAI; Anthropic's is a proxy.
-	const who = provider === "openai" && opts.baseUrl ? base : p.label;
+	const url = shown(base);
+	const name = providerName(opts.provider, opts.baseUrl);
 	const timeoutMs = opts.timeoutMs ?? 10_000;
-	const fail = (kind: CheckKind, message: string): CheckResult => ({
+	const fail = (kind: CheckKind, message: string): Failure => ({
 		ok: false,
 		kind,
 		message,
 	});
+	if (!url) return fail("bad-url", "The base URL has no /v1/models route.");
+
+	// Joined like the SDKs' buildURL: the base path plus the route, keeping the base's query.
+	const first = new URL(base);
+	first.pathname = first.pathname.replace(/\/$/, "") + p.path;
+	if (opts.provider === "anthropic") first.searchParams.set("limit", "1000");
 	const headers: Record<string, string> = {
 		authorization: `Bearer ${opts.key}`,
 	};
-	if (provider === "anthropic")
+	if (opts.provider === "anthropic")
 		headers["anthropic-version"] = ANTHROPIC_VERSION;
 	const signal = AbortSignal.timeout(timeoutMs);
 
 	const ids: string[] = [];
 	try {
-		// Joined like both SDKs' buildURL: base + path, without a doubled slash.
-		const first = new URL(
-			base + (base.endsWith("/") ? p.path.slice(1) : p.path),
-		);
-		if (!first.protocol.startsWith("http"))
-			return fail("bad-url", `${base} is not an http(s) URL.`);
-		for (let url = first; ; ) {
-			const res = await fetch(url, { headers, signal });
+		for (let next = first; ; ) {
+			const res = await fetch(next, { headers, signal });
 			if (res.status === 401)
-				return fail("bad-key", `${who} rejected the key.`);
+				return fail("bad-key", `${name} rejected the key.`);
 			if (res.status === 403)
 				return fail("no-access", "The key works but cannot list models.");
-			if (res.status === 404)
-				return fail("bad-url", `${base} has no /v1/models route.`);
 			if (res.status === 429 || res.status >= 500)
 				return fail(
 					"unavailable",
-					`${who} answered ${res.status}; the key itself was not checked.`,
+					`${name} answered ${res.status}; the key itself was not checked.`,
 				);
-			const body = (await res.json().catch(() => null)) as ModelList | null;
+			const body = (await res.json().catch((e) => {
+				if (signal.aborted) throw e;
+				return null;
+			})) as {
+				data?: { id?: unknown }[];
+				has_more?: boolean;
+				last_id?: unknown;
+			} | null;
 			if (
 				!res.ok ||
 				!Array.isArray(body?.data) ||
 				!body.data.every((m) => typeof m?.id === "string")
 			)
-				return fail("bad-url", `${base} did not answer with a model list.`);
-			ids.push(...body.data.map((m) => m.id));
-			if (ids.includes(id)) return { ok: true };
-			const next = body.last_id;
+				return fail("bad-url", `${url} has no /v1/models route.`);
+			ids.push(...body.data.map((m) => m.id as string));
+			const after = body.last_id;
 			if (
 				!body.has_more ||
-				typeof next !== "string" ||
-				next === url.searchParams.get("after_id")
+				typeof after !== "string" ||
+				after === next.searchParams.get("after_id")
 			)
-				break;
-			url = new URL(first);
-			url.searchParams.set("after_id", next);
+				return { ok: true, ids, name };
+			next = new URL(first);
+			next.searchParams.set("after_id", after);
 		}
 	} catch (e) {
-		const err = e as { name?: string; code?: string };
-		if (err.code === "ECONNREFUSED")
-			return fail("refused", `Nothing answers at ${base}.`);
-		if (err.name === "TimeoutError")
+		if (signal.aborted)
 			return fail(
-				"unreachable",
-				`Could not reach ${who} in ${timeoutMs / 1000} s.`,
+				"timeout",
+				`${name} did not answer in ${timeoutMs / 1000} s.`,
 			);
-		if (err.code === "ERR_INVALID_URL")
-			return fail("bad-url", `${base} is not a URL.`);
-		// DNS failures (ENOTFOUND) and other connection errors.
-		return fail("unreachable", `Could not reach ${who}.`);
+		if ((e as { code?: string }).code === "ECONNREFUSED" && isLocal(first))
+			return fail("refused", `Nothing answers at ${url}.`);
+		return fail("unreachable", `Could not reach ${name}.`);
 	}
+}
+
+// Whether a listed model serves `model` (provider:name); if not, up to 3 close ids, prefix matches first.
+export function checkModel(list: ModelList, model: string): CheckResult {
+	const id = modelName(model);
+	// Ollama lists its default tag as id:latest and serves it as id.
+	if (list.ids.includes(id) || list.ids.includes(`${id}:latest`))
+		return { ok: true };
 	const rank = (m: string) => (m.startsWith(id) ? 0 : 1000) + distance(id, m);
 	return {
 		ok: false,
 		kind: "unknown-model",
-		message: `${who} has no model "${id}".`,
-		suggestions: ids.sort((a, b) => rank(a) - rank(b)).slice(0, 3),
+		message: `${list.name} has no model "${id}".`,
+		suggestions: [...list.ids].sort((a, b) => rank(a) - rank(b)).slice(0, 3),
 	};
 }
 
