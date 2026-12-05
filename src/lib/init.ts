@@ -6,6 +6,7 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -114,6 +115,9 @@ export function planFiles(root: string, a: Answers) {
 	const envPath = join(root, ".env");
 	const envBefore = read(envPath);
 	const env = updateEnv(envBefore ?? "", a.env, a.localKey);
+	// An existing .env with a looser mode is rewritten too, so it ends at 600.
+	const loose =
+		envBefore !== undefined && (statSync(envPath).mode & 0o777) !== 0o600;
 	const ignored = git(root, "check-ignore", "-q", ".env");
 	const gitignorePath = join(root, ".gitignore");
 	const gitignoreBefore = read(gitignorePath);
@@ -125,11 +129,12 @@ export function planFiles(root: string, a: Answers) {
 			text: `${JSON.stringify(config, null, 2)}\n`,
 			diff,
 		},
-		env: env.changes.length
-			? { path: envPath, exists: envBefore !== undefined, ...env }
-			: undefined,
+		env:
+			env.changes.length || loose
+				? { path: envPath, exists: envBefore !== undefined, ...env }
+				: undefined,
 		gitignore:
-			env.changes.length && !ignored
+			(envBefore !== undefined || env.changes.length) && !ignored
 				? {
 						path: gitignorePath,
 						exists: gitignoreBefore !== undefined,
@@ -140,7 +145,7 @@ export function planFiles(root: string, a: Answers) {
 }
 
 export const upToDate = (p: Plan) =>
-	p.config.exists && !p.config.diff.length && !p.env;
+	p.config.exists && !p.config.diff.length && !p.env && !p.gitignore;
 
 const row = (k: string, v: string) => `    ${k.padEnd(18)}${v}`;
 const file = (name: string, v: string) => `  ${name.padEnd(20)}${v}`;
@@ -189,11 +194,15 @@ export function summary(
 	if (p.env)
 		out.push(
 			"",
-			file(".env", `${p.env.changes.join(", ")}, other lines unchanged`),
-			file(
-				"",
-				`file mode 600, ${p.gitignore ? "adds .env to .gitignore" : "already in .gitignore"}`,
-			),
+			...(p.env.changes.length
+				? [
+						file(".env", `${p.env.changes.join(", ")}, other lines unchanged`),
+						file(
+							"",
+							`file mode 600, ${p.gitignore ? "adds .env to .gitignore" : "already in .gitignore"}`,
+						),
+					]
+				: [file(".env", "sets file mode 600, other lines unchanged")]),
 		);
 	if (p.gitignore)
 		out.push("", file(".gitignore", "adds .env, other lines unchanged"));

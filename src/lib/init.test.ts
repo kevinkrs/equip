@@ -182,3 +182,17 @@ test("a failed rename leaves no temp file, and .env is renamed last", () => {
 	}).stdout;
 	assert.equal(leftovers, "", "a temp file still holds the key");
 });
+
+test("an existing .env that is not ignored gets its .gitignore line and mode 600 even when no line changes", () => {
+	const root = gitRepo();
+	writeFiles(planFiles(root, answers()));
+	writeFileSync(join(root, ".env"), "FOO=1\n", { mode: 0o644 });
+	const p = planFiles(root, answers());
+	assert.equal(upToDate(p), false);
+	assert.match(summary(p, { tiers: "x" }), /\.gitignore {10}adds \.env/);
+	writeFiles(p);
+	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), ".env\n");
+	assert.equal(readFileSync(join(root, ".env"), "utf8"), "FOO=1\n");
+	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
+	assert.ok(upToDate(planFiles(root, answers())));
+});
