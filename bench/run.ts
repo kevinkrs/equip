@@ -33,9 +33,9 @@ export const ARMS: Record<string, { model: string; appendPrompt: boolean }> = {
 	"A-light": { model: "claude-haiku-5-5", appendPrompt: false },
 	B: { model: "claude-sonnet-5-5", appendPrompt: true },
 	C: { model: "claude-fable-5-2", appendPrompt: false },
-	// Not a benchmark arm: bench marker's one Haiku call with arm B's appended prompt.
-	marker: { model: "claude-haiku-5-5", appendPrompt: true },
 };
+// bench marker's one call: Haiku, cheapest, since it only has to repeat a line of its prompt.
+export const MARKER_MODEL = "claude-haiku-5-5";
 // The caps, the same for every arm: turns, and wall-clock seconds per claude -p run.
 export const MAX_TURNS = 100;
 export const RUN_TIMEOUT = 1800;
@@ -46,7 +46,11 @@ const GRADE_TIMEOUT = 600;
 const sha256 = (data: string | Buffer) =>
 	createHash("sha256").update(data).digest("hex");
 
-/** The claude -p process for one task × arm × rep, with the executor's isolation flags. */
+/**
+ * The claude -p process for one task × arm × rep, with the executor's isolation flags. With a
+ * marker prompt it is bench marker's process instead: that prompt appended the way arm B's is,
+ * on Haiku, with no tools and one turn, so only the system prompt can hold the answer.
+ */
 export function planArm(o: {
 	arm: string;
 	armPrompt: string | null;
@@ -54,15 +58,17 @@ export function planArm(o: {
 	rep: number;
 	runId: string;
 	cwd: string;
+	marker?: string;
 }) {
 	const arm = ARMS[o.arm];
+	const plain = o.marker === undefined;
 	return planWorker({
 		stage: "bench",
 		agent: `arm-${o.arm.toLowerCase()}`,
-		model: arm.model,
-		tools: WRITE,
-		maxTurns: MAX_TURNS,
-		prompt: arm.appendPrompt ? o.armPrompt : null,
+		model: plain ? arm.model : MARKER_MODEL,
+		tools: plain ? WRITE : [],
+		maxTurns: plain ? MAX_TURNS : 1,
+		prompt: o.marker ?? (arm.appendPrompt ? o.armPrompt : null),
 		task: o.task.problem_statement,
 		cwd: o.cwd,
 		runDir: IN,
@@ -351,9 +357,14 @@ type RunOptions = {
 	armFile: { text: string; sha256: string } | null;
 	claudeBin: string | null;
 	credential: Record<string, string>;
+	// bench marker's prompt: run it (see planArm) and return the -p JSON, with no diff, grading, record or row.
+	marker?: string;
 };
 
-/** One task × arm × rep: claude -p in a fresh container on the sandbox network, then grading. */
+/**
+ * One task × arm × rep: claude -p in a fresh container on the sandbox network, then grading.
+ * Returns its results.csv line, or with a marker prompt the redacted -p JSON.
+ */
 export async function runOne(
 	t: Task,
 	arm: string,
@@ -370,6 +381,7 @@ export async function runOne(
 		rep,
 		runId: o.runId,
 		cwd: img.cwd,
+		marker: o.marker,
 	});
 	const stage = stageDir();
 	for (const [path, text] of Object.entries(p.files)) {
@@ -445,6 +457,7 @@ export async function runOne(
 		stdout = clean(r.out);
 		writeFileSync(join(dir, "result.json"), stdout);
 		writeFileSync(join(dir, "claude.stderr.log"), clean(r.err));
+		if (o.marker !== undefined) return stdout;
 		// The repo is the agent's: no fsmonitor or hook it set may run.
 		const git = (args: string[]) =>
 			docker(
