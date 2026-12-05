@@ -1,4 +1,4 @@
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { modelName } from "#/lib/model";
 import { type Agent, type Setup, Tier } from "#/lib/setup";
 
@@ -20,18 +20,22 @@ export type Process = {
 	stage: string;
 	agent: string;
 	cwd: string;
-	// Arguments after the claude binary; the runner pipes the task prompt in.
+	// Arguments after the claude binary.
 	argv: string[];
-	// The runner adds the plan token at run time.
+	// The complete environment. The runner adds only PATH, HOME and the auth token, and never merges process.env.
 	env: Record<string, string>;
+	// The ticket, piped in as the task: it is untrusted, so it never goes into a system prompt.
+	stdin: string;
 	// Path to content, written by the runner before it starts the process.
 	files: Record<string, string>;
 };
 
 type Options = {
 	repo: string;
-	// .orca/runs/<run id>
+	// .orca/runs/<run id>, relative to the repo or absolute.
 	runDir: string;
+	// A fresh directory outside the repo (an OS temp dir); each process gets its own Claude config dir in it.
+	configRoot: string;
 	// sha256 of the setup file as read by the runner.
 	setupHash: string;
 	// D-024: one worker at the work stage's highest tier, no other stages.
@@ -66,8 +70,9 @@ const brief = (setup: Setup, a: Agent) =>
 	].join("\n");
 
 export function planRun(setup: Setup, opts: Options): Process[] {
-	const { repo, runDir } = opts;
-	const ticket = `# Ticket: ${setup.ticket.title}\n\n${setup.ticket.text}`;
+	const { repo } = opts;
+	const runDir = resolve(repo, opts.runDir);
+	const ticket = `# Ticket: ${setup.ticket.title}\n\n${setup.ticket.text}\n`;
 	const processes: Process[] = [];
 	const earlier = () =>
 		processes.length
@@ -78,6 +83,12 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 	const planFor = (stage: string, a: Agent, prompt: string | null): Process => {
 		const role = roleOf(a);
 		const promptFile = join(runDir, "prompts", `${a.id}.md`);
+		const settingsFile = join(runDir, "settings", `${a.id}.json`);
+		const files: Record<string, string> = {
+			// dontAsk denies whatever is not allowed here, so -p never waits on a prompt.
+			[settingsFile]: `${JSON.stringify({ permissions: { allow: role.tools } }, null, 2)}\n`,
+		};
+		if (prompt !== null) files[promptFile] = `${prompt}${earlier()}\n`;
 		return {
 			stage,
 			agent: a.id,
@@ -92,10 +103,18 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 				role.tools.join(","),
 				"--max-turns",
 				String(role.maxTurns),
+				"--settings",
+				settingsFile,
+				// Drops user and local settings, CLAUDE.local.md included.
+				"--setting-sources",
+				"project",
+				"--strict-mcp-config",
+				"--permission-mode",
+				"dontAsk",
 				...(prompt === null ? [] : ["--append-system-prompt-file", promptFile]),
 			],
 			env: {
-				CLAUDE_CONFIG_DIR: join(runDir, "claude-config"),
+				CLAUDE_CONFIG_DIR: join(opts.configRoot, a.id),
 				CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 				OTEL_RESOURCE_ATTRIBUTES: Object.entries({
 					"orca.run_id": basename(runDir),
@@ -106,10 +125,8 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 					.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
 					.join(","),
 			},
-			files:
-				prompt === null
-					? {}
-					: { [promptFile]: `${prompt}${earlier()}\n\n${ticket}\n` },
+			stdin: ticket,
+			files,
 		};
 	};
 
@@ -120,10 +137,12 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 	const orchestrate = steps.find((s) => s.stage === "orchestrate");
 
 	if (opts.tierOnly) {
-		const top = [
+		const work = [
 			...(orchestrate?.agents ?? []),
 			...workSteps.flatMap((s) => s.agents),
-		].reduce((a, b) =>
+		];
+		if (!work.length) throw new Error("the setup has no work agents");
+		const top = work.reduce((a, b) =>
 			Tier.options.indexOf(b.tier) > Tier.options.indexOf(a.tier) ? b : a,
 		);
 		const a: Agent = {
@@ -183,7 +202,7 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 			{
 				orchestrator: definition(
 					orchestrator,
-					`${brief(setup, orchestrator)}\n\nRun your workers in this order. A worker whose dependency failed is skipped.\n${order.join("\n")}${earlier()}\n\n${ticket}`,
+					`${brief(setup, orchestrator)}\n\nRun your workers in this order. A worker whose dependency failed is skipped.\n${order.join("\n")}${earlier()}`,
 				),
 				...Object.fromEntries(
 					workers.map((w) => [w.id, definition(w, brief(setup, w))]),

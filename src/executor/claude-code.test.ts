@@ -51,7 +51,12 @@ const setupOf = (
 		},
 	});
 };
-const opts = { repo: "/repo", runDir: "/runs/r1", setupHash: "h1" };
+const opts = {
+	repo: "/repo",
+	runDir: "/runs/r1",
+	configRoot: "/tmp/orca-cfg",
+	setupHash: "h1",
+};
 
 test("a solo setup runs one claude -p per agent with flags from its role", () => {
 	const plan = planRun(setupOf([pkg("pay", 2)]), opts);
@@ -66,14 +71,20 @@ test("a solo setup runs one claude -p per agent with flags from its role", () =>
 		"Read,Grep,Glob,Edit,Write,Bash",
 		"--max-turns",
 		"40",
+		"--settings",
+		"/runs/r1/settings/work-1.json",
+		"--setting-sources",
+		"project",
+		"--strict-mcp-config",
+		"--permission-mode",
+		"dontAsk",
 		"--append-system-prompt-file",
 		"/runs/r1/prompts/work-1.md",
 	]);
 	assert.equal(work?.cwd, "/repo");
-	assert.equal(work?.env.CLAUDE_CONFIG_DIR, "/runs/r1/claude-config");
 	assert.equal(work?.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
 	const prompt = work?.files["/runs/r1/prompts/work-1.md"] ?? "";
-	for (const part of ["Package pay", "backend", "src/pay.ts", "Details"])
+	for (const part of ["Package pay", "backend", "src/pay.ts"])
 		assert.ok(prompt.includes(part), part);
 	// The first stage has nothing before it to read.
 	assert.ok(!prompt.includes("summaries"));
@@ -90,6 +101,61 @@ test("a solo setup runs one claude -p per agent with flags from its role", () =>
 			"/runs/r1/summaries/",
 		),
 	);
+});
+
+test("each process gets a fresh config dir of its own under configRoot", () => {
+	const plan = planRun(setupOf([pkg("pay", 2)]), opts);
+	assert.deepStrictEqual(
+		plan.map((p) => p.env.CLAUDE_CONFIG_DIR),
+		["/tmp/orca-cfg/work-1", "/tmp/orca-cfg/test-1", "/tmp/orca-cfg/review-1"],
+	);
+});
+
+test("each process allows exactly its role's tools, so -p never needs a prompt", () => {
+	const plan = planRun(
+		setupOf([pkg("a", 2), pkg("b", 2), pkg("c", 3, ["a", "b"])]),
+		opts,
+	);
+	const allow = (p: (typeof plan)[number]) =>
+		JSON.parse(p.files[`/runs/r1/settings/${p.agent}.json`]).permissions.allow;
+	assert.deepStrictEqual(allow(plan[0]), ["Agent", "Read", "Grep", "Glob"]);
+	assert.deepStrictEqual(allow(plan[1]), [
+		"Read",
+		"Grep",
+		"Glob",
+		"Edit",
+		"Write",
+		"Bash",
+	]);
+	assert.deepStrictEqual(allow(plan[2]), ["Read", "Grep", "Glob"]);
+	for (const p of plan) {
+		assert.equal(p.argv[p.argv.indexOf("--permission-mode") + 1], "dontAsk");
+		assert.ok(p.argv.includes("--strict-mcp-config"));
+	}
+});
+
+test("a relative runDir is resolved against the repo", () => {
+	const [work] = planRun(setupOf([pkg("pay", 2)]), {
+		...opts,
+		runDir: ".orca/runs/r1",
+	});
+	assert.ok("/repo/.orca/runs/r1/prompts/work-1.md" in work.files);
+	assert.match(work.env.OTEL_RESOURCE_ATTRIBUTES, /orca\.run_id=r1,/);
+});
+
+test("the untrusted ticket goes to stdin, never into a system prompt", () => {
+	for (const setup of [
+		setupOf([pkg("pay", 2)]),
+		setupOf([pkg("a", 2), pkg("b", 2)]),
+	])
+		for (const p of [
+			...planRun(setup, opts),
+			...planRun(setup, { ...opts, tierOnly: true }),
+		]) {
+			assert.equal(p.stdin, "# Ticket: Fix pay\n\nFix pay\n\nDetails\n");
+			for (const content of Object.values(p.files))
+				assert.ok(!content.includes("Details"), p.agent);
+		}
 });
 
 test("a pipeline runs its stages in order, one process per agent", () => {
@@ -198,7 +264,7 @@ test("tier-only runs one worker at the work stage's highest tier and nothing els
 	assert.equal(at("--tools"), "Read,Grep,Glob,Edit,Write,Bash");
 	assert.equal(at("--max-turns"), "40");
 	const prompt = work.files[at("--append-system-prompt-file")];
-	for (const part of ["Package a", "Package b", "Details"])
+	for (const part of ["Package a", "Package b"])
 		assert.ok(prompt.includes(part), part);
 	assert.ok(!prompt.includes("summaries"));
 });
@@ -240,6 +306,15 @@ test("a setup the executor cannot run is refused with a clear error", () => {
 	for (const s of empty.setup.steps) s.agents = [];
 	assert.throws(() => planRun(empty, opts), /no agents/);
 	assert.throws(() => planRun(empty, { ...opts, tierOnly: true }), /no agents/);
+
+	const reviewOnly = setupOf([pkg("pay", 2)]);
+	reviewOnly.setup.steps = reviewOnly.setup.steps.filter(
+		(s) => s.stage === "review",
+	);
+	assert.throws(
+		() => planRun(reviewOnly, { ...opts, tierOnly: true }),
+		/no work agents/,
+	);
 
 	const noOrchestrator = setupOf([pkg("a", 2), pkg("b", 2)]);
 	const step = noOrchestrator.setup.steps.find(
