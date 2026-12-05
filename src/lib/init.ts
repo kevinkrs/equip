@@ -12,6 +12,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { shown } from "./check";
 import { CONFIG_FILE, type TeamConfig } from "./config";
 import { NAME } from "./name";
 
@@ -202,7 +203,9 @@ export function summary(
 				"providers",
 				c.providers
 					.map((x) =>
-						x === "openai-compatible" && o.baseUrl ? `${x} (${o.baseUrl})` : x,
+						x === "openai-compatible" && o.baseUrl
+							? `${x} (${shown(o.baseUrl) ?? "the base URL"})`
+							: x,
 					)
 					.join(", ") + mark,
 			),

@@ -32,7 +32,7 @@ export type ModelList = { ok: true; ids: string[]; name: string };
 export type CheckResult = { ok: true } | (Failure & { suggestions?: string[] });
 
 // The base URL as it may be shown: no username, password, query or hash. Undefined if it isn't http(s).
-function shown(baseUrl: string) {
+export function shown(baseUrl: string) {
 	if (!URL.canParse(baseUrl)) return undefined;
 	const u = new URL(baseUrl);
 	if (u.protocol !== "http:" && u.protocol !== "https:") return undefined;

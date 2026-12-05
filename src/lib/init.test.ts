@@ -241,3 +241,15 @@ test(".env updates the last of duplicate keys, keeps CRLF, and counts a quoted e
 		'A=1\r\nOPENAI_API_KEY="first"\r\nOPENAI_API_KEY=sk-new\r\nOPENAI_BASE_URL="http://x/v1"\r\n',
 	);
 });
+
+test("the summary shows a base URL without its credentials or query", () => {
+	const s = summary(
+		planFiles(gitRepo(), answers({ providers: ["openai-compatible"] })),
+		{
+			tiers: "custom",
+			baseUrl: "http://me:hunter2@localhost:11434/v1?token=t0k",
+		},
+	);
+	assert.match(s, /openai-compatible \(http:\/\/localhost:11434\/v1\)\n/);
+	assert.doesNotMatch(s, /hunter2|t0k/);
+});
