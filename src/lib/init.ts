@@ -1,0 +1,221 @@
+import { execFileSync } from "node:child_process";
+import {
+	chmodSync,
+	existsSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { CONFIG_FILE, type TeamConfig } from "./config";
+
+export type Tiers<T = string> = {
+	light: T;
+	standard: T;
+	strong: T;
+	frontier: T;
+};
+export type Answers = {
+	providers: NonNullable<TeamConfig["providers"]>;
+	triageModel: string;
+	tiers: Tiers;
+	tracing: { enabled: boolean; exporter?: "otlp" | "file"; file?: string };
+	// The .env lines this run sets: typed keys, a base URL, a personal OTLP endpoint.
+	env: Record<string, string>;
+	// The OpenAI client needs some key; a local server without one gets OPENAI_API_KEY=local, unless .env has a key.
+	localKey?: boolean;
+};
+
+const SCHEMA_URL =
+	"https://raw.githubusercontent.com/kevinkrs/orca/main/schema/orca-config-1.json";
+
+const git = (cwd: string, ...args: string[]) => {
+	try {
+		execFileSync("git", args, { cwd, stdio: "ignore" });
+		return true;
+	} catch {
+		return false;
+	}
+};
+export const isGitRepo = (dir: string) =>
+	existsSync(dir) && git(dir, "rev-parse", "--is-inside-work-tree");
+export const envTracked = (root: string) =>
+	git(root, "ls-files", "--error-unmatch", ".env");
+
+const read = (path: string) =>
+	existsSync(path) ? readFileSync(path, "utf8") : undefined;
+
+// Leaf values by dotted path, a list as one comma-separated value, so a diff names e.g. tiers.strong.
+function flatten(o: unknown, prefix = ""): Record<string, string> {
+	if (o === null || typeof o !== "object" || Array.isArray(o))
+		return { [prefix]: Array.isArray(o) ? o.join(", ") : String(o) };
+	return Object.assign(
+		{},
+		...Object.entries(o).map(([k, v]) =>
+			flatten(v, prefix ? `${prefix}.${k}` : k),
+		),
+	);
+}
+
+const quote = (v: string) => (/[\s#"'\\]/.test(v) ? JSON.stringify(v) : v);
+
+// Sets each key on its own line, in place if the file has it; every other line stays as it is.
+function updateEnv(
+	text: string,
+	set: Record<string, string>,
+	localKey = false,
+) {
+	const lines = text ? text.replace(/\n$/, "").split("\n") : [];
+	const changes: string[] = [];
+	const at = (k: string) =>
+		lines.findIndex((l) => new RegExp(`^\\s*(export\\s+)?${k}\\s*=`).test(l));
+	for (const [k, v] of Object.entries(set)) {
+		const line = `${k}=${quote(v)}`;
+		const i = at(k);
+		if (i === -1) {
+			lines.push(line);
+			changes.push(`adds ${k}`);
+		} else if (lines[i] !== line) {
+			lines[i] = line;
+			changes.push(`updates ${k}`);
+		}
+	}
+	if (localKey && at("OPENAI_API_KEY") === -1) {
+		lines.push("OPENAI_API_KEY=local");
+		changes.push(
+			"adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
+		);
+	}
+	return { text: `${lines.join("\n")}\n`, changes };
+}
+
+export type Plan = ReturnType<typeof planFiles>;
+
+// Everything init would write, in memory; nothing touches the disk until writeFiles.
+export function planFiles(root: string, a: Answers) {
+	const configPath = join(root, CONFIG_FILE);
+	const before = read(configPath);
+	const old = before === undefined ? undefined : JSON.parse(before);
+	const config = {
+		...(old ?? { $schema: SCHEMA_URL }),
+		providers: a.providers,
+		triageModel: a.triageModel,
+		tiers: a.tiers,
+		tracing: a.tracing,
+	};
+	const was = flatten(old ?? {});
+	const now = flatten(config);
+	const diff = Object.keys(now)
+		.filter((k) => was[k] !== now[k])
+		.map((k) => [k, was[k], now[k]] as const);
+
+	const envPath = join(root, ".env");
+	const envBefore = read(envPath);
+	const env = updateEnv(envBefore ?? "", a.env, a.localKey);
+	const ignored = git(root, "check-ignore", "-q", ".env");
+	const gitignorePath = join(root, ".gitignore");
+	const gitignoreBefore = read(gitignorePath);
+	return {
+		root,
+		config: {
+			path: configPath,
+			exists: old !== undefined,
+			text: `${JSON.stringify(config, null, 2)}\n`,
+			diff,
+		},
+		env: env.changes.length
+			? { path: envPath, exists: envBefore !== undefined, ...env }
+			: undefined,
+		gitignore:
+			env.changes.length && !ignored
+				? {
+						path: gitignorePath,
+						exists: gitignoreBefore !== undefined,
+						text: `${gitignoreBefore ? `${gitignoreBefore.replace(/\n?$/, "\n")}` : ""}.env\n`,
+					}
+				: undefined,
+	};
+}
+
+export const upToDate = (p: Plan) =>
+	p.config.exists && !p.config.diff.length && !p.env;
+
+const row = (k: string, v: string) => `    ${k.padEnd(18)}${v}`;
+const file = (name: string, v: string) => `  ${name.padEnd(20)}${v}`;
+
+export function summary(
+	p: Plan,
+	o: { baseUrl?: string; tiers: string; unchecked?: boolean },
+) {
+	const mark = o.unchecked ? " (not checked)" : "";
+	const c = JSON.parse(p.config.text) as Required<TeamConfig>;
+	const t = c.tracing;
+	const out = [`Ready to write in ${p.root}`, ""];
+	if (!p.config.exists)
+		out.push(
+			file(CONFIG_FILE, "new, commit this"),
+			row(
+				"providers",
+				c.providers
+					.map((x) =>
+						x === "openai-compatible" && o.baseUrl ? `${x} (${o.baseUrl})` : x,
+					)
+					.join(", ") + mark,
+			),
+			row("triageModel", c.triageModel + mark),
+			row("tiers", o.tiers + mark),
+			row(
+				"tracing",
+				!t.enabled
+					? "off"
+					: t.exporter === "file"
+						? `file (${t.file})`
+						: "otlp",
+			),
+		);
+	else if (p.config.diff.length)
+		out.push(
+			file(CONFIG_FILE, "changed, commit this"),
+			...p.config.diff.map(([k, from, to]) =>
+				row(
+					k,
+					`${from ?? "(none)"} → ${to}${k === "tracing" || k.startsWith("tracing.") ? "" : mark}`,
+				),
+			),
+		);
+	else out.push(file(CONFIG_FILE, "unchanged"));
+	if (p.env)
+		out.push(
+			"",
+			file(".env", `${p.env.changes.join(", ")}, other lines unchanged`),
+			file(
+				"",
+				`file mode 600, ${p.gitignore ? "adds .env to .gitignore" : "already in .gitignore"}`,
+			),
+		);
+	if (p.gitignore)
+		out.push("", file(".gitignore", "adds .env, other lines unchanged"));
+	return out.join("\n");
+}
+
+// Each file goes through a temp file, and all renames come after every temp file is written.
+export function writeFiles(p: Plan) {
+	const files = [
+		{ ...p.config, name: CONFIG_FILE, mode: 0o644 },
+		p.env && { ...p.env, name: ".env", mode: 0o600 },
+		p.gitignore && { ...p.gitignore, name: ".gitignore", mode: 0o644 },
+	].filter((f) => !!f);
+	const tmp = (f: { path: string }) => `${f.path}.${process.pid}.tmp`;
+	try {
+		for (const f of files) writeFileSync(tmp(f), f.text, { mode: f.mode });
+	} catch (e) {
+		for (const f of files) rmSync(tmp(f), { force: true });
+		throw e;
+	}
+	return files.map((f) => {
+		renameSync(tmp(f), f.path);
+		if (f.name === ".env") chmodSync(f.path, 0o600);
+		return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}${f.name === ".env" ? " (mode 600)" : ""}`;
+	});
+}

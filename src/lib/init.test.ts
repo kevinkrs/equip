@@ -1,0 +1,167 @@
+import assert from "node:assert";
+import { execFileSync } from "node:child_process";
+import {
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+	type Answers,
+	envTracked,
+	planFiles,
+	summary,
+	upToDate,
+	writeFiles,
+} from "./init";
+
+const gitRepo = () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "init-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	return root;
+};
+
+const tiers = {
+	light: "anthropic:claude-haiku-5-5",
+	standard: "anthropic:claude-sonnet-5-5",
+	strong: "anthropic:claude-opus-5-5",
+	frontier: "anthropic:claude-fable-5-2",
+};
+const answers = (a: Partial<Answers> = {}): Answers => ({
+	providers: ["anthropic"],
+	triageModel: "anthropic:claude-fable-5-2",
+	tiers,
+	tracing: { enabled: false, exporter: "otlp" },
+	env: {},
+	...a,
+});
+
+test("a new config is planned in memory and written only by writeFiles", () => {
+	const root = gitRepo();
+	const p = planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } }));
+	assert.deepEqual(readdirSync(root), [".git"]);
+	assert.equal(
+		summary(p, { tiers: "Anthropic preset" }),
+		[
+			`Ready to write in ${root}`,
+			"",
+			"  orca.config.json    new, commit this",
+			"    providers         anthropic",
+			"    triageModel       anthropic:claude-fable-5-2",
+			"    tiers             Anthropic preset",
+			"    tracing           off",
+			"",
+			"  .env                adds ANTHROPIC_API_KEY, other lines unchanged",
+			"                      file mode 600, adds .env to .gitignore",
+			"",
+			"  .gitignore          adds .env, other lines unchanged",
+		].join("\n"),
+	);
+	assert.deepEqual(writeFiles(p), [
+		"ok  Wrote orca.config.json",
+		"ok  Wrote .env (mode 600)",
+		"ok  Wrote .gitignore",
+	]);
+	const config = JSON.parse(
+		readFileSync(join(root, "orca.config.json"), "utf8"),
+	);
+	assert.equal(config.triageModel, "anthropic:claude-fable-5-2");
+	assert.match(config.$schema, /orca-config-1\.json$/);
+	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), ".env\n");
+	assert.deepEqual(readdirSync(root).sort(), [
+		".env",
+		".git",
+		".gitignore",
+		"orca.config.json",
+	]);
+});
+
+test(".env keeps every line it doesn't own, updates its own in place, and gets mode 600", () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), "node_modules\n.env");
+	writeFileSync(
+		join(root, ".env"),
+		"# mine\nVITE_CONVEX_URL=http://127.0.0.1:3210\nexport OPENAI_API_KEY=old\nFOO=bar",
+		{ mode: 0o644 },
+	);
+	const p = planFiles(
+		root,
+		answers({
+			providers: ["openai-compatible"],
+			env: {
+				OPENAI_API_KEY: "sk-new",
+				OPENAI_BASE_URL: "http://localhost:11434/v1",
+			},
+		}),
+	);
+	assert.equal(p.gitignore, undefined);
+	assert.match(
+		summary(p, { tiers: "custom", baseUrl: "http://localhost:11434/v1" }),
+		/providers {9}openai-compatible \(http:\/\/localhost:11434\/v1\)\n[\s\S]*\.env {16}updates OPENAI_API_KEY, adds OPENAI_BASE_URL, other lines unchanged\n {22}file mode 600, already in \.gitignore/,
+	);
+	assert.ok(!summary(p, { tiers: "custom" }).includes("sk-new"));
+	writeFiles(p);
+	assert.equal(
+		readFileSync(join(root, ".env"), "utf8"),
+		"# mine\nVITE_CONVEX_URL=http://127.0.0.1:3210\nOPENAI_API_KEY=sk-new\nFOO=bar\nOPENAI_BASE_URL=http://localhost:11434/v1\n",
+	);
+	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
+	assert.equal(
+		readFileSync(join(root, ".gitignore"), "utf8"),
+		"node_modules\n.env",
+	);
+});
+
+test("an existing config shows only the changed keys and keeps keys init doesn't set", () => {
+	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({
+			providers: ["anthropic"],
+			triageModel: "anthropic:claude-sonnet-5-5",
+			harness: "model",
+			tiers,
+			tracing: { enabled: false, exporter: "otlp" },
+		}),
+	);
+	const p = planFiles(root, answers());
+	assert.equal(upToDate(p), false);
+	assert.equal(
+		summary(p, { tiers: "current" }),
+		[
+			`Ready to write in ${root}`,
+			"",
+			"  orca.config.json    changed, commit this",
+			"    triageModel       anthropic:claude-sonnet-5-5 → anthropic:claude-fable-5-2",
+		].join("\n"),
+	);
+	writeFiles(p);
+	const c = JSON.parse(readFileSync(join(root, "orca.config.json"), "utf8"));
+	assert.equal(c.harness, "model");
+	assert.equal(c.$schema, undefined);
+	assert.ok(upToDate(planFiles(root, answers())));
+});
+
+test("unchecked values are marked in the summary", () => {
+	const s = summary(planFiles(gitRepo(), answers()), {
+		tiers: "Anthropic preset",
+		unchecked: true,
+	});
+	assert.match(s, /triageModel {7}anthropic:claude-fable-5-2 \(not checked\)/);
+	assert.match(s, /tiers {13}Anthropic preset \(not checked\)/);
+});
+
+test("a tracked .env is detected", () => {
+	const root = gitRepo();
+	assert.equal(envTracked(root), false);
+	writeFileSync(join(root, ".env"), "X=1\n");
+	execFileSync("git", ["add", "-f", ".env"], { cwd: root });
+	assert.equal(envTracked(root), true);
+	assert.ok(existsSync(join(root, ".env")));
+});
