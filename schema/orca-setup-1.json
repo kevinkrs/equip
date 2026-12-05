@@ -211,12 +211,43 @@
           "items": {
             "type": "string"
           }
+        },
+        "lighter": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string",
+                "enum": [
+                  "risk",
+                  "clarity",
+                  "hardest package",
+                  "work packages"
+                ]
+              },
+              "now": {
+                "type": "number"
+              },
+              "target": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "driver",
+              "now",
+              "target"
+            ],
+            "additionalProperties": {}
+          },
+          "description": "Each driver at the score, with the value that drops it one level. Hardness falls only when every one reaches its target."
         }
       },
       "required": [
         "score",
         "label",
-        "drivenBy"
+        "drivenBy",
+        "lighter"
       ],
       "additionalProperties": {}
     },
@@ -354,6 +385,13 @@
         "additionalProperties": {}
       }
     },
+    "lighterIf": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The distinct lighterIf hints of the decisions, in order."
+    },
     "triage": {
       "type": "object",
       "properties": {
@@ -395,6 +433,7 @@
     "hardness",
     "setup",
     "decisions",
+    "lighterIf",
     "triage"
   ],
   "additionalProperties": {}

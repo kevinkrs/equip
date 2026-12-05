@@ -340,14 +340,40 @@ export function applyRuleset(
 		.join(", ");
 
 	// Hardness is the worst of the four drivers, so one hard aspect is enough to make a problem hard.
-	const drivers = {
-		[`risk ${risk.score}/5`]: risk.score,
-		[`clarity ${clarity.score}/5`]: 6 - clarity.score,
-		[`hardest package ${hardest}/5`]: hardest,
-		[`${packages.length} work package${packages.length > 1 ? "s" : ""}`]:
-			Math.min(5, packages.length),
-	};
-	const score = Math.max(...Object.values(drivers));
+	// target is the value that drops a driver one level.
+	const count = Math.min(5, packages.length);
+	const drivers = [
+		{
+			driver: "risk",
+			label: `risk ${risk.score}/5`,
+			level: risk.score,
+			now: risk.score,
+			target: risk.score - 1,
+		},
+		{
+			driver: "clarity",
+			label: `clarity ${clarity.score}/5`,
+			level: 6 - clarity.score,
+			now: clarity.score,
+			target: clarity.score + 1,
+		},
+		{
+			driver: "hardest package",
+			label: `hardest package ${hardest}/5`,
+			level: hardest,
+			now: hardest,
+			target: hardest - 1,
+		},
+		{
+			driver: "work packages",
+			label: `${packages.length} work package${packages.length > 1 ? "s" : ""}`,
+			level: count,
+			now: packages.length,
+			target: count - 1,
+		},
+	];
+	const score = Math.max(...drivers.map((d) => d.level));
+	const top = drivers.filter((d) => d.level === score);
 
 	// Ids number each stage's agents in order: work-1, work-2 and so on.
 	const seen: Record<string, number> = {};
@@ -363,10 +389,18 @@ export function applyRuleset(
 		hardness: {
 			score,
 			label: ["trivial", "easy", "moderate", "hard", "very hard"][score - 1],
-			drivenBy: Object.keys(drivers).filter((k) => drivers[k] === score),
+			drivenBy: top.map((d) => d.label),
+			// Trivial is the lowest level, so nothing can make it lighter.
+			lighter:
+				score > 1
+					? top.map(({ driver, now, target }) => ({ driver, now, target }))
+					: [],
 		},
 		setup: { pattern, summary, waves: waves.length, steps: numbered },
 		decisions,
+		lighterIf: [
+			...new Set(decisions.flatMap((d) => (d.lighterIf ? [d.lighterIf] : []))),
+		],
 	};
 }
 

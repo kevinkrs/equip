@@ -216,3 +216,29 @@ test("an Asana link with surrounding whitespace is recorded as an Asana ticket",
 		text: "Fix typo\n\nDetails",
 	});
 });
+
+test("one driver at the hardness score names the value that lowers it", () => {
+	const plan = applyRuleset(a(4, 5, [["x", "backend", 1]]));
+	assert.deepEqual(plan.hardness.lighter, [
+		{ driver: "risk", now: 4, target: 3 },
+	]);
+});
+
+test("tied drivers are all listed, and lighterIf collects the decisions' hints", () => {
+	const plan = applyRuleset(a(3, 2, [["x", "backend", 4]]));
+	assert.equal(plan.hardness.score, 4);
+	assert.deepEqual(plan.hardness.lighter, [
+		{ driver: "clarity", now: 2, target: 3 },
+		{ driver: "hardest package", now: 4, target: 3 },
+	]);
+	assert.deepEqual(plan.lighterIf, [
+		"acceptance criteria in the ticket (clarity 3+) remove this step",
+		"risk 2 or lower with no package above complexity 2 needs the existing checks only",
+	]);
+});
+
+test("a trivial ticket has nothing lighter and no lighterIf", () => {
+	const plan = applyRuleset(a(1, 5, [["typo", "frontend", 1]]));
+	assert.deepEqual(plan.hardness.lighter, []);
+	assert.deepEqual(plan.lighterIf, []);
+});

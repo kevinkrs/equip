@@ -123,6 +123,22 @@ export const Setup = z
 			score: z.number().int().min(1).max(5),
 			label: z.string(),
 			drivenBy: z.array(z.string()),
+			lighter: z
+				.array(
+					z.looseObject({
+						driver: z.enum([
+							"risk",
+							"clarity",
+							"hardest package",
+							"work packages",
+						]),
+						now: z.number(),
+						target: z.number(),
+					}),
+				)
+				.describe(
+					"Each driver at the score, with the value that drops it one level. Hardness falls only when every one reaches its target.",
+				),
 		}),
 		setup: z.looseObject({
 			pattern: z.enum(["solo", "pipeline", "parallel"]),
@@ -144,6 +160,9 @@ export const Setup = z
 				lighterIf: z.string().optional(),
 			}),
 		),
+		lighterIf: z
+			.array(z.string())
+			.describe("The distinct lighterIf hints of the decisions, in order."),
 		triage: z.looseObject({
 			model: z.string(),
 			harness: z.string(),
