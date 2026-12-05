@@ -135,11 +135,17 @@ function refuseLink(path: string, name: string, what: string) {
 }
 
 // Everything init would write, in memory; nothing touches the disk until writeFiles.
-export function planFiles(root: string, a: Answers, envFile = ENV_FILE) {
+// replace: the current orca.config.json could not be read, and --force replaces it.
+export function planFiles(
+	root: string,
+	a: Answers,
+	replace = false,
+	envFile = ENV_FILE,
+) {
 	const configPath = join(root, CONFIG_FILE);
 	const before = read(configPath);
 	const old: TeamConfig | undefined =
-		before === undefined ? undefined : JSON.parse(before);
+		before === undefined || replace ? undefined : JSON.parse(before);
 	const config = {
 		...(old ?? { $schema: SCHEMA_URL }),
 		providers: a.providers,
@@ -191,7 +197,8 @@ export function planFiles(root: string, a: Answers, envFile = ENV_FILE) {
 				: undefined,
 		config: {
 			path: configPath,
-			exists: old !== undefined,
+			exists: before !== undefined,
+			replaced: replace && before !== undefined,
 			write,
 			value: config,
 			text: `${JSON.stringify(config, null, 2)}\n`,
@@ -226,9 +233,14 @@ export function summary(
 	const c = p.config.value;
 	const t = c.tracing;
 	const out = [`Ready to write in ${p.root}`, ""];
-	if (!p.config.exists)
+	if (!p.config.exists || p.config.replaced)
 		out.push(
-			file(CONFIG_FILE, "new, commit this"),
+			file(
+				CONFIG_FILE,
+				p.config.replaced
+					? "replaced (the old file could not be read)"
+					: "new, commit this",
+			),
 			row(
 				"providers",
 				c.providers

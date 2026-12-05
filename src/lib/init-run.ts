@@ -21,6 +21,7 @@ import {
 	envTracked,
 	isGitRepo,
 	planFiles,
+	Refusal,
 	summary,
 	type Tiers,
 	upToDate,
@@ -153,6 +154,7 @@ export async function runInit(
 		return await run();
 	} catch (e) {
 		release();
+		if (e instanceof Refusal) e = new Exit(1, e.message);
 		if (!(e instanceof Exit)) throw e;
 		if (e.message) warn(e.message);
 		return e.code;
@@ -256,15 +258,23 @@ export async function runInit(
 				1,
 				`failed  .env is tracked by git, so a key written there would be committed.\nUntrack it with git rm --cached .env, then run ${NAME} init again.`,
 			);
+		const configPath = join(root, CONFIG_FILE);
+		// A file that can't be read counts as absent with --force, which replaces it.
+		let unreadable = false;
 		try {
 			readTeamConfig(root);
 		} catch (e) {
-			throw new Exit(1, `failed  ${(e as Error).message}`);
+			if (!f.force)
+				throw new Exit(
+					1,
+					`failed  ${CONFIG_FILE} can't be read: ${(e as Error).message.slice(configPath.length + 2).replace(/\.$/, "")}.\nFix the file, or pass --force to replace it.`,
+				);
+			unreadable = true;
 		}
-		const configPath = join(root, CONFIG_FILE);
-		const old: TeamConfig = existsSync(configPath)
-			? JSON.parse(readFileSync(configPath, "utf8"))
-			: {};
+		const old: TeamConfig =
+			existsSync(configPath) && !unreadable
+				? JSON.parse(readFileSync(configPath, "utf8"))
+				: {};
 
 		const skip = !!f["skip-checks"];
 		if (skip)
@@ -580,7 +590,7 @@ export async function runInit(
 		release();
 
 		// Summary; an existing file that differs needs --force.
-		const plan = planFiles(root, answers);
+		const plan = planFiles(root, answers, unreadable);
 		if (upToDate(plan)) {
 			say(`${CONFIG_FILE} is already up to date.`);
 			if (!existsSync(join(root, PROFILE_PATH))) await profile(root);

@@ -8,6 +8,7 @@ import {
 	realpathSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -569,4 +570,40 @@ test("the flag hint adds --force for a config that differs, and never prints a <
 		local.err,
 		/\nAdd --triage-model with a model id your server lists\.\n$/,
 	);
+});
+
+test("an unreadable orca.config.json exits 1 without --force, and --force replaces it", async () => {
+	const root = gitRepo();
+	writeFileSync(join(root, "orca.config.json"), "{oops");
+	const r = await init(["--yes"], { root });
+	assert.equal(r.code, 1);
+	assert.match(
+		r.err,
+		/^failed {2}orca\.config\.json can't be read: [^\n]+[^.]\.\nFix the file, or pass --force to replace it\.\n$/,
+	);
+	const f = await init(["--yes", "--force"], { root });
+	assert.equal(f.code, 0, f.err);
+	assert.match(
+		f.out,
+		/\n {2}orca\.config\.json {4}replaced \(the old file could not be read\)\n {4}providers {9}anthropic\n/,
+	);
+	assert.equal(config(root).triageModel, "anthropic:claude-fable-5-2");
+});
+
+test("a symlinked .env is refused with exit 1 and nothing written", async () => {
+	const root = gitRepo();
+	const outside = realpathSync(mkdtempSync(join(tmpdir(), "init-out-")));
+	writeFileSync(join(outside, "env"), "");
+	symlinkSync(join(outside, "env"), join(root, ".env"));
+	const r = await init(
+		["--yes", "--provider", "openai-compatible", "--base-url", local],
+		{ root, env: {} },
+	);
+	assert.equal(r.code, 1);
+	assert.match(
+		r.err,
+		/^failed {2}\.env is a symlink, so orca init won't write through it\.\n/,
+	);
+	assert.deepEqual(files(root), [".env", ".git"]);
+	assert.equal(readFileSync(join(outside, "env"), "utf8"), "");
 });

@@ -28,7 +28,8 @@ import {
 
 // The sandbox the tests may run in refuses any file named .env, so they use another name.
 const E = "fixture.env";
-const planFiles = (root: string, a: Answers) => planFilesAt(root, a, E);
+const planFiles = (root: string, a: Answers, replace = false) =>
+	planFilesAt(root, a, replace, E);
 const envTracked = (root: string) => envTrackedAt(root, E);
 
 const gitRepo = () => {
