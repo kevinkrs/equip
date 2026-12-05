@@ -66,33 +66,40 @@ function flatten(o: unknown, prefix = ""): Record<string, string> {
 const quote = (v: string) => (/[\s#"'\\]/.test(v) ? JSON.stringify(v) : v);
 
 // Sets each key on its own line, in place if the file has it; every other line stays as it is.
+// dotenv and Bun read the last of duplicate keys, so that is the line updated; the file keeps its line ending.
 function updateEnv(
 	text: string,
 	set: Record<string, string>,
 	localKey = false,
 ) {
-	const lines = text ? text.replace(/\n$/, "").split("\n") : [];
+	const eol = text.includes("\r\n") ? "\r\n" : "\n";
+	const lines = text ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
 	const changes: string[] = [];
-	const at = (k: string) =>
-		lines.findIndex((l) => new RegExp(`^\\s*(export\\s+)?${k}\\s*=`).test(l));
+	const at = (k: string) => {
+		const re = new RegExp(`^(\\s*(?:export\\s+)?)${k}\\s*=(.*)$`);
+		const i = lines.map((l) => re.test(l)).lastIndexOf(true);
+		const m = lines[i]?.match(re);
+		// The value as dotenv reads it: trimmed, without surrounding quotes.
+		const value = m?.[2].trim().replace(/^(["'])(.*)\1$/, "$2");
+		return { i, prefix: m?.[1] ?? "", value };
+	};
 	for (const [k, v] of Object.entries(set)) {
-		const line = `${k}=${quote(v)}`;
-		const i = at(k);
+		const { i, prefix, value } = at(k);
 		if (i === -1) {
-			lines.push(line);
+			lines.push(`${k}=${quote(v)}`);
 			changes.push(`adds ${k}`);
-		} else if (lines[i] !== line) {
-			lines[i] = line;
+		} else if (value !== v) {
+			lines[i] = `${prefix}${k}=${quote(v)}`;
 			changes.push(`updates ${k}`);
 		}
 	}
-	if (localKey && at("OPENAI_API_KEY") === -1) {
+	if (localKey && at("OPENAI_API_KEY").i === -1) {
 		lines.push("OPENAI_API_KEY=local");
 		changes.push(
 			"adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
 		);
 	}
-	return { text: `${lines.join("\n")}\n`, changes };
+	return { text: `${lines.join(eol)}${eol}`, changes };
 }
 
 export type Plan = ReturnType<typeof planFiles>;

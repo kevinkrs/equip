@@ -111,7 +111,7 @@ test(".env keeps every line it doesn't own, updates its own in place, and gets m
 	writeFiles(p);
 	assert.equal(
 		readFileSync(join(root, ".env"), "utf8"),
-		"# mine\nVITE_CONVEX_URL=http://127.0.0.1:3210\nOPENAI_API_KEY=sk-new\nFOO=bar\nOPENAI_BASE_URL=http://localhost:11434/v1\n",
+		"# mine\nVITE_CONVEX_URL=http://127.0.0.1:3210\nexport OPENAI_API_KEY=sk-new\nFOO=bar\nOPENAI_BASE_URL=http://localhost:11434/v1\n",
 	);
 	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
 	assert.equal(
@@ -218,4 +218,26 @@ test("a symlinked .env or orca.config.json is refused, naming the keys and the l
 		message: `failed  orca.config.json is a symlink, so orca init won't write through it.\nWriting through a link could change a file outside this repo.\nAdd the config to ${join(outside, "config.json")} yourself, or replace the link with a file.`,
 	});
 	assert.equal(readFileSync(join(outside, "env"), "utf8"), "FOO=1\n");
+});
+
+test(".env updates the last of duplicate keys, keeps CRLF, and counts a quoted equal value as unchanged", () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), ".env\n");
+	writeFileSync(
+		join(root, ".env"),
+		'A=1\r\nOPENAI_API_KEY="first"\r\nOPENAI_API_KEY=old\r\nOPENAI_BASE_URL="http://x/v1"\r\n',
+		{ mode: 0o600 },
+	);
+	const same = planFiles(
+		root,
+		answers({ env: { OPENAI_BASE_URL: "http://x/v1" } }),
+	);
+	assert.equal(same.env, undefined);
+	const p = planFiles(root, answers({ env: { OPENAI_API_KEY: "sk-new" } }));
+	assert.deepEqual(p.env?.changes, ["updates OPENAI_API_KEY"]);
+	writeFiles(p);
+	assert.equal(
+		readFileSync(join(root, ".env"), "utf8"),
+		'A=1\r\nOPENAI_API_KEY="first"\r\nOPENAI_API_KEY=sk-new\r\nOPENAI_BASE_URL="http://x/v1"\r\n',
+	);
 });
