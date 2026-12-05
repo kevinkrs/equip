@@ -1,8 +1,9 @@
 import assert from "node:assert";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
 	goldCheck,
 	goldTable,
@@ -68,6 +69,24 @@ test("loadTasks refuses a ticket-ladder PR, and an actualbudget/actual task that
 		{ ...task, id: "actualbudget__actual-9844", source: "swe-rebench" },
 		/actualbudget\/actual/,
 	);
+});
+
+test("the task module loads from a checkout path with a space", async () => {
+	const here = fileURLToPath(new URL(".", import.meta.url));
+	// Under the repo's gitignored .bench/, so the copy still resolves zod from node_modules.
+	const root = join(here, "..", ".bench", "path with space");
+	try {
+		mkdirSync(join(root, "tasks"), { recursive: true });
+		cpSync(join(here, "task.ts"), join(root, "task.ts"));
+		cpSync(
+			join(here, "tasks", "excluded.json"),
+			join(root, "tasks", "excluded.json"),
+		);
+		const copy = await import(join(root, "task.ts"));
+		assert.deepStrictEqual(copy.loadTasks(), []);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 const fileDiff = (path: string, body = "@@ -1 +1 @@\n-a\n+b\n") =>

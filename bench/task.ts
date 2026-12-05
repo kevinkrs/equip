@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 export const TaskSchema = z
@@ -23,7 +24,7 @@ export const TaskSchema = z
 	});
 export type Task = z.infer<typeof TaskSchema>;
 
-export const TASKS_DIR = new URL("tasks/", import.meta.url).pathname;
+export const TASKS_DIR = fileURLToPath(new URL("tasks/", import.meta.url));
 const EXCLUDED = "excluded.json";
 
 /** Every manifest in a tasks folder (bench/tasks by default), by file name order. */
@@ -51,7 +52,7 @@ export const loadTasks = (dir = TASKS_DIR) =>
 const ACTUAL_REPO = "actualbudget/actual";
 
 const excludedPrs: number[] = JSON.parse(
-	readFileSync(TASKS_DIR + EXCLUDED, "utf8"),
+	readFileSync(join(TASKS_DIR, EXCLUDED), "utf8"),
 ).actual_prs;
 
 /** True for an Actual task built from a PR reserved for the ticket ladder. */
