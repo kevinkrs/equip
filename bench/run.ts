@@ -556,6 +556,9 @@ export async function benchRun(o: RunRequest) {
 	mkdirSync(runDir, { recursive: true });
 	const csv = join(runDir, "results.csv");
 	writeFileSync(csv, `${CSV_HEADER}\n`);
+	// withSandbox's Ctrl-C handler exits the process; "exit" listeners still run, synchronously.
+	const redactOnExit = () => redactRunFiles(runDir, Object.values(credential));
+	process.once("exit", redactOnExit);
 	await withSandbox(runDir, async () => {
 		for (const t of o.tasks)
 			for (const arm of arms)
@@ -608,7 +611,8 @@ export async function benchRun(o: RunRequest) {
 			join(runDir, "proxy-access.log"),
 		]);
 	});
-	const credential_seen = redactRunFiles(runDir, Object.values(credential));
+	process.off("exit", redactOnExit);
+	const credential_seen = redactOnExit();
 	writeFileSync(
 		join(runDir, "run.json"),
 		`${JSON.stringify({ run_id: runId, credential_seen }, null, 2)}\n`,
