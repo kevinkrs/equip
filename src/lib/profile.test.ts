@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -71,11 +72,34 @@ test("outside git, the walk skips node_modules", () => {
 
 test("the profile is stored in the repository and reused", async () => {
 	const root = repo(project);
-	const first = await loadProfile(root);
+	const { profile: first } = await loadProfile(root);
 	writeFileSync(join(root, "src/lib/new.ts"), "");
 	execFileSync("git", ["add", "."], { cwd: root });
-	const second = await loadProfile(root);
+	const { profile: second } = await loadProfile(root);
 	assert.equal(second.files, first.files);
 	assert.ok(buildProfile(root).files > first.files);
 	assert.ok(PROFILE_PATH.startsWith(".triage"));
+});
+
+test("the profile hash is the sha256 of the written profile file", async () => {
+	const root = repo(project);
+	const { hash } = await loadProfile(root);
+	const file = readFileSync(join(root, PROFILE_PATH));
+	assert.equal(hash, createHash("sha256").update(file).digest("hex"));
+});
+
+test("a reused profile in another JSON layout hashes to its file's sha256", async () => {
+	const root = repo(project);
+	const path = join(root, PROFILE_PATH);
+	await loadProfile(root);
+	const stored = JSON.parse(readFileSync(path, "utf8"));
+	writeFileSync(
+		path,
+		JSON.stringify(stored, null, "\t").replaceAll("\n", "\r\n"),
+	);
+	const { hash } = await loadProfile(root);
+	assert.equal(
+		hash,
+		createHash("sha256").update(readFileSync(path)).digest("hex"),
+	);
 });

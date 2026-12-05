@@ -1,0 +1,440 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "pattern": "^orca\\.setup\\/1\\.\\d+$"
+    },
+    "ruleset": {
+      "type": "string"
+    },
+    "ticket": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Where the ticket came from, e.g. text or asana."
+        },
+        "id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "title",
+        "text"
+      ],
+      "additionalProperties": {}
+    },
+    "project": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "profileHash": {
+          "type": "string",
+          "description": "sha256 of the stored project profile file, .triage/profile.json."
+        }
+      },
+      "required": [
+        "name",
+        "profileHash"
+      ],
+      "additionalProperties": {}
+    },
+    "assessment": {
+      "type": "object",
+      "properties": {
+        "risk": {
+          "type": "object",
+          "properties": {
+            "score": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "reason": {
+              "type": "string",
+              "description": "One sentence, citing the ticket."
+            }
+          },
+          "required": [
+            "score",
+            "reason"
+          ],
+          "additionalProperties": {},
+          "description": "1 = harmless (copy, styling). 5 = shared code, auth, money, production data or hard to undo."
+        },
+        "clarity": {
+          "type": "object",
+          "properties": {
+            "score": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "reason": {
+              "type": "string",
+              "description": "One sentence, citing the ticket."
+            }
+          },
+          "required": [
+            "score",
+            "reason"
+          ],
+          "additionalProperties": {},
+          "description": "1 = vague, design decisions open. 5 = exact change and acceptance criteria are stated."
+        },
+        "sensitive": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "money",
+              "auth",
+              "personal_data",
+              "production_data"
+            ]
+          },
+          "description": "What a mistake could damage. Empty when none applies."
+        },
+        "packages": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Short kebab-case id, unique in this ticket."
+              },
+              "name": {
+                "type": "string",
+                "description": "Short name of the work package."
+              },
+              "area": {
+                "type": "string",
+                "enum": [
+                  "frontend",
+                  "backend",
+                  "third_party",
+                  "data",
+                  "infra"
+                ]
+              },
+              "complexity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5,
+                "description": "1 = mechanical edit. 5 = hard logic or many unknowns."
+              },
+              "reason": {
+                "type": "string",
+                "description": "One sentence, citing the ticket."
+              },
+              "dependsOn": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Ids of packages that must be finished before this one can start. Empty when it can start right away."
+              },
+              "files": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "Estimated number of files this package changes or adds."
+              },
+              "paths": {
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The project areas or files this package most likely touches, taken from the project profile."
+              },
+              "humanHours": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Estimated hours an experienced developer of this project would need for this package."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "area",
+              "complexity",
+              "reason",
+              "dependsOn",
+              "files",
+              "paths",
+              "humanHours"
+            ],
+            "additionalProperties": {}
+          },
+          "description": "The pieces of work one agent could do on its own. A trivial ticket is one package."
+        }
+      },
+      "required": [
+        "risk",
+        "clarity",
+        "sensitive",
+        "packages"
+      ],
+      "additionalProperties": {}
+    },
+    "hardness": {
+      "type": "object",
+      "properties": {
+        "score": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "label": {
+          "type": "string"
+        },
+        "drivenBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lighter": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string",
+                "enum": [
+                  "risk",
+                  "clarity",
+                  "hardest package",
+                  "work packages"
+                ]
+              },
+              "now": {
+                "type": "number"
+              },
+              "target": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "driver",
+              "now",
+              "target"
+            ],
+            "additionalProperties": {}
+          },
+          "description": "Each driver at the score, with the value that drops it one level. Hardness falls only when every one reaches its target."
+        }
+      },
+      "required": [
+        "score",
+        "label",
+        "drivenBy",
+        "lighter"
+      ],
+      "additionalProperties": {}
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "enum": [
+            "solo",
+            "pipeline",
+            "parallel"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "waves": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "stage": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "agents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Unique in the setup: the stage and a number, e.g. work-2."
+                    },
+                    "rule": {
+                      "type": "string",
+                      "description": "The ruleset rule that placed this agent."
+                    },
+                    "role": {
+                      "type": "string"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "light",
+                        "standard",
+                        "strong",
+                        "frontier"
+                      ]
+                    },
+                    "model": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_-]+:.+$",
+                      "description": "The resolved model, as provider:model-name."
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "does": {
+                      "type": "string"
+                    },
+                    "because": {
+                      "type": "string"
+                    },
+                    "packages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Ids of assessment packages."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "rule",
+                    "role",
+                    "tier",
+                    "model",
+                    "does",
+                    "because",
+                    "packages"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "required": [
+              "stage",
+              "label",
+              "agents"
+            ],
+            "additionalProperties": {}
+          }
+        }
+      },
+      "required": [
+        "pattern",
+        "summary",
+        "waves",
+        "steps"
+      ],
+      "additionalProperties": {}
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "because": {
+            "type": "string"
+          },
+          "lighterIf": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "decision",
+          "because"
+        ],
+        "additionalProperties": {}
+      }
+    },
+    "lighterIf": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The distinct lighterIf hints of the decisions, in order."
+    },
+    "triage": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "harness": {
+          "type": "string"
+        },
+        "inputTokens": {
+          "type": "number"
+        },
+        "outputTokens": {
+          "type": "number"
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "traceId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "harness",
+        "inputTokens",
+        "outputTokens",
+        "seconds"
+      ],
+      "additionalProperties": {}
+    }
+  },
+  "required": [
+    "schema",
+    "ruleset",
+    "ticket",
+    "project",
+    "assessment",
+    "hardness",
+    "setup",
+    "decisions",
+    "lighterIf",
+    "triage"
+  ],
+  "additionalProperties": {}
+}

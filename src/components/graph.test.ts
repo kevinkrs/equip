@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { test } from "node:test";
-import { type Assessment, applyRuleset } from "../lib/agent";
+import { applyRuleset } from "../lib/agent";
+import type { Assessment } from "../lib/setup";
 import { buildGraph, decisionsFor } from "./graph";
 
 const pkg = (id: string, dependsOn: string[] = []) => ({

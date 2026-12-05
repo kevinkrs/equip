@@ -185,7 +185,7 @@ export function TriageCanvas({
 		<section
 			ref={ref}
 			className="canvas"
-			aria-label={`Agent chain for ${t.ticket}`}
+			aria-label={`Agent chain for ${t.ticket.title}`}
 			style={
 				view &&
 				({
@@ -293,7 +293,7 @@ export function TriageCanvas({
 										{t.hardness.score}/5 {t.hardness.label}
 									</span>
 								</span>
-								<span className="node-title">{t.ticket}</span>
+								<span className="node-title">{t.ticket.title}</span>
 							</>
 						)}
 					</button>

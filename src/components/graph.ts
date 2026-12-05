@@ -1,6 +1,6 @@
-import type { Assessment, triage } from "../lib/agent";
+import type { Assessment, Setup } from "../lib/setup";
 
-export type Triage = Awaited<ReturnType<typeof triage>>;
+export type Triage = Setup;
 export type Step = Triage["setup"]["steps"][number];
 export type Agent = Step["agents"][number];
 

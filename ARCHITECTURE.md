@@ -39,16 +39,17 @@ Around the work, the rules add stages only where they are needed: a clarify step
 
 ### Output (Built)
 
-The triage returns one object:
+The triage returns one JSON document of schema `orca.setup/1.0`, defined in zod in `src/lib/setup.ts` and validated before it is returned. `bun run schema` writes its JSON Schema to `schema/orca-setup-1.json`, and a test fails when the two drift.
 
-- `ticket`: the ticket's title, and `project`: the profiled project's name.
-- `hardness`: a score from 1 to 5 with its label, its drivers, and the risk and clarity reasons.
-- `setup`: the pattern, a one-line summary, and the steps, each with its agents (role, tier, model, what it does, why it is there, and its work packages).
-- `decisions`: every rule that fired, with its reason and what would make the setup lighter.
-- `triage`: what the triage itself cost (model, harness, tokens, seconds).
-- `runId`: the LangSmith run, when the triage was traced.
+- `schema`, and `ruleset`: the ruleset version that built the setup.
+- `ticket`: its source, id and URL when it came from a tracker, title and text. `project`: the profiled project's name and the sha256 of its profile.
+- `assessment`: the model's risk, clarity, what a mistake could damage, and the work packages with their ids.
+- `hardness`: a score from 1 to 5 with its label, its drivers, and `lighter`: each driver at the score with its value now and the target that drops it one level. Hardness falls a level only when every listed driver reaches its target.
+- `setup`: the pattern, a one-line summary, the number of waves, and the steps, each with its agents: a unique `id` (`work-2`), the `rule` that placed it, role, tier, the resolved `provider:model` ID, what it does, why it is there, and the ids of its work packages.
+- `decisions`: every rule that fired, with its reason and what would make the setup lighter. `lighterIf` lists those hints once each, in order.
+- `triage`: what the triage itself cost (model, harness, tokens, seconds), and `traceId`, the LangSmith run, when the triage was traced.
 
-It is not a published, versioned schema.
+Versioning: a minor version only adds optional fields, and readers ignore fields they don't know. Anything removed, renamed or made required is a new major version. The executor refuses a major version it doesn't know (`parseSetup`).
 
 ### Dashboard (Built)
 

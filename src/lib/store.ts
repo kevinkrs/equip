@@ -14,7 +14,7 @@ export async function recordTriage(
 		const t = await run();
 		await convex.mutation(api.messages.send, {
 			role: "assistant",
-			runId: t.runId,
+			runId: t.triage.traceId,
 			triage: t,
 			text: `Hardness ${t.hardness.score}/5, ${t.hardness.label}. ${t.setup.summary}`,
 		});
