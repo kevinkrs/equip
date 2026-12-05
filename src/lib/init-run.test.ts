@@ -456,7 +456,7 @@ test("the flag hint shows a base URL without credentials or query", async () => 
 		"http://me:hunter2@localhost:1/v1?t=t0k",
 	]);
 	assert.equal(r.code, 2);
-	assert.match(r.err, /--base-url http:\/\/localhost:1\/v1 /);
+	assert.match(r.err, /--base-url http:\/\/localhost:1\/v1\n/);
 	assert.doesNotMatch(r.err, /hunter2|t0k/);
 });
 
@@ -539,5 +539,34 @@ test("env override notes come before any other output", async () => {
 	assert.match(
 		both.text(),
 		/^note {2}ORCA_MODEL_STRONG from your environment overrides tiers\.strong/,
+	);
+});
+
+test("in a terminal without --yes, init says interactive setup isn't available yet and prints the flags", async () => {
+	const r = await init([], { isTTY: true });
+	assert.equal(r.code, 2);
+	assert.equal(
+		r.err,
+		"Interactive setup isn't available yet. Pass the values as flags:\n  orca init --yes --provider anthropic --triage-model anthropic:claude-fable-5-2\n",
+	);
+});
+
+test("the flag hint adds --force for a config that differs, and never prints a <placeholder>", async () => {
+	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({ triageModel: "anthropic:claude-opus-5-5" }),
+	);
+	const differs = await init(["--triage-model", "anthropic:claude-fable-5-2"], {
+		root,
+	});
+	assert.equal(differs.code, 2);
+	assert.match(differs.err, / --force\n$/);
+	const local = await init(["--provider", "openai-compatible"], { env: {} });
+	assert.equal(local.code, 2);
+	assert.doesNotMatch(local.err, /</);
+	assert.match(
+		local.err,
+		/\nAdd --triage-model with a model id your server lists\.\n$/,
 	);
 });

@@ -312,36 +312,86 @@ export async function runInit(
 				"--base-url is only read for openai-compatible: add --provider openai-compatible.",
 			);
 
+		// Tracing: whether the team traces is committed; the endpoint is personal.
+		const traceFile = old.tracing?.file ?? `.${NAME}/traces.jsonl`;
+		const tracing: Answers["tracing"] = !f.tracing
+			? (old.tracing ?? { enabled: false })
+			: f.tracing === "off"
+				? { enabled: false }
+				: f.tracing === "otlp"
+					? { enabled: true, exporter: "otlp" }
+					: { enabled: true, exporter: "file", file: traceFile };
+		const flagTiers = Object.fromEntries(
+			(f.tier ?? []).map((t) => [
+				t.slice(0, t.indexOf("=")),
+				t.slice(t.indexOf("=") + 1),
+			]),
+		) as Partial<Tiers>;
+
 		if (!f.yes) {
-			const providers = (f.provider as Choice[]) ?? defaultProviders;
-			const triage =
-				f["triage-model"] ??
-				old.triageModel ??
-				(providers.includes("anthropic")
-					? ANTHROPIC_TIERS.frontier
-					: providers.includes("openai")
-						? `openai:${OPENAI_CANDIDATES.frontier[0]}`
-						: "<model id>");
+			// The command a person can paste: the flags given, plus the defaults Enter would pick.
+			const providers = [
+				...new Set((f.provider as Choice[]) ?? defaultProviders),
+			];
+			const guess = (id: string) =>
+				/^(anthropic|openai):/.test(id)
+					? id
+					: `${providers.includes("anthropic") && /^claude/.test(id) ? "anthropic" : "openai"}:${id}`;
+			const triage = f["triage-model"]
+				? guess(f["triage-model"])
+				: (old.triageModel ??
+					(providers.includes("anthropic")
+						? ANTHROPIC_TIERS.frontier
+						: providers.includes("openai")
+							? `openai:${OPENAI_CANDIDATES.frontier[0]}`
+							: undefined));
+			const preset: Partial<Tiers> = providers.includes("anthropic")
+				? ANTHROPIC_TIERS
+				: providers.includes("openai")
+					? Object.fromEntries(
+							TIERS.map((t) => [t, `openai:${OPENAI_CANDIDATES[t][0]}`]),
+						)
+					: Object.fromEntries(TIERS.map((t) => [t, triage]));
+			const tiers = { ...preset, ...old.tiers } as Tiers;
+			for (const [t, id] of Object.entries(flagTiers))
+				tiers[t as keyof Tiers] = guess(id as string);
+			let differs = false;
+			if (triage && existsSync(configPath))
+				try {
+					differs =
+						planFiles(root, {
+							providers,
+							triageModel: triage,
+							tiers,
+							tracing,
+							env: {},
+						}).config.diff.length > 0;
+				} catch {}
 			throw new Exit(
 				2,
 				[
-					`${NAME} init needs a terminal to ask questions. Pass the values as flags instead:`,
+					io.isTTY
+						? "Interactive setup isn't available yet. Pass the values as flags:"
+						: `${NAME} init needs a terminal to ask questions. Pass the values as flags instead:`,
 					[
 						`  ${NAME} init --yes`,
 						...providers.map((p) => `--provider ${p}`),
 						providers.includes("openai-compatible") &&
 							`--base-url ${shown(defaultBase) ?? "BASE_URL"}`,
-						`--triage-model ${triage}`,
+						triage && `--triage-model ${triage}`,
 						...(f.tier ?? []).map((t) => `--tier ${t}`),
 						f.tracing && `--tracing ${f.tracing}`,
 						f.dir && `--dir ${f.dir}`,
 						skip && "--skip-checks",
-						f.force && "--force",
+						(f.force || differs) && "--force",
 						f.quiet && "--quiet",
 					]
 						.filter(Boolean)
 						.join(" "),
-				].join("\n"),
+					!triage && "Add --triage-model with a model id your server lists.",
+				]
+					.filter(Boolean)
+					.join("\n"),
 			);
 		}
 
@@ -484,10 +534,8 @@ export async function runInit(
 			...old.tiers,
 		};
 		const tiers: Partial<Tiers> = { ...base };
-		for (const t of f.tier ?? []) {
-			const [n] = t.split("=");
-			tiers[n as keyof Tiers] = qualify(t.slice(n.length + 1));
-		}
+		for (const [t, id] of Object.entries(flagTiers))
+			tiers[t as keyof Tiers] = qualify(id as string);
 		const missing = TIERS.filter((t) => !tiers[t]);
 		if (missing.length)
 			throw new Exit(
@@ -508,16 +556,6 @@ export async function runInit(
 				: preset
 					? `${LABEL[preset]} preset`
 					: "custom";
-
-		// Tracing: whether the team traces is committed; the endpoint is personal.
-		const traceFile = old.tracing?.file ?? `.${NAME}/traces.jsonl`;
-		const tracing: Answers["tracing"] = !f.tracing
-			? (old.tracing ?? { enabled: false })
-			: f.tracing === "off"
-				? { enabled: false }
-				: f.tracing === "otlp"
-					? { enabled: true, exporter: "otlp" }
-					: { enabled: true, exporter: "file", file: traceFile };
 
 		// The same validation every later run does, on what would be written.
 		const answers: Answers = {
