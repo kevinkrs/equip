@@ -122,11 +122,11 @@ export function AgentDetail({ t, node }: { t: Triage; node: GraphNode }) {
 }
 
 export function TicketOverview({ t }: { t: Triage }) {
-	const { hardness, setup } = t;
+	const { hardness, setup, assessment } = t;
 	const heat = HEAT[hardness.score - 1];
 	return (
 		<div>
-			<h2 className="text-xl font-bold text-balance">{t.ticket}</h2>
+			<h2 className="text-xl font-bold text-balance">{t.ticket.title}</h2>
 
 			<div className="mt-4" style={{ "--heat": heat } as React.CSSProperties}>
 				<p className="font-bold">
@@ -145,12 +145,12 @@ export function TicketOverview({ t }: { t: Triage }) {
 
 			<dl className="mt-4 space-y-3 text-sm">
 				<div>
-					<dt className="font-bold">Risk {hardness.risk.score}/5</dt>
-					<dd className="text-[var(--muted)]">{hardness.risk.reason}</dd>
+					<dt className="font-bold">Risk {assessment.risk.score}/5</dt>
+					<dd className="text-[var(--muted)]">{assessment.risk.reason}</dd>
 				</div>
 				<div>
-					<dt className="font-bold">Clarity {hardness.clarity.score}/5</dt>
-					<dd className="text-[var(--muted)]">{hardness.clarity.reason}</dd>
+					<dt className="font-bold">Clarity {assessment.clarity.score}/5</dt>
+					<dd className="text-[var(--muted)]">{assessment.clarity.reason}</dd>
 				</div>
 			</dl>
 

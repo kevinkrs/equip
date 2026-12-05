@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { MODEL_ID } from "./model";
 
 const modelId = (fallback: string) =>
 	z
 		.string()
 		.regex(
-			/^[a-z0-9_-]+:.+$/,
+			MODEL_ID,
 			"must be provider:model-name, e.g. anthropic:claude-sonnet-5",
 		)
 		.default(fallback);

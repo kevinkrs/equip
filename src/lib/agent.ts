@@ -3,85 +3,19 @@ import { tools as anthropicTools } from "@langchain/anthropic";
 import { createDeepAgent } from "deepagents";
 import { initChatModel, toolStrategy } from "langchain";
 import { getCurrentRunTree, traceable } from "langsmith/traceable";
-import { z } from "zod";
-import { ticketText } from "./asana";
+import { taskGid, taskUrl, ticketText } from "./asana";
 import { config } from "./config";
 import { modelName } from "./model";
 import { loadProfile, profileText } from "./profile";
+import {
+	type Agent,
+	Assessment,
+	SETUP_SCHEMA,
+	Setup,
+	type Tier,
+} from "./setup";
 
-const signal = z.object({
-	score: z.number().int().min(1).max(5),
-	reason: z.string().describe("One sentence, citing the ticket."),
-});
-const Assessment = z.object({
-	risk: signal.describe(
-		"1 = harmless (copy, styling). 5 = shared code, auth, money, production data or hard to undo.",
-	),
-	clarity: signal.describe(
-		"1 = vague, design decisions open. 5 = exact change and acceptance criteria are stated.",
-	),
-	sensitive: z
-		.array(z.enum(["money", "auth", "personal_data", "production_data"]))
-		.describe("What a mistake could damage. Empty when none applies."),
-	packages: z
-		.array(
-			z.object({
-				id: z.string().describe("Short kebab-case id, unique in this ticket."),
-				name: z.string().describe("Short name of the work package."),
-				area: z.enum(["frontend", "backend", "third_party", "data", "infra"]),
-				complexity: z
-					.number()
-					.int()
-					.min(1)
-					.max(5)
-					.describe("1 = mechanical edit. 5 = hard logic or many unknowns."),
-				reason: z.string().describe("One sentence, citing the ticket."),
-				dependsOn: z
-					.array(z.string())
-					.describe(
-						"Ids of packages that must be finished before this one can start. Empty when it can start right away.",
-					),
-				// The two signals the research finds best at predicting agent success; recorded to be measured against outcomes.
-				files: z
-					.number()
-					.int()
-					.min(1)
-					.describe("Estimated number of files this package changes or adds."),
-				paths: z
-					.array(z.string())
-					.max(5)
-					.describe(
-						"The project areas or files this package most likely touches, taken from the project profile.",
-					),
-				humanHours: z
-					.number()
-					.positive()
-					.describe(
-						"Estimated hours an experienced developer of this project would need for this package.",
-					),
-			}),
-		)
-		.min(1)
-		.max(8)
-		.describe(
-			"The pieces of work one agent could do on its own. A trivial ticket is one package.",
-		),
-});
-export type Assessment = z.infer<typeof Assessment>;
 type Package = Assessment["packages"][number];
-// Rules pick a tier; the configuration says which model that is, so a team on another provider, or a mix, only changes settings.
-export type Tier = "light" | "standard" | "strong" | "frontier";
-type Agent = {
-	id: string;
-	rule: string;
-	role: string;
-	tier: Tier;
-	model: string;
-	title?: string;
-	does: string;
-	because: string;
-	packages: string[];
-};
 // An agent before it is numbered; only workers have packages.
 type Draft = Omit<Agent, "id" | "packages"> & { packages?: string[] };
 
@@ -430,10 +364,8 @@ export function applyRuleset(
 			score,
 			label: ["trivial", "easy", "moderate", "hard", "very hard"][score - 1],
 			drivenBy: Object.keys(drivers).filter((k) => drivers[k] === score),
-			risk,
-			clarity,
 		},
-		setup: { pattern, summary, steps: numbered, counts, waves: waves.length },
+		setup: { pattern, summary, waves: waves.length, steps: numbered },
 		decisions,
 	};
 }
@@ -495,6 +427,17 @@ async function assess(ticket: string, profile: string) {
 	};
 }
 
+// Where the ticket came from: the input as given, and the text the triage read.
+export function ticketOf(input: string, text: string) {
+	const gid = taskGid(input.trim());
+	return {
+		source: gid ? "asana" : "text",
+		...(gid && { id: gid, url: taskUrl(gid) }),
+		title: text.split("\n")[0],
+		text,
+	};
+}
+
 // Each step is its own named run, so the trace reads: fetch_asana_ticket, assess_ticket, apply_ruleset.
 const fetchTicket = traceable(ticketText, {
 	name: "fetch_asana_ticket",
@@ -513,7 +456,7 @@ export const triage = traceable(
 	// root: the repository the ticket lands in; the triage runs from inside it.
 	async (input: string, root: string = config.repo) => {
 		const ticket = await fetchTicket(input);
-		const profile = await loadProfileTraced(root);
+		const { profile, hash: profileHash } = await loadProfileTraced(root);
 		const started = Date.now();
 		const { assessment, inputTokens, outputTokens } = await assess(
 			ticket,
@@ -523,6 +466,12 @@ export const triage = traceable(
 		const { hardness, setup } = plan;
 		const model = (stage: string) =>
 			setup.steps.find((s) => s.stage === stage)?.agents[0].model ?? "none";
+		const workers: Record<string, number> = {};
+		for (const s of setup.steps)
+			if (s.stage === "work")
+				for (const a of s.agents)
+					workers[`workers_${a.model}`] =
+						(workers[`workers_${a.model}`] ?? 0) + 1;
 		const run = getCurrentRunTree();
 		run.metadata = {
 			...run.metadata,
@@ -538,9 +487,7 @@ export const triage = traceable(
 			reviewers: setup.steps.at(-1)?.agents.length,
 			waves: setup.waves,
 			testers: setup.steps.find((s) => s.stage === "test")?.agents.length,
-			...Object.fromEntries(
-				Object.entries(setup.counts).map(([m, n]) => [`workers_${m}`, n]),
-			),
+			...workers,
 			risk: assessment.risk.score,
 			clarity: assessment.clarity.score,
 			project: profile.name,
@@ -550,9 +497,14 @@ export const triage = traceable(
 				0,
 			),
 		};
-		const result = {
-			ticket: ticket.split("\n")[0],
-			project: profile.name,
+		const result = Setup.parse({
+			schema: SETUP_SCHEMA,
+			ruleset: RULESET_VERSION,
+			ticket: ticketOf(input, ticket),
+			project: {
+				name: profile.name,
+				profileHash,
+			},
 			assessment,
 			...plan,
 			// What the triage itself cost, so it can be weighed against what it saves.
@@ -562,10 +514,10 @@ export const triage = traceable(
 				inputTokens,
 				outputTokens,
 				seconds: (Date.now() - started) / 1000,
+				// Only set when the run was traced to LangSmith.
+				traceId: run.id as string | undefined,
 			},
-			// Only set when the run was traced to LangSmith.
-			runId: run.id as string | undefined,
-		};
+		});
 		// One JSON line per triage, for any log or tracing system to pick up.
 		if (config.traceFile)
 			await appendFile(

@@ -11,6 +11,7 @@
     "dev": "vite dev --port 3000",
     "dev:convex": "CONVEX_AGENT_MODE=anonymous convex dev",
     "triage": "bun src/cli.ts",
+    "schema": "bun src/schema.ts",
     "typecheck": "tsc --noEmit",
     "generate-routes": "vite build",
     "build": "vite build",

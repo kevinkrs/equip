@@ -1,6 +1,8 @@
 import assert from "node:assert";
 import { test } from "node:test";
-import { type Assessment, applyRuleset } from "./agent";
+import { applyRuleset, ticketOf } from "./agent";
+import { taskUrl } from "./asana";
+import type { Assessment } from "./setup";
 
 type P = [
 	id: string,
@@ -203,4 +205,14 @@ test("every agent has a unique id, the rule that placed it, and package ids", ()
 			plan.decisions.some((d) => d.rule === x.rule),
 			x.id,
 		);
+});
+
+test("an Asana link with surrounding whitespace is recorded as an Asana ticket", () => {
+	assert.deepEqual(ticketOf(`  ${taskUrl("1001")}\n`, "Fix typo\n\nDetails"), {
+		source: "asana",
+		id: "1001",
+		url: taskUrl("1001"),
+		title: "Fix typo",
+		text: "Fix typo\n\nDetails",
+	});
 });

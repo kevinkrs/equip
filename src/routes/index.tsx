@@ -9,6 +9,7 @@ import { buildGraph, TICKET, type Triage } from "../components/graph";
 import { TriageCanvas } from "../components/TriageCanvas";
 import { MOCK_TASKS, taskGid, taskUrl } from "../lib/asana";
 import { escalate, reply } from "../lib/reply";
+import { Setup } from "../lib/setup";
 
 export const Route = createFileRoute("/")({ component: Home });
 
@@ -54,12 +55,14 @@ function Home() {
 		else if (runs.length) runs[runs.length - 1].answer = m;
 	}
 	const tickets = [...runs].reverse().flatMap<Ticket>(({ ask, answer }, i) => {
-		const triage = answer?.triage as Triage | undefined;
 		const base = { id: ask._id as string, name: nameOf(ask.text) };
-		if (triage?.assessment && triage.setup?.steps?.[0]?.agents[0]?.tier)
-			return [{ ...base, name: triage.ticket, triage }];
-		// Results stored by an older ruleset have another shape and are left out.
-		if (triage) return [];
+		if (answer?.triage) {
+			const parsed = Setup.safeParse(answer.triage);
+			// Results stored before orca.setup/1 have another shape and are left out.
+			return parsed.success
+				? [{ ...base, name: parsed.data.ticket.title, triage: parsed.data }]
+				: [];
+		}
 		// Only the newest ticket can still be waiting, and only failures are worth showing without a result.
 		if (answer ? !answer.text.startsWith("Triage failed") : i > 0) return [];
 		return [{ ...base, failure: answer?.text }];
@@ -95,8 +98,8 @@ function Home() {
 		buildGraph(t.setup.steps, t.assessment.packages).nodes.find(
 			(n) => n.id === shown.node && n.agent,
 		);
-	const runId = t?.runId;
-	const flag = runId && flagged[runId];
+	const traceId = t?.triage.traceId;
+	const flag = traceId && flagged[traceId];
 
 	// Space the floating windows cover, kept free when the chain is fitted.
 	const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
@@ -251,15 +254,15 @@ function Home() {
 								{open ? "Hide details" : "Show details"}
 							</button>
 							{/* Feedback goes onto the LangSmith trace, so it is only offered for traced runs. */}
-							{runId && (
+							{traceId && (
 								<button
 									type="button"
 									className="control px-3 py-1.5 text-sm"
 									disabled={flag === "sent"}
 									onClick={() =>
-										escalate({ data: runId }).then(
-											() => setFlagged((f) => ({ ...f, [runId]: "sent" })),
-											() => setFlagged((f) => ({ ...f, [runId]: "failed" })),
+										escalate({ data: traceId }).then(
+											() => setFlagged((f) => ({ ...f, [traceId]: "sent" })),
+											() => setFlagged((f) => ({ ...f, [traceId]: "failed" })),
 										)
 									}
 								>

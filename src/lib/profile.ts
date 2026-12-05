@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
@@ -174,23 +175,35 @@ export function buildProfile(root: string): Profile {
 	};
 }
 
+const sha256 = (bytes: string | Buffer) =>
+	createHash("sha256").update(bytes).digest("hex");
+
 // The stored profile is reused; it is built and written into the repository the first time.
-export async function loadProfile(root: string): Promise<Profile> {
+// hash is the sha256 of the file's bytes, so it matches sha256sum of .triage/profile.json in any layout.
+export async function loadProfile(
+	root: string,
+): Promise<{ profile: Profile; hash: string }> {
 	const path = join(root, PROFILE_PATH);
 	if (existsSync(path)) {
-		const stored = JSON.parse(await readFile(path, "utf8")) as Profile;
-		if (stored.version === PROFILE_VERSION) return stored;
+		const bytes = await readFile(path);
+		const stored = JSON.parse(bytes.toString("utf8")) as Profile;
+		if (stored.version === PROFILE_VERSION)
+			return { profile: stored, hash: sha256(bytes) };
 	}
-	return writeProfile(root);
+	const profile = buildProfile(root);
+	return { profile, hash: sha256(await storeProfile(root, profile)) };
+}
+
+async function storeProfile(root: string, profile: Profile) {
+	const json = `${JSON.stringify(profile, null, 2)}\n`;
+	await mkdir(join(root, ".triage"), { recursive: true });
+	await writeFile(join(root, PROFILE_PATH), json);
+	return json;
 }
 
 export async function writeProfile(root: string): Promise<Profile> {
 	const profile = buildProfile(root);
-	await mkdir(join(root, ".triage"), { recursive: true });
-	await writeFile(
-		join(root, PROFILE_PATH),
-		`${JSON.stringify(profile, null, 2)}\n`,
-	);
+	await storeProfile(root, profile);
 	return profile;
 }
 
