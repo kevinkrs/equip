@@ -7,6 +7,7 @@ import {
 	listModels,
 	type ModelList,
 	providerName,
+	shown,
 } from "./check";
 import {
 	CONFIG_FILE,
@@ -151,6 +152,14 @@ export async function runInit(
 			force?: boolean;
 			quiet?: boolean;
 		};
+		// A key typed as a flag value is already in shell history; it is refused and never echoed.
+		const keyLike = (v: string) =>
+			/^sk[-_]/.test(v) || (v.length >= 40 && /^[\w.-]+$/.test(v));
+		if (argv.some((a) => a.split("=").some(keyLike)))
+			throw new Exit(
+				2,
+				"failed  That looks like an API key. Keys go in .env or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.",
+			);
 		try {
 			f = parseArgs({
 				args: argv,
@@ -169,7 +178,11 @@ export async function runInit(
 				strict: true,
 			}).values;
 		} catch (e) {
-			const why = (e as Error).message;
+			// parseArgs quotes a stray argument, which is not echoed.
+			const why =
+				(e as { code?: string }).code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL"
+					? `${NAME} init takes only flags.`
+					: (e as Error).message;
 			throw new Exit(
 				2,
 				[
@@ -251,7 +264,7 @@ export async function runInit(
 						`  ${NAME} init --yes`,
 						...providers.map((p) => `--provider ${p}`),
 						providers.includes("openai-compatible") &&
-							`--base-url ${defaultBase}`,
+							`--base-url ${shown(defaultBase) ?? "BASE_URL"}`,
 						`--triage-model ${triage}`,
 						...(f.tier ?? []).map((t) => `--tier ${t}`),
 						f.tracing && `--tracing ${f.tracing}`,

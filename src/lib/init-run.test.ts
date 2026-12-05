@@ -417,3 +417,42 @@ test("with --yes, an OpenAI tier with no listed candidate exits 1 and names the 
 	assert.match(r.err, /Nothing was written\.\n$/);
 	assert.deepEqual(files(r.root), [".git"]);
 });
+
+test("a key-shaped flag value or argument exits 2 and is never echoed", async () => {
+	const long = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0";
+	for (const args of [
+		["--yes", "sk-ant-SECRETa1"],
+		["--yes", "--provider", "sk-proj-SECRETa1"],
+		["--yes", "--triage-model", "sk_live_SECRETa1"],
+		["--yes", "--tier", "light=sk-SECRETa1"],
+		["--yes", "--skip-checks", `--triage-model=${long}`],
+	]) {
+		const r = await init(args);
+		assert.equal(r.code, 2, args.join(" "));
+		assert.equal(
+			r.err,
+			"failed  That looks like an API key. Keys go in .env or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.\n",
+		);
+		assert.doesNotMatch(r.out + r.err, /SECRET|A1b2/);
+		assert.deepEqual(files(r.root), [".git"]);
+	}
+});
+
+test("a stray argument is refused without echoing it", async () => {
+	const r = await init(["--yes", "hello-there"]);
+	assert.equal(r.code, 2);
+	assert.doesNotMatch(r.err, /hello-there/);
+	assert.match(r.err, /^orca init takes only flags\.\nUsage: orca init/);
+});
+
+test("the flag hint shows a base URL without credentials or query", async () => {
+	const r = await init([
+		"--provider",
+		"openai-compatible",
+		"--base-url",
+		"http://me:hunter2@localhost:1/v1?t=t0k",
+	]);
+	assert.equal(r.code, 2);
+	assert.match(r.err, /--base-url http:\/\/localhost:1\/v1 /);
+	assert.doesNotMatch(r.err, /hunter2|t0k/);
+});
