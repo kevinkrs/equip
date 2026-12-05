@@ -186,3 +186,12 @@ test("Ctrl+C during init --yes stops with 130 and writes nothing", async () => {
 	assert.equal(stderr, "Stopped. Nothing was written.\n");
 	assert.deepEqual(readdirSync(root), [".git"]);
 });
+
+test("an unknown command prints the usage even with a broken team file", () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	writeFileSync(join(root, "orca.config.json"), "{oops");
+	const r = run(root, {}, "bogus");
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /^Usage: orca init/);
+});

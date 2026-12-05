@@ -27,7 +27,6 @@ if (process.argv[2] === "init") {
 	});
 	process.exit();
 }
-const { config } = await import("./lib/settings");
 const args = (() => {
 	try {
 		return parseArgs({
@@ -44,11 +43,13 @@ const [command, ...rest] = args?.positionals ?? [];
 const out = args?.values.out;
 
 if (command === "profile" && !rest.length && out === undefined) {
+	const { config } = await import("./lib/settings");
 	const p = await writeProfile(config.repo);
 	console.log(
 		`Wrote ${resolve(config.repo, PROFILE_PATH)}: ${p.name}, ${p.files} files, ${p.areas.length} areas, ${p.tests.files} test files.`,
 	);
 } else if (command === "triage" && rest.length && out !== "") {
+	const { config } = await import("./lib/settings");
 	const { triage } = await import("./lib/agent");
 	const { recordTriage } = await import("./lib/store");
 	const { flushTracing } = await import("./lib/tracing");
