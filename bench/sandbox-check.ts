@@ -149,6 +149,13 @@ await withSandbox(runDir, async ({ otelFile }) => {
 			JSON.parse(docker(["network", "inspect", network]).out)[0].IPAM.Config[0]
 				?.Gateway as string | undefined;
 		const gateway = gatewayOf(NETWORK);
+		const ipv6 = JSON.parse(docker(["network", "inspect", NETWORK]).out)[0]
+			.EnableIPv6;
+		check(
+			"host: the task network has IPv6 off",
+			ipv6 === false,
+			`EnableIPv6 ${ipv6}`,
+		);
 		check(
 			"host: the task network has no gateway address",
 			!gateway,

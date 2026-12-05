@@ -106,6 +106,8 @@ async function up(runDir: string) {
 		"network",
 		"create",
 		"--internal",
+		// isolated covers IPv4 only, so no IPv6 even where the daemon defaults to dual stack.
+		"--ipv6=false",
 		"-o",
 		"com.docker.network.bridge.gateway_mode_ipv4=isolated",
 		NETWORK,
