@@ -38,7 +38,7 @@ type Options = {
 	configRoot: string;
 	// sha256 of the setup file as read by the runner.
 	setupHash: string;
-	// D-024: one worker at the work stage's highest tier, no other stages.
+	// One worker at the work stage's highest tier, no other stages.
 	tierOnly?: boolean;
 };
 
@@ -164,7 +164,7 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 		);
 		const a: Agent = {
 			id: "tier-only",
-			rule: "D-024-tier-only",
+			rule: "tier-only",
 			role: "worker",
 			tier: top.tier,
 			model: top.model,
@@ -172,7 +172,7 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 			because: "the tier-only arm",
 			packages: [],
 		};
-		// D-024 separates routing from process: one fixed line for every ticket, and the ticket alone.
+		// The tier-only arm separates routing from process: one fixed line for every ticket, and the ticket alone.
 		return [
 			planFor(
 				"work",

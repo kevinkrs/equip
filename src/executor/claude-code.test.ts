@@ -305,7 +305,7 @@ test("tier-only runs one worker at the work stage's highest tier and nothing els
 	assert.equal(at("--model"), "claude-opus-5-5");
 	assert.equal(at("--tools"), "Read,Grep,Glob,Edit,Write,Bash");
 	assert.equal(at("--max-turns"), "40");
-	// D-024 separates routing from process: the same role line for every ticket, and the ticket alone.
+	// The tier-only arm separates routing from process: the same role line for every ticket, and the ticket alone.
 	const prompt = work.files[at("--append-system-prompt-file")];
 	assert.equal(
 		prompt,
