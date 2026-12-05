@@ -428,10 +428,7 @@ async function assess(
 	model: string | BaseChatModel,
 ) {
 	const content = `Project profile:\n${profile}\n\nTicket:\n${ticket}`;
-	const call = {
-		runName: "assess_ticket",
-		callbacks: [new OtelCallbackHandler()],
-	};
+	const call = { callbacks: [new OtelCallbackHandler()] };
 	if (config.harness === "model") {
 		const chat = typeof model === "string" ? await initChatModel(model) : model;
 		const out = await chat
@@ -478,7 +475,7 @@ export function ticketOf(input: string, text: string) {
 	};
 }
 
-// Each step is its own span, so the trace reads: fetch_asana_ticket, load_project_profile, chat, apply_ruleset.
+// Each step is its own span, so the trace reads: fetch_asana_ticket, load_project_profile, assess_ticket (with its model calls), apply_ruleset.
 // root: the repository the ticket lands in; the triage runs from inside it. chat: a chat model instead of the configured one.
 export const triage = (
 	input: string,
@@ -492,10 +489,9 @@ export const triage = (
 			() => loadProfile(root),
 		);
 		const started = Date.now();
-		const { assessment, inputTokens, outputTokens } = await assess(
-			ticket,
-			profileText(profile),
-			chat,
+		const { assessment, inputTokens, outputTokens } = await span(
+			"assess_ticket",
+			() => assess(ticket, profileText(profile), chat),
 		);
 		const plan = await span("apply_ruleset", async () =>
 			applyRuleset(assessment),

@@ -92,7 +92,16 @@ test("tracing is a no-op without an OTLP endpoint", async () => {
 	assert.equal(spans().length, 0);
 });
 
-test("one trace: the steps and the chat call are children of triage", async () => {
+test("the chat call is a child of assess_ticket, a step of triage", async () => {
+	register();
+	await run(model(answer));
+	await flush();
+	const assess = named("assess_ticket");
+	assert.equal(parent(assess), named("triage").spanContext().spanId);
+	assert.equal(parent(named("chat claude-test")), assess.spanContext().spanId);
+});
+
+test("one trace: the steps are children of triage", async () => {
 	register();
 	const t = await run(model(answer));
 	await flush();
@@ -103,7 +112,7 @@ test("one trace: the steps and the chat call are children of triage", async () =
 	for (const name of [
 		"fetch_asana_ticket",
 		"load_project_profile",
-		"chat claude-test",
+		"assess_ticket",
 		"apply_ruleset",
 	]) {
 		const s = named(name);
