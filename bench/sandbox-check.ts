@@ -1,13 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import {
 	COLLECTOR,
-	docker,
 	NETWORK,
 	named,
 	PROXY,
 	taskEnv,
 	withSandbox,
 } from "./sandbox";
+import { docker } from "./sh";
 
 // bun bench/sandbox-check.ts: proves the egress lock and the collector with real containers. Needs no credential.
 const CURL =

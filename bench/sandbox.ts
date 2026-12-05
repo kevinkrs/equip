@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { docker, must as mustRun } from "./sh";
 
 // Pinned by digest; the tag is for the reader.
 const IMAGES = {
@@ -19,24 +19,7 @@ export const COLLECTOR = "orca-bench-otel";
 
 const config = (name: string) => new URL(name, import.meta.url).pathname;
 
-export const docker = (args: string[], input?: string) => {
-	const r = spawnSync("docker", args, {
-		input,
-		encoding: "utf8",
-		maxBuffer: 64 * 1024 * 1024,
-	});
-	if (r.error) throw r.error;
-	return { out: r.stdout, err: r.stderr, code: r.status ?? 1 };
-};
-
-const must = (args: string[]) => {
-	const r = docker(args);
-	if (r.code)
-		throw new Error(
-			`docker ${args.slice(0, 2).join(" ")} exited ${r.code}: ${r.err.trim()}`,
-		);
-	return r.out;
-};
+const must = (args: string[]) => mustRun(["docker", ...args]);
 
 /** Maps BENCH_CREDENTIAL to the variable Claude Code reads. Never logs the value. */
 export function credentialEnv(
