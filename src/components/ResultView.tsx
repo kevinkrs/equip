@@ -14,6 +14,37 @@ const PATTERN = {
 	parallel: "parallel setup",
 };
 
+// Rules are listed under the stage of the first agent they placed; the pattern rule places none.
+export function rulesByStage(t: Pick<Triage, "setup" | "decisions">) {
+	const stageOf = new Map<string, string>();
+	for (const s of t.setup.steps)
+		for (const a of s.agents)
+			if (!stageOf.has(a.rule)) stageOf.set(a.rule, s.stage);
+	const groups: { stage: string; decisions: Triage["decisions"] }[] = [];
+	for (const d of t.decisions) {
+		const stage = stageOf.get(d.rule) ?? "pattern";
+		const group = groups.find((g) => g.stage === stage);
+		if (group) group.decisions.push(d);
+		else groups.push({ stage, decisions: [d] });
+	}
+	return groups;
+}
+
+// Built from the ruleset's targets only, never from authored text.
+export function lighterText(hardness: {
+	score: number;
+	lighter: { driver: string; now: number; target: number }[];
+}) {
+	if (!hardness.lighter.length) return "Hardness 1 is the lowest level.";
+	const of = (driver: string) => (driver === "work packages" ? "" : "/5");
+	return `Hardness drops to ${hardness.score - 1} only when ${hardness.lighter
+		.map(
+			(l) =>
+				`${l.driver} goes from ${l.now}${of(l.driver)} to ${l.target}${of(l.driver)}`,
+		)
+		.join(", and ")}.`;
+}
+
 // A selection is an agent id (work-2) or a rule (rule:S3-strong-worker); the URL hash carries it.
 export const ruleKey = (rule: string) => `rule:${rule}`;
 
@@ -40,18 +71,7 @@ export function ResultView({
 	const rule = selected?.startsWith("rule:") ? selected.slice(5) : agent?.rule;
 	const byId = new Map(assessment.packages.map((p) => [p.id, p]));
 
-	// Rules are listed under the stage of the first agent they placed; the pattern rule places none.
-	const stageOf = new Map<string, string>();
-	for (const s of setup.steps)
-		for (const a of s.agents)
-			if (!stageOf.has(a.rule)) stageOf.set(a.rule, s.stage);
-	const groups: { stage: string; decisions: Triage["decisions"] }[] = [];
-	for (const d of t.decisions) {
-		const stage = stageOf.get(d.rule) ?? "pattern";
-		const group = groups.find((g) => g.stage === stage);
-		if (group) group.decisions.push(d);
-		else groups.push({ stage, decisions: [d] });
-	}
+	const groups = rulesByStage(t);
 
 	const hardest = assessment.packages.reduce((a, b) =>
 		b.complexity > a.complexity ? b : a,
@@ -83,7 +103,6 @@ export function ResultView({
 			why: undefined,
 		},
 	];
-	const scale = (driver: string) => (driver === "work packages" ? "" : "/5");
 
 	return (
 		<div className="result" data-selected={selected ? "" : undefined}>
@@ -139,20 +158,7 @@ export function ResultView({
 
 					<div className="lighter-box">
 						<h4>What would make it lighter</h4>
-						{hardness.lighter.length ? (
-							<p>
-								Hardness drops to {hardness.score - 1} only when{" "}
-								{hardness.lighter
-									.map(
-										(l) =>
-											`${l.driver} goes from ${l.now}${scale(l.driver)} to ${l.target}${scale(l.driver)}`,
-									)
-									.join(", and ")}
-								.
-							</p>
-						) : (
-							<p>Hardness 1 is the lowest level.</p>
-						)}
+						<p>{lighterText(hardness)}</p>
 						{t.lighterIf.length > 0 && (
 							<>
 								<p className="mt-3">The setup gets lighter if:</p>
