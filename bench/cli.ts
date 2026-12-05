@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
+	actualImage,
+	DOCKERFILE,
 	type GoldRow,
 	goldCheck,
 	goldTable,
@@ -22,8 +24,6 @@ import {
 const usage =
 	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr>";
 
-const DOCKERFILE = new URL("images/actual/Dockerfile", import.meta.url)
-	.pathname;
 // Test env per Actual package, from each package's own "test" script.
 const ACTUAL_TEST_ENV: Record<string, string> = {
 	"loot-core": "ENV=node ",
@@ -212,7 +212,7 @@ const importActual = (pr: string) => {
 		fail_to_pass: ["pending"],
 		pass_to_pass: [],
 		test_cmd: `cd packages/${pkg} && ${ACTUAL_TEST_ENV[pkg]}yarn vitest run --reporter=json --outputFile=/tmp/vitest.json ${files.join(" ")}; cat /tmp/vitest.json`,
-		image: `orca-bench/actual:${meta.base.sha.slice(0, 12)}`,
+		image: actualImage(meta.base.sha),
 		scored: true,
 	};
 	ensureImage(draft);

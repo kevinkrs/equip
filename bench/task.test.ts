@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+	actualImage,
 	goldCheck,
 	goldTable,
 	isExcluded,
@@ -299,4 +300,11 @@ test("every committed manifest parses, and no Actual task is a ticket-ladder PR"
 		assert.ok(!isExcluded(t.id), `${t.id} is on the exclusion list`);
 	assert.ok(isExcluded("actual-9844"));
 	assert.ok(!isExcluded("actual-9852"));
+});
+
+test("every manifest pins its image: Actual by base commit and Dockerfile hash, SWE-rebench by digest", () => {
+	for (const t of loadTasks())
+		if (t.source === "actual")
+			assert.strictEqual(t.image, actualImage(t.base_commit), t.id);
+		else assert.match(t.image, /@sha256:[0-9a-f]{64}$/, t.id);
 });

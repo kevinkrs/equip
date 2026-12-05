@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,16 @@ export const TaskSchema = z
 export type Task = z.infer<typeof TaskSchema>;
 
 export const TASKS_DIR = fileURLToPath(new URL("tasks/", import.meta.url));
+export const DOCKERFILE = fileURLToPath(
+	new URL("images/actual/Dockerfile", import.meta.url),
+);
+
+/** The Actual image tag: base commit plus Dockerfile hash, so a Dockerfile edit can't reuse a stale image. */
+export const actualImage = (baseCommit: string) =>
+	`orca-bench/actual:${baseCommit.slice(0, 12)}-${createHash("sha256")
+		.update(readFileSync(DOCKERFILE))
+		.digest("hex")
+		.slice(0, 12)}`;
 const EXCLUDED = "excluded.json";
 
 /** Every manifest in a tasks folder (bench/tasks by default), by file name order. */

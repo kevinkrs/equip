@@ -64,6 +64,6 @@
 		"packages/loot-core/src/platform/client/browser-server/coordinator.test.ts::SharedWorker coordinator > evictGroup > evicts followers and leader, sending them to show-budgets"
 	],
 	"test_cmd": "cd packages/loot-core && ENV=node yarn vitest run --reporter=json --outputFile=/tmp/vitest.json --includeTaskLocation src/platform/client/browser-server/coordinator.test.ts; cat /tmp/vitest.json",
-	"image": "orca-bench/actual:917f3b04c54f",
+	"image": "orca-bench/actual:917f3b04c54f-ddb217c9d2d1",
 	"scored": true
 }

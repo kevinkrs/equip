@@ -51,6 +51,6 @@
 		"tests/test_to_process.py::test_nonexistent_main_module[trio]"
 	],
 	"test_cmd": "pytest --no-header -rA --tb=line --color=no -p no:cacheprovider tests/test_to_process.py",
-	"image": "swerebench/sweb.eval.x86_64.agronholm_1776_anyio-1134:latest",
+	"image": "swerebench/sweb.eval.x86_64.agronholm_1776_anyio-1134@sha256:d7997027864d2bfb32d649e7e544381f5d1b161df8f1682c719d222d66489dc0",
 	"scored": false
 }

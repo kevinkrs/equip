@@ -19,6 +19,6 @@
 		"test/test_mssql_server.py::test_mssql_catalog_double_dot"
 	],
 	"test_cmd": "pytest --no-header -rA --tb=line --color=no -p no:cacheprovider test/test_mssql_server.py",
-	"image": "swerebench/sweb.eval.x86_64.macbre_1776_sql-metadata-625_interface:latest",
+	"image": "swerebench/sweb.eval.x86_64.macbre_1776_sql-metadata-625_interface@sha256:5cece931a26478cd7247ba8ccbcd6c2865aa0437aeed4ac84f23744a9f53ef85",
 	"scored": false
 }

@@ -47,6 +47,6 @@
 		"packages/loot-core/src/server/api.test.ts::API handlers > api/get-id-by-name and api/schedule-update with special names > finds a payee named \\:Netflix by its own name"
 	],
 	"test_cmd": "cd packages/loot-core && ENV=node yarn vitest run --reporter=json --outputFile=/tmp/vitest.json --includeTaskLocation src/server/api.test.ts; cat /tmp/vitest.json",
-	"image": "orca-bench/actual:f9b2da4dceb7",
+	"image": "orca-bench/actual:f9b2da4dceb7-ddb217c9d2d1",
 	"scored": true
 }

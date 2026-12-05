@@ -14,6 +14,6 @@
 		"tests/session/cmd/test_schema.py::test_schema_freshness"
 	],
 	"test_cmd": "pytest --no-header -rA --tb=line --color=no -p no:cacheprovider tests/session/cmd/test_schema.py",
-	"image": "swerebench/sweb.eval.x86_64.tox-dev_1776_tox-3931:latest",
+	"image": "swerebench/sweb.eval.x86_64.tox-dev_1776_tox-3931@sha256:6c44571aa2f3c2e01be2ba54b3330efcb4b5ba0d00983aa4a309d27853804896",
 	"scored": false
 }
