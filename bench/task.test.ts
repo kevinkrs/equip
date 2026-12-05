@@ -374,6 +374,13 @@ test("an inherited test is named by its classname, since xunit1's file is where 
 	]);
 });
 
+test("a junit node id is cut at its first space, as the -rA summary names in SWE-rebench manifests are", () => {
+	const xml = `<testcase classname="test.test_mssql_server" file="test/test_mssql_server.py" name="test_tables[Default schema]" />`;
+	assert.deepEqual(parseJunit(xml), [
+		{ name: "test/test_mssql_server.py::test_tables[Default", passed: true },
+	]);
+});
+
 test("only a skipped element typed pytest.xfail passes, not a skip whose text mentions it", () => {
 	const xml = `<testcase classname="t" file="t.py" name="test_s"><skipped type="pytest.skip" message="s">type="pytest.xfail"</skipped></testcase>`;
 	assert.deepEqual(parseJunit(xml), [{ name: "t.py::test_s", passed: false }]);

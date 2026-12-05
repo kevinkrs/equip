@@ -266,7 +266,8 @@ export const parseJunit = (xml: string): TestResult[] =>
 				classes = parts.slice(first);
 			}
 			return {
-				name: [file, ...classes, attr("name")].join("::"),
+				// SWE-bench's log parser takes the name up to the first space, and the manifests keep that.
+				name: [file, ...classes, attr("name")].join("::").split(/\s/)[0],
 				passed:
 					!/<(failure|error)\b/.test(body) &&
 					(!/<skipped\b/.test(body) ||
