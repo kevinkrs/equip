@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { ChevronDown, PanelRight, X } from "lucide-react";
+import { ChevronDown, Network, ScrollText } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { AgentDetail, TicketOverview } from "../components/DetailPanel";
 import { buildGraph, TICKET, type Triage } from "../components/graph";
+import { ResultView } from "../components/ResultView";
 import { TriageCanvas } from "../components/TriageCanvas";
 import { MOCK_TASKS, taskGid, taskUrl } from "../lib/asana";
 import { escalate, reply } from "../lib/reply";
@@ -27,24 +27,26 @@ function Home() {
 	const [pending, setPending] = useState<string>();
 	const [sendError, setSendError] = useState<string>();
 	const [flagged, setFlagged] = useState<Record<string, "sent" | "failed">>({});
-	// What is shown: a ticket (none = the newest) and a node of its chain. The URL hash carries it, so a view can be linked.
+	// What is shown: a ticket (none = the newest) and what is selected in it, an agent id or a rule. The URL hash carries it, so a view can be linked.
 	const [shown, setShown] = useState(() => {
-		const [run, node] =
+		const [run, key] =
 			typeof window === "undefined" ? [] : location.hash.slice(1).split("/");
-		return { run: run || undefined, node: node || TICKET };
+		return {
+			run: run || undefined,
+			key: key ? decodeURIComponent(key) : undefined,
+		};
 	});
-	// The canvas fills the screen; the bar and the details window float over it, and the chain is fitted into what they leave free.
-	const [open, setOpen] = useState(
-		() => typeof window !== "undefined" && location.hash.includes("/"),
-	);
+	// The reasoning is the default view; the graph of the chain is one click away.
+	const [graph, setGraph] = useState(false);
 	const bar = useRef<HTMLElement>(null);
-	const details = useRef<HTMLElement>(null);
-	const show = (run: string | undefined, node = TICKET) => {
-		setShown({ run, node });
+	const show = (run: string | undefined, key?: string) => {
+		setShown({ run, key });
 		history.replaceState(
 			null,
 			"",
-			run ? `#${run}/${node}` : location.pathname + location.search,
+			run
+				? `#${run}${key ? `/${encodeURIComponent(key)}` : ""}`
+				: location.pathname + location.search,
 		);
 	};
 
@@ -93,49 +95,53 @@ function Home() {
 		}
 	};
 
-	const node =
-		t &&
-		buildGraph(t.setup.steps, t.assessment.packages).nodes.find(
-			(n) => n.id === shown.node && n.agent,
-		);
+	// The canvas names its nodes by position; the selection names the agent.
+	const nodes = t ? buildGraph(t.setup.steps, t.assessment.packages).nodes : [];
+	const node = nodes.find((n) => n.agent && n.agent.id === shown.key);
 	const traceId = t?.triage.traceId;
 	const flag = traceId && flagged[traceId];
 
-	// Space the floating windows cover, kept free when the chain is fitted.
+	// Space the floating bar covers, kept free for the reasoning and the fitted chain. The bar grows when the ticket list loads or an error shows, so it is observed, not only the window.
 	const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
-	const detailsShown = Boolean(t && open);
 	useLayoutEffect(() => {
 		const measure = () => {
 			const top = (bar.current?.getBoundingClientRect().bottom ?? 0) + 8;
-			const box = detailsShown && details.current?.getBoundingClientRect();
-			// A window docked at the side takes width from the chain, a sheet at the bottom takes height.
-			const side = box && box.left > innerWidth / 3;
-			const right = box && side ? innerWidth - box.left : 0;
-			const bottom = box && !side ? innerHeight - box.top : 0;
-			setInset((i) =>
-				i.top === top && i.right === right && i.bottom === bottom
-					? i
-					: { top, right, bottom },
-			);
+			setInset((i) => (i.top === top ? i : { top, right: 0, bottom: 0 }));
 		};
 		measure();
+		const observer = new ResizeObserver(measure);
+		if (bar.current) observer.observe(bar.current);
 		addEventListener("resize", measure);
-		return () => removeEventListener("resize", measure);
-	}, [detailsShown]);
+		return () => {
+			observer.disconnect();
+			removeEventListener("resize", measure);
+		};
+	}, []);
 
 	return (
 		<div className="screen">
-			{t && ticket ? (
+			{t && ticket && graph ? (
 				<TriageCanvas
 					key={ticket.id}
 					t={t}
 					inset={inset}
 					selected={node ? node.id : TICKET}
 					onSelect={(id) => {
-						show(ticket.id, id);
-						setOpen(true);
+						// A node opens its agent in the reasoning, where its rule and packages are.
+						const picked = nodes.find((n) => n.id === id)?.agent;
+						show(ticket.id, picked?.id);
+						setGraph(false);
 					}}
 				/>
+			) : t && ticket ? (
+				<main className="result-scroll" style={{ paddingTop: inset.top }}>
+					<ResultView
+						key={ticket.id}
+						t={t}
+						selected={shown.key}
+						onSelect={(key) => show(ticket.id, key)}
+					/>
+				</main>
 			) : (
 				<div className="canvas grid place-items-center p-6">
 					{assessing !== undefined ? (
@@ -143,8 +149,7 @@ function Home() {
 							<p className="line-clamp-2 font-bold">{assessing}</p>
 							<p className="mt-1 text-sm text-[var(--muted)]">
 								Assessing the ticket: scoring risk and clarity, splitting the
-								work into packages, then applying the ruleset. This takes 4 to 8
-								seconds.
+								work into packages, then applying the ruleset.
 							</p>
 							<div className="scan mt-4" aria-hidden="true" />
 						</output>
@@ -153,7 +158,8 @@ function Home() {
 							<p className="line-clamp-2 font-bold">{ticket.name}</p>
 							<p className="mt-1 text-[var(--danger)]">{ticket.failure}</p>
 							<p className="mt-1 text-sm text-[var(--muted)]">
-								Check the link or the text and triage it again.
+								If the error names a setting, fix it in the project's .env.
+								Otherwise check the link or the text and triage it again.
 							</p>
 						</div>
 					) : (
@@ -247,11 +253,14 @@ function Home() {
 							<button
 								type="button"
 								className="control flex items-center gap-2 px-3 py-1.5 text-sm"
-								aria-expanded={open}
-								onClick={() => setOpen(!open)}
+								onClick={() => setGraph(!graph)}
 							>
-								<PanelRight size={16} aria-hidden="true" />
-								{open ? "Hide details" : "Show details"}
+								{graph ? (
+									<ScrollText size={16} aria-hidden="true" />
+								) : (
+									<Network size={16} aria-hidden="true" />
+								)}
+								{graph ? "Show reasoning" : "Open graph"}
 							</button>
 							{/* Feedback goes onto the LangSmith trace, so it is only offered for traced runs. */}
 							{traceId && (
@@ -277,26 +286,6 @@ function Home() {
 					)}
 				</div>
 			</header>
-
-			{t && open && (
-				<aside
-					ref={details}
-					className="window details"
-					style={{ "--top": `${inset.top}px` } as React.CSSProperties}
-					aria-label="Details"
-					aria-live="polite"
-				>
-					<button
-						type="button"
-						className="close"
-						aria-label="Close details"
-						onClick={() => setOpen(false)}
-					>
-						<X size={18} aria-hidden="true" />
-					</button>
-					{node ? <AgentDetail t={t} node={node} /> : <TicketOverview t={t} />}
-				</aside>
-			)}
 		</div>
 	);
 }
