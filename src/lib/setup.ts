@@ -76,8 +76,10 @@ export const Tier = z.enum(["light", "standard", "strong", "frontier"]);
 export type Tier = z.infer<typeof Tier>;
 
 const agent = {
+	// Ids become file names and Agent(...) entries in the executor.
 	id: z
 		.string()
+		.regex(/^[a-z0-9-]+$/)
 		.describe("Unique in the setup: the stage and a number, e.g. work-2."),
 	rule: z.string().describe("The ruleset rule that placed this agent."),
 	role: z.string(),

@@ -288,6 +288,7 @@
                   "properties": {
                     "id": {
                       "type": "string",
+                      "pattern": "^[a-z0-9-]+$",
                       "description": "Unique in the setup: the stage and a number, e.g. work-2."
                     },
                     "rule": {

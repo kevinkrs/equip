@@ -76,6 +76,14 @@ test("an agent model without a provider is refused", () => {
 	assert.throws(() => parseSetup(s), /model/);
 });
 
+test("an agent id that could escape a file path is refused", () => {
+	for (const id of ["../work-1", "work 1", "Work-1", "a/b", ""]) {
+		const s = structuredClone(setup);
+		s.setup.steps[0].agents[0].id = id;
+		assert.throws(() => parseSetup(s), /id/, id);
+	}
+});
+
 test("duplicate agent ids are refused", () => {
 	const s = structuredClone(setup);
 	s.setup.steps[1].agents[0].id = s.setup.steps[0].agents[0].id;
