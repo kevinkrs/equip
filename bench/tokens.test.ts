@@ -240,8 +240,15 @@ test("a run that ended in an error, with no result.json, fails the gate", () => 
 });
 
 test("a check where every run was skipped fails: no run was checked", () => {
-	const timedOut = { wall_seconds: 300.4, timeout_seconds: 300, exit_code: 124 };
-	const r = checkTokens([{ record: { ...record, ...timedOut }, result: undefined }], {});
+	const timedOut = {
+		wall_seconds: 300.4,
+		timeout_seconds: 300,
+		exit_code: 124,
+	};
+	const r = checkTokens(
+		[{ record: { ...record, ...timedOut }, result: undefined }],
+		{},
+	);
 	assert.equal(r.ok, false);
 	assert.match(r.text, /SKIP t1\/A\/1/);
 	assert.match(r.text, /FAIL no run was checked/);

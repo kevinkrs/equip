@@ -3,7 +3,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { ensureImage, LIMITS, platform } from "./image";
-import { benchMarker, checkUsage, PILOT, pilotGates, pilotPlan } from "./pilot";
+import {
+	benchMarker,
+	checkUsage,
+	MARKER_TASK,
+	PILOT,
+	pilotGates,
+	pilotPlan,
+} from "./pilot";
 import { benchRun, prepare, RUN_TIMEOUT, RUNS_DIR } from "./run";
 import { must, sh, yieldToSignals } from "./sh";
 import {
@@ -34,14 +41,14 @@ import { benchTokens } from "./tokens";
 // bun bench pilot [--tasks a,b] [--usage-file f] [--force] [--arm-b-file f] [--claude-bin f]
 //                                        gold, then the pilot plan in one run, then tokens; prints the four gates.
 //                                        Refuses unless the usage file (or BENCH_USAGE_FILE) reads seven_day_pct under 30.
-// bun bench marker --arm-b-file f [--claude-bin f]
+// bun bench marker --arm-b-file f [--usage-file f] [--force] [--claude-bin f]
 //                                        one Haiku run that must answer with a nonce appended to arm B's prompt
 // The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
 const usage =
 	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr> | bench sandbox-check\n" +
 	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path] | bench tokens <run-id>\n" +
 	"  | bench pilot [--tasks a,b] [--usage-file path] [--force] [--timeout seconds] [--arm-b-file path] [--claude-bin path]\n" +
-	"  | bench marker --arm-b-file path [--claude-bin path]";
+	"  | bench marker --arm-b-file path [--usage-file path] [--force] [--claude-bin path]";
 
 // Test env per Actual package, from each package's own "test" script.
 const ACTUAL_TEST_ENV: Record<string, string> = {
@@ -247,6 +254,15 @@ const pickTasks = (want?: string[]) => {
 	if (unknown.length) throw new Error(`Unknown tasks: ${unknown.join(", ")}`);
 	return all.filter((t) => !want || want.includes(t.id));
 };
+/** Before any paid call: the usage file must show the plan under its limit, unless --force. */
+const guardUsage = () => {
+	const g = checkUsage(
+		args?.values["usage-file"] ?? process.env.BENCH_USAGE_FILE,
+		args?.values.force ?? false,
+	);
+	if (!g.ok) throw new Error(g.text);
+	console.error(g.text);
+};
 const positive = (v: string | undefined, fallback: number, flag: string) => {
 	const n = Number(v ?? fallback);
 	if (!(n > 0)) throw new Error(`${flag} takes a positive number`);
@@ -267,12 +283,7 @@ try {
 		if (!ok) process.exitCode = 1;
 	} else if (command === "pilot" && !rest.length) {
 		const v = args?.values ?? {};
-		const guard = checkUsage(
-			v["usage-file"] ?? process.env.BENCH_USAGE_FILE,
-			v.force ?? false,
-		);
-		if (!guard.ok) throw new Error(guard.text);
-		console.error(guard.text);
+		guardUsage();
 		const tasks = pickTasks(list(v.tasks));
 		const request = {
 			...PILOT,
@@ -283,16 +294,18 @@ try {
 		};
 		// Arm B's file and the credential are checked before gold, which takes minutes.
 		prepare(request);
-		console.error(pilotPlan(tasks).text);
+		console.error(pilotPlan(tasks));
 		const stop = exitOnSigint();
 		const rows = await goldRows(tasks);
+		// A Ctrl-C during the last gold task is still pending: let it exit before its handler goes.
+		await yieldToSignals();
 		stop();
 		const g = goldTable(rows);
 		console.error(g.text);
 		if (!g.ok) throw new Error("gold failed: the pilot stops before any run");
 		const runDir = await benchRun(request);
 		const gates = pilotGates({
-			gold: rows,
+			tasks: tasks.length,
 			tokens: benchTokens(runDir),
 			csv: readFileSync(join(runDir, "results.csv"), "utf8"),
 		});
@@ -304,13 +317,14 @@ try {
 			throw new Error(
 				"bench marker needs --arm-b-file <path to arm-b/AGENTS.md>",
 			);
+		guardUsage();
 		const m = await benchMarker({
-			task: pickTasks([PILOT.spread.task])[0],
+			task: pickTasks([MARKER_TASK])[0],
 			armBFile: v["arm-b-file"],
 			claudeBin: v["claude-bin"],
 		});
 		console.log(
-			`marker: ${m.pass ? "pass" : "FAIL"}, nonce ${m.nonce}, result ${JSON.stringify(m.result)}, ${join(m.runDir, "marker", "marker.json")}`,
+			`marker: ${m.pass ? "pass" : "FAIL"}, nonce ${m.nonce}, num_turns ${m.num_turns}, result ${JSON.stringify(m.result)}, ${join(m.runDir, "marker", "marker.json")}`,
 		);
 		if (!m.pass) process.exitCode = 1;
 	} else if (
