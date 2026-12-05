@@ -1,0 +1,111 @@
+# Architecture
+
+This document describes the triage agent as it exists today.
+
+## What exists today
+
+```mermaid
+flowchart LR
+    UI[Canvas UI<br/>src/routes/index.tsx<br/>src/components] -->|server function| REPLY[reply<br/>src/lib/reply.ts]
+    REPLY --> TRIAGE[triage<br/>src/lib/agent.ts]
+    TRIAGE --> FETCH[fetch_asana_ticket<br/>src/lib/asana.ts, mocked]
+    TRIAGE --> ASSESS[assess_ticket<br/>a model scores and splits the ticket]
+    TRIAGE --> RULES[apply_ruleset<br/>fixed rules build the setup]
+    REPLY -->|stores the result| DB[(Convex<br/>messages table)]
+    DB -->|live query| UI
+    TRIAGE -.->|optional| LS[LangSmith traces]
+    TRIAGE -.->|optional| FILE[JSON-lines trace file]
+    CFG[src/lib/config.ts<br/>settings from the environment] --> TRIAGE
+```
+
+### Triage (Built)
+
+A triage has four steps, each a named run in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the directory the dev server runs from, or `TRIAGE_REPO`.
+
+1. **`fetch_asana_ticket`** turns a link into the ticket's name and description. The Asana tasks are mock data; plain text is passed through.
+2. **`load_project_profile`** reads the project profile from `.triage/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
+3. **`assess_ticket`** asks a model to assess the ticket against the profile. It returns risk and clarity from 1 to 5 with a reason each, what a mistake could damage, and the work packages with their area, complexity, dependencies, estimated files, likely paths and developer hours.
+4. **`apply_ruleset`** turns the assessment into the setup. The model never chooses the setup; fixed rules in `src/lib/agent.ts` do, and every decision records its rule, its reason and what would make the setup lighter.
+
+The rules produce one of three patterns:
+
+| Pattern | When | Shape |
+|---|---|---|
+| Solo | One work package | One agent |
+| Pipeline | Packages depend on each other | One agent works through them in order |
+| Parallel | Some packages are independent | An orchestrator runs subagents in waves |
+
+Around the work, the rules add stages only where they are needed: a clarify step for unclear tickets, an advisor for hard decisions, a test stage that is never skipped, and a review whose depth follows the risk.
+
+### Output (Built)
+
+The triage returns one object:
+
+- `ticket`: the ticket's title, and `project`: the profiled project's name.
+- `hardness`: a score from 1 to 5 with its label, its drivers, and the risk and clarity reasons.
+- `setup`: the pattern, a one-line summary, and the steps, each with its agents (role, tier, model, what it does, why it is there, and its work packages).
+- `decisions`: every rule that fired, with its reason and what would make the setup lighter.
+- `triage`: what the triage itself cost (model, harness, tokens, seconds).
+- `runId`: the LangSmith run, when the triage was traced.
+
+It is not a published, versioned schema.
+
+### Dashboard (Built)
+
+A full-screen canvas with the chain of agents, floating windows for the input and the details, a switcher between triaged tickets, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress.
+
+### Configuration (Built)
+
+Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; the provider, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
+
+- **The triage model** (`TRIAGE_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
+- **The harness** (`TRIAGE_HARNESS`): the Deep Agents harness, or one plain model call.
+- **The models behind each tier** (`TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`). Rules pick a tier, not a model, so a team can use any provider or a mix.
+- **Web search** during triage, available with the Deep Agents harness on an Anthropic model.
+- **Tracing:** LangSmith, a JSON-lines file, both or neither.
+
+### Two ways to run it (Built)
+
+| | Local and agnostic | LangChain stack |
+|---|---|---|
+| Harness | One plain model call | Deep Agents |
+| Tracing | JSON-lines file, or none | LangSmith |
+| Web search | No | Yes, on Anthropic models |
+| Feedback on a setup | No | Yes, recorded on the trace |
+| Input tokens for one ticket, measured | about 1,500 | about 7,100 |
+
+## Scientific foundation
+
+The rules rest on published research and vendor measurements, collected in `docs/research/triage-foundations.md` with a verdict per rule and the full source list. That research reviewed ruleset version 3; version 5 adopted its main suggestions: split only independent work, clarify unclear tickets first, and use the strongest model as an advisor that sees the whole ticket.
+
+The research supports the ideas behind the rules. It does not support any specific threshold (risk 4+, complexity 3 to 4, 3+ subagents at once). Those are unmeasured guesses.
+
+| Rule | Evidence | Verdict |
+|---|---|---|
+| One agent for one package | Anthropic recommends the simplest solution that works and a single session for quick, targeted changes ([Building effective agents](https://www.anthropic.com/engineering/building-effective-agents), [Claude Code subagents](https://code.claude.com/docs/en/sub-agents)) | Supported |
+| Dependent packages go to one agent in order; only independent packages run in parallel | Multi-agent systems use 3 to 10 times the tokens of a single agent, and work "should only be split when context can be truly isolated" ([Anthropic, 2026](https://claude.com/blog/building-multi-agent-systems-when-and-how-to-use-them)). Agent teams gain 80.8% on decomposable tasks and lose 50.3% to 70.0% on sequential ones ([Kim et al., 2025](https://arxiv.org/abs/2512.08296)). Splitting causes conflicting implicit decisions ([Cognition, 2025](https://cognition.com/blog/dont-build-multi-agents)) | Supported |
+| The strongest model advises on hard decisions and critiques the plan | Sonnet with an Opus advisor gained 2.7 points on SWE-bench Multilingual at 11.9% lower cost per task ([Anthropic, 2026](https://claude.com/blog/the-advisor-strategy)). A separate architect and editor raised o1-preview from 79.7% to 85.0% ([Aider, 2024](https://aider.chat/2024/09/26/architect.html)) | Supported as a pattern; no figure measures Fable in this role |
+| Worker model by package complexity | Routing easy queries to cheaper models saves cost ([FrugalGPT](https://arxiv.org/abs/2305.05176), [RouteLLM](https://arxiv.org/abs/2406.18665), [Hybrid LLM](https://arxiv.org/abs/2404.14618)). Quality loss grows with the gap between the two models: 0.0 to 0.2% for a small gap, 10.3 to 13.8% for a large one (Hybrid LLM) | Direction supported. The papers use trained routers; none validates a model's own 1-to-5 rating |
+| Clarify first when clarity is low | GPT-5 drops from 25.9% to 8.40% on SWE-Bench Pro when requirements are withheld ([Deng et al., 2025](https://arxiv.org/abs/2509.16941)). Asking clarifying questions improves underspecified tasks by up to 74% ([Ambig-SWE](https://arxiv.org/abs/2502.13069)) | Supported |
+| An orchestrator for parallel work, stronger when risk or width is high | Coordinated agents amplify errors far less than uncoordinated ones ([Kim et al., 2025](https://arxiv.org/abs/2512.08296)); Anthropic's research system uses a stronger lead with cheaper subagents ([Anthropic, 2025](https://www.anthropic.com/engineering/multi-agent-research-system)) | The coordinator is supported; the tier thresholds are not |
+| Review by a separate model, deeper when risk is high | A separate reviewer beats self-review ([Huang et al., 2023](https://arxiv.org/abs/2310.01798), [Kamoi et al., 2024](https://arxiv.org/abs/2406.01297)). Against: review beat simply using the stronger model in only 9 of 96 directions, at 2.6 to 2.8 times the cost ([Zhang and Shrestha, 2026](https://arxiv.org/abs/2610.15897)) | Partly supported |
+| A test stage in every setup | Self-correction works with reliable external feedback ([Kamoi et al., 2024](https://arxiv.org/abs/2406.01297)); executable checks are that feedback | Follows the evidence; the three test levels are a design choice |
+
+**What the research says is missing:**
+- **Better difficulty signals.** How long a human would need ([METR](https://arxiv.org/abs/2503.14499)) and how many files a change touches ([SWE-Bench Pro](https://arxiv.org/abs/2509.16941)) predict agent success best. The assessment estimates both per work package, but the rules do not use them yet.
+- **Escalation on failure.** Routing research uses cascades that escalate to a stronger model when a check fails. The ruleset fixes the model up front.
+- **A cap on parallel subagents.** The suggested cap is 3 to 5 at once.
+
+**How far to trust it:**
+- The figures were read through a fetch tool that summarises pages, so each quote should be checked at its source before it is cited publicly.
+- Most routing papers test single questions, not agentic coding.
+- Fast-moving vendor results were measured on models older than the ones this project targets.
+
+## Known limits
+
+- **The rule thresholds are guesses.** The research in `docs/research/triage-foundations.md` supports the ideas behind the rules, and no source supports the specific cut-offs.
+- **The assessment varies between runs.** The same ticket has come out as a pipeline in one run and as parallel waves in the next, because the model splits the work differently.
+- **The triage sees the project profile, not the code.** Files and paths per package are estimates from the profile; the triage does not open files.
+- **Parallel subagents are not capped.** The research suggests 3 to 5 at once.
+- **Local models on the plain harness are not reliable yet.** A local Qwen model completed a triage through the Deep Agents harness. On the plain harness its answer failed validation in the one run tried, and the cause is not yet diagnosed.
+- **Tracing goes only to LangSmith or a JSON-lines file.**

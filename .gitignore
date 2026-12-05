@@ -1,0 +1,13 @@
+node_modules
+dist
+.output
+.convex
+.env
+.env.*
+!.env.example
+.bench
+.claude/worktrees
+.DS_Store
+*.jsonl
+PRODUCT.md
+.impeccable/
