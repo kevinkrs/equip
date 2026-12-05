@@ -12,17 +12,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 import { planWorker, WRITE } from "#/executor/claude-code";
+import { agentImage, type Image, LIMITS, platform } from "./image";
 import { credentialEnv, NETWORK, PROXY, taskEnv, withSandbox } from "./sandbox";
 import { docker, must } from "./sh";
 import {
-	DOCKERFILE,
+	filesOf,
 	parseJunit,
 	parseResults,
 	resolved,
 	type Task,
-	type TestResult,
+	VITEST_REPORT,
 } from "./task";
 
 /** An arm is a model plus an optional appended prompt; nothing else differs. C is in the table, not in the pilot set. */
@@ -33,14 +33,13 @@ export const ARMS: Record<string, { model: string; appendPrompt: boolean }> = {
 	C: { model: "claude-fable-5-2", appendPrompt: false },
 };
 export const ARM_B_MECHANISM = "--append-system-prompt-file";
+// The caps, the same for every arm: turns, and wall-clock seconds per claude -p run.
 export const MAX_TURNS = 100;
+export const RUN_TIMEOUT = 1800;
 export const RUNS_DIR = ".bench/runs";
 // In the run container: the settings and prompt files, and a fake claude when one is given.
 const IN = "/bench";
 const GRADE_TIMEOUT = 600;
-const AGENT_DOCKERFILE = fileURLToPath(
-	new URL("images/agent/Dockerfile", import.meta.url),
-);
 const sha256 = (data: string | Buffer) =>
 	createHash("sha256").update(data).digest("hex");
 
@@ -52,18 +51,14 @@ export function planArm(o: {
 	rep: number;
 	runId: string;
 	cwd: string;
-	maxTurns: number;
 }) {
 	const arm = ARMS[o.arm];
-	if (!arm) throw new Error(`unknown arm ${o.arm}`);
-	if (arm.appendPrompt && o.armPrompt === null)
-		throw new Error(`arm ${o.arm} needs --arm-b-file`);
 	return planWorker({
 		stage: "bench",
 		agent: `arm-${o.arm.toLowerCase()}`,
 		model: arm.model,
 		tools: WRITE,
-		maxTurns: o.maxTurns,
+		maxTurns: MAX_TURNS,
 		prompt: arm.appendPrompt ? o.armPrompt : null,
 		task: o.task.problem_statement,
 		cwd: o.cwd,
@@ -123,140 +118,41 @@ export const parseResult = (text: string): Result | undefined => {
 	}
 };
 
-export const CSV_COLUMNS = [
-	"run_id",
-	"task",
-	"source",
-	"scored",
-	"known_easy",
-	"arm",
-	"rep",
-	"model",
-	"resolved",
-	"input_tokens",
-	"output_tokens",
-	"cache_read_tokens",
-	"cache_write_tokens",
-	"total_cost_usd",
-	"num_turns",
-	"wall_seconds",
-	"exit_code",
-] as const;
-
-/** One results.csv line. Token and cost cells stay empty when there is no -p JSON. Ids are [a-zA-Z0-9_.-], so no quoting. */
-export const csvLine = (r: {
+type Row = {
 	run_id: string;
 	task: Task;
 	arm: string;
 	rep: number;
 	resolved: boolean;
 	result: Result | undefined;
-	wall_seconds: number;
+	wall_seconds?: number;
 	exit_code: number;
-}) => {
-	const u = r.result && usageOf(r.result);
-	const cells: Record<(typeof CSV_COLUMNS)[number], unknown> = {
-		run_id: r.run_id,
-		task: r.task.id,
-		source: r.task.source,
-		scored: r.task.scored,
-		known_easy: r.task.known_easy ?? false,
-		arm: r.arm,
-		rep: r.rep,
-		model: ARMS[r.arm].model,
-		resolved: r.resolved,
-		input_tokens: u?.input,
-		output_tokens: u?.output,
-		cache_read_tokens: u?.cache_read,
-		cache_write_tokens: u?.cache_write,
-		total_cost_usd: r.result?.total_cost_usd,
-		num_turns: r.result?.num_turns,
-		wall_seconds: r.wall_seconds.toFixed(1),
-		exit_code: r.exit_code,
-	};
-	return CSV_COLUMNS.map((c) => cells[c] ?? "").join(",");
 };
+// results.csv: each column once, in order. Token and cost cells stay empty without a -p JSON.
+const COLUMNS: [string, (r: Row) => unknown][] = [
+	["run_id", (r) => r.run_id],
+	["task", (r) => r.task.id],
+	["source", (r) => r.task.source],
+	["scored", (r) => r.task.scored],
+	["known_easy", (r) => r.task.known_easy ?? false],
+	["arm", (r) => r.arm],
+	["rep", (r) => r.rep],
+	["model", (r) => ARMS[r.arm].model],
+	["resolved", (r) => r.resolved],
+	["input_tokens", (r) => r.result && usageOf(r.result).input],
+	["output_tokens", (r) => r.result && usageOf(r.result).output],
+	["cache_read_tokens", (r) => r.result && usageOf(r.result).cache_read],
+	["cache_write_tokens", (r) => r.result && usageOf(r.result).cache_write],
+	["total_cost_usd", (r) => r.result?.total_cost_usd],
+	["num_turns", (r) => r.result?.num_turns],
+	["wall_seconds", (r) => r.wall_seconds?.toFixed(1)],
+	["exit_code", (r) => r.exit_code],
+];
+export const CSV_HEADER = COLUMNS.map(([c]) => c).join(",");
+/** One results.csv line. Ids are [a-zA-Z0-9_.-], so no quoting. */
+export const csvLine = (r: Row) =>
+	COLUMNS.map(([, cell]) => cell(r) ?? "").join(",");
 
-export const platform = (t: Task) =>
-	t.source === "swe-rebench" ? ["--platform", "linux/amd64"] : [];
-
-/** Builds the Actual image or pulls the SWE-rebench one, unless it is already local. */
-export const ensureImage = (t: Task) => {
-	if (!docker(["image", "inspect", t.image]).code) return;
-	console.error(`${t.id}: getting image ${t.image}`);
-	if (t.source === "swe-rebench")
-		must(["docker", "pull", "-q", ...platform(t), t.image]);
-	else
-		must(
-			[
-				"docker",
-				"build",
-				"-q",
-				"-t",
-				t.image,
-				"--build-arg",
-				`BASE_COMMIT=${t.base_commit}`,
-				"-",
-			],
-			readFileSync(DOCKERFILE, "utf8"),
-		);
-};
-
-const inspect = (image: string) =>
-	JSON.parse(must(["docker", "image", "inspect", image]))[0] as {
-		Id: string;
-		RepoDigests: string[];
-		Config: { WorkingDir: string };
-	};
-
-/** The task image plus the agent layer, tagged by base image id and Dockerfile hash. Builds need the network. */
-export const agentImage = (t: Task) => {
-	ensureImage(t);
-	const base = inspect(t.image);
-	const dockerfile = readFileSync(AGENT_DOCKERFILE, "utf8");
-	const tag = `orca-bench/agent:${base.Id.slice(7, 19)}-${sha256(dockerfile).slice(0, 12)}`;
-	if (docker(["image", "inspect", tag]).code) {
-		console.error(`${t.id}: building ${tag}`);
-		must(
-			[
-				"docker",
-				"build",
-				"-q",
-				...platform(t),
-				"-t",
-				tag,
-				"--build-arg",
-				`BASE=${t.image}`,
-				"-",
-			],
-			dockerfile,
-		);
-	}
-	const agent = inspect(tag);
-	return {
-		tag,
-		cwd: agent.Config.WorkingDir,
-		cli_version: must([
-			"docker",
-			"run",
-			"--rm",
-			"--network",
-			"none",
-			...platform(t),
-			"--entrypoint",
-			"claude",
-			tag,
-			"--version",
-		]).trim(),
-		images: {
-			base: { ref: t.image, id: base.Id, repo_digests: base.RepoDigests },
-			agent: { ref: tag, id: agent.Id },
-		},
-	};
-};
-type Image = ReturnType<typeof agentImage>;
-
-const LIMITS = ["--memory", "4g", "--pids-limit", "1024"];
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 /** A fresh 0755 host dir to docker cp into a container; the agent user must be able to read it. */
 const stageDir = () => {
@@ -265,30 +161,37 @@ const stageDir = () => {
 	return d;
 };
 
+// Per source: where the test report lands, how to ask for it, and how to read it.
+const REPORTS = {
+	actual: {
+		path: VITEST_REPORT,
+		cmd: (t: Task) => t.test_cmd,
+		parse: (text: string) => parseResults("actual", text),
+	},
+	"swe-rebench": {
+		path: "/tmp/bench-junit.xml",
+		cmd: (t: Task) =>
+			`${t.test_cmd} -o junit_family=xunit1 --junitxml=/tmp/bench-junit.xml`,
+		parse: parseJunit,
+	},
+};
+
 /**
  * Grades a model patch in a fresh offline container: the model patch, the task's test files
  * reset to base and test_patch on top, then test_cmd. Outcomes come only from the report
  * file copied out, never from the console, which the agent's code can write to.
  */
 export function grade(t: Task, img: Image, patch: string, dir: string) {
-	const report =
-		t.source === "actual" ? "/tmp/vitest.json" : "/tmp/bench-junit.xml";
-	const cmd =
-		t.source === "actual"
-			? t.test_cmd
-			: `${t.test_cmd} -o junit_family=xunit1 --junitxml=${report}`;
-	const testFiles = [
-		...t.test_patch.matchAll(/^diff --git a\/\S+ b\/(\S+)/gm),
-	].map((m) => m[1]);
+	const report = REPORTS[t.source];
 	const script = [
 		"git config --global --add safe.directory '*'",
 		"if [ -s /grade/model.patch ]; then git apply --binary /grade/model.patch || { echo 'model patch did not apply' >&2; exit 97; }; fi",
-		...testFiles.map(
-			(f) =>
-				`git checkout -q ${t.base_commit} -- ${quote(f)} 2>/dev/null || rm -f ${quote(f)}`,
+		...filesOf(t.test_patch).map(
+			({ path }) =>
+				`git checkout -q ${t.base_commit} -- ${quote(path)} 2>/dev/null || rm -f ${quote(path)}`,
 		),
 		"git apply /grade/test.patch || { echo 'test patch did not apply' >&2; exit 98; }",
-		`timeout -k 10 ${GRADE_TIMEOUT} bash -c ${quote(cmd)}`,
+		`timeout -k 10 ${GRADE_TIMEOUT} bash -c ${quote(report.cmd(t))}`,
 	].join("\n");
 	const name = `orca-bench-grade-${randomBytes(4).toString("hex")}`;
 	const stage = stageDir();
@@ -317,10 +220,10 @@ export function grade(t: Task, img: Image, patch: string, dir: string) {
 		must(["docker", "cp", stage, `${name}:/grade`]);
 		const r = docker(["start", "-a", name]);
 		writeFileSync(join(dir, "test.log"), `${r.out}\n${r.err}`);
-		const copied = !docker(["cp", `${name}:${report}`, reportFile]).code;
-		const text = copied ? readFileSync(reportFile, "utf8") : "";
-		const results: TestResult[] =
-			t.source === "actual" ? parseResults("actual", text) : parseJunit(text);
+		const copied = !docker(["cp", `${name}:${report.path}`, reportFile]).code;
+		const results = report.parse(
+			copied ? readFileSync(reportFile, "utf8") : "",
+		);
 		return {
 			exit_code: r.code,
 			model_patch_applied: r.code !== 97,
@@ -337,7 +240,6 @@ type RunOptions = {
 	runId: string;
 	runDir: string;
 	timeout: number;
-	maxTurns: number;
 	armFile: { text: string; sha256: string } | null;
 	claudeBin: string | null;
 	credential: Record<string, string>;
@@ -360,7 +262,6 @@ export function runOne(
 		rep,
 		runId: o.runId,
 		cwd: img.cwd,
-		maxTurns: o.maxTurns,
 	});
 	const stage = stageDir();
 	for (const [path, text] of Object.entries(p.files)) {
@@ -379,6 +280,7 @@ export function runOne(
 	const name = `orca-bench-run-${randomBytes(4).toString("hex")}`;
 	let exit_code: number;
 	let wall_seconds: number;
+	let stdout: string;
 	let patch = "";
 	let patchError: string | undefined;
 	try {
@@ -422,6 +324,7 @@ export function runOne(
 		);
 		wall_seconds = (performance.now() - start) / 1000;
 		exit_code = r.code;
+		stdout = r.out;
 		writeFileSync(join(dir, "result.json"), r.out);
 		writeFileSync(join(dir, "claude.stderr.log"), r.err);
 		const git = (args: string[]) =>
@@ -445,7 +348,7 @@ export function runOne(
 	}
 	writeFileSync(join(dir, "model.patch"), patch);
 	const graded = grade(t, img, patch, dir);
-	const result = parseResult(readFileSync(join(dir, "result.json"), "utf8"));
+	const result = parseResult(stdout);
 	writeFileSync(
 		join(dir, "record.json"),
 		`${JSON.stringify(
@@ -467,7 +370,7 @@ export function runOne(
 				argv,
 				env,
 				credential_env: Object.keys(o.credential),
-				max_turns: o.maxTurns,
+				max_turns: MAX_TURNS,
 				timeout_seconds: o.timeout,
 				exit_code,
 				wall_seconds,
@@ -491,43 +394,58 @@ export function runOne(
 	});
 }
 
-/** bench run: every task × arm × rep inside one sandbox. Returns the run dir. */
-export async function benchRun(o: {
+type RunRequest = {
 	arms: string[];
 	tasks: Task[];
 	reps: number;
 	timeout: number;
 	armBFile?: string;
 	claudeBin?: string;
-}) {
-	const unknown = o.arms.filter((a) => !ARMS[a]);
+};
+
+/**
+ * Everything a run checks before it builds an image: known arms (once each), arm B's file
+ * (read once, not empty), and the credential. A fake claude gets no credential.
+ */
+export function prepare(o: RunRequest) {
+	const arms = [...new Set(o.arms)];
+	const unknown = arms.filter((a) => !ARMS[a]);
 	if (unknown.length) throw new Error(`Unknown arms: ${unknown.join(", ")}`);
-	if (o.arms.some((a) => ARMS[a].appendPrompt) && !o.armBFile)
-		throw new Error("arm B needs --arm-b-file <path to arm-b/AGENTS.md>");
+	let armFile: RunOptions["armFile"] = null;
+	if (arms.some((a) => ARMS[a].appendPrompt)) {
+		if (!o.armBFile)
+			throw new Error("arm B needs --arm-b-file <path to arm-b/AGENTS.md>");
+		const text = readFileSync(o.armBFile, "utf8");
+		if (!text.trim()) throw new Error(`${o.armBFile} is empty`);
+		armFile = { text, sha256: sha256(text) };
+	}
 	if (o.claudeBin && !existsSync(o.claudeBin))
 		throw new Error(`${o.claudeBin} does not exist`);
-	const credential = credentialEnv(process.env.BENCH_CREDENTIAL);
-	const armText = o.armBFile && readFileSync(o.armBFile, "utf8");
+	const credential = o.claudeBin
+		? {}
+		: credentialEnv(process.env.BENCH_CREDENTIAL);
+	return { arms, armFile, credential };
+}
+
+/** bench run: every task × arm × rep inside one sandbox. Returns the run dir. */
+export async function benchRun(o: RunRequest) {
+	const { arms, armFile, credential } = prepare(o);
 	const runId = new Date().toISOString().replace(/[:.]/g, "-");
 	const runDir = join(RUNS_DIR, runId);
 	// Before the sandbox: image builds need the network, the runs do not.
 	const images = new Map(o.tasks.map((t) => [t.id, agentImage(t)]));
 	mkdirSync(runDir, { recursive: true });
 	const csv = join(runDir, "results.csv");
-	writeFileSync(csv, `${CSV_COLUMNS.join(",")}\n`);
+	writeFileSync(csv, `${CSV_HEADER}\n`);
 	await withSandbox(runDir, async () => {
 		for (const t of o.tasks)
-			for (const arm of o.arms)
+			for (const arm of arms)
 				for (let rep = 1; rep <= o.reps; rep++) {
 					const line = runOne(t, arm, rep, images.get(t.id) as Image, {
 						runId,
 						runDir,
 						timeout: o.timeout,
-						maxTurns: MAX_TURNS,
-						armFile:
-							o.armBFile && armText
-								? { text: armText, sha256: sha256(armText) }
-								: null,
+						armFile,
 						claudeBin: o.claudeBin ?? null,
 						credential,
 					});

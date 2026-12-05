@@ -1,6 +1,9 @@
 import assert from "node:assert";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { ARMS, CSV_COLUMNS, csvLine, planArm } from "./run";
+import { ARMS, benchRun, CSV_HEADER, csvLine, planArm, prepare } from "./run";
 import type { Task } from "./task";
 
 const task: Task = {
@@ -22,9 +25,13 @@ const run = {
 	rep: 2,
 	runId: "r1",
 	cwd: "/repo",
-	maxTurns: 100,
 	armPrompt: "Plan first.",
 };
+const tmp = mkdtempSync(join(tmpdir(), "orca-run-"));
+const armB = join(tmp, "AGENTS.md");
+writeFileSync(armB, "Plan first.\n");
+const empty = join(tmp, "empty.md");
+writeFileSync(empty, " \n");
 
 test("arms pin their models, and only B appends a prompt", () => {
 	assert.deepEqual(
@@ -46,12 +53,60 @@ test("arms pin their models, and only B appends a prompt", () => {
 	}
 });
 
-test("arm B without its prompt file, or an unknown arm, is refused", () => {
+test("a run is refused for an unknown arm, arm B without its file, or an empty arm B file", () => {
+	const base = { arms: ["A"], tasks: [], reps: 1, timeout: 1 };
 	assert.throws(
-		() => planArm({ ...run, arm: "B", armPrompt: null }),
-		/arm B needs/,
+		() => prepare({ ...base, arms: ["A", "D"] }),
+		/Unknown arms: D/,
 	);
-	assert.throws(() => planArm({ ...run, arm: "D" }), /unknown arm D/);
+	assert.throws(() => prepare({ ...base, arms: ["B"] }), /arm B needs/);
+	assert.throws(
+		() => prepare({ ...base, arms: ["B"], armBFile: empty }),
+		/is empty/,
+	);
+});
+
+test("a repeated arm runs once, and arm B's file is read once with its sha256", () => {
+	const p = prepare({
+		arms: ["B", "A", "B"],
+		tasks: [],
+		reps: 1,
+		timeout: 1,
+		armBFile: armB,
+		claudeBin: armB,
+	});
+	assert.deepEqual(p.arms, ["B", "A"]);
+	assert.deepEqual(p.armFile, {
+		text: "Plan first.\n",
+		// printf 'Plan first.\n' | shasum -a 256
+		sha256: "0fd853516fd636a538832a8c523c254fe7d9764be1d1cb683d0c2f3cc1fffbad",
+	});
+});
+
+test("the credential is checked before any image build, and a fake claude gets none", async () => {
+	const saved = process.env.BENCH_CREDENTIAL;
+	delete process.env.BENCH_CREDENTIAL;
+	try {
+		// The image doesn't exist: reaching agentImage would try a docker build.
+		await assert.rejects(
+			benchRun({
+				arms: ["A"],
+				tasks: [{ ...task, image: "orca-bench/none:missing" }],
+				reps: 1,
+				timeout: 1,
+			}),
+			/BENCH_CREDENTIAL is empty/,
+		);
+		const base = { arms: ["A"], tasks: [], reps: 1, timeout: 1 };
+		assert.deepEqual(prepare({ ...base, claudeBin: armB }).credential, {});
+		process.env.BENCH_CREDENTIAL = "sk-ant-oat01-fake";
+		assert.deepEqual(prepare(base).credential, {
+			CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-fake",
+		});
+	} finally {
+		if (saved === undefined) delete process.env.BENCH_CREDENTIAL;
+		else process.env.BENCH_CREDENTIAL = saved;
+	}
 });
 
 test("a run plan sends the problem statement on stdin, caps turns, and tags telemetry by run, arm, task and rep", () => {
@@ -66,26 +121,11 @@ test("a run plan sends the problem statement on stdin, caps turns, and tags tele
 	assert.match(p.env.CLAUDE_CONFIG_DIR, /^\/home\/agent\//);
 });
 
-test("a CSV row follows the column order, with known_easy false unless the manifest says so", () => {
-	assert.deepEqual(CSV_COLUMNS, [
-		"run_id",
-		"task",
-		"source",
-		"scored",
-		"known_easy",
-		"arm",
-		"rep",
-		"model",
-		"resolved",
-		"input_tokens",
-		"output_tokens",
-		"cache_read_tokens",
-		"cache_write_tokens",
-		"total_cost_usd",
-		"num_turns",
-		"wall_seconds",
-		"exit_code",
-	]);
+test("a CSV row follows the header, with known_easy false unless the manifest says so", () => {
+	assert.equal(
+		CSV_HEADER,
+		"run_id,task,source,scored,known_easy,arm,rep,model,resolved,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,total_cost_usd,num_turns,wall_seconds,exit_code",
+	);
 	const row = {
 		run_id: "r1",
 		task,

@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { benchRun, ensureImage, platform } from "./run";
+import { ensureImage, LIMITS, platform } from "./image";
+import { benchRun, RUN_TIMEOUT } from "./run";
 import { must, sh } from "./sh";
 import {
 	actualImage,
+	filesOf,
 	type GoldRow,
 	goldCheck,
 	goldTable,
@@ -16,6 +18,7 @@ import {
 	TASKS_DIR,
 	type Task,
 	TaskSchema,
+	VITEST_REPORT,
 } from "./task";
 
 // bun bench gold [--tasks a,b] [--timeout s]        gold check: test patch fails before, gold + test patch passes after
@@ -38,8 +41,6 @@ const ACTUAL_TEST_ENV: Record<string, string> = {
 };
 
 const DEFAULT_TIMEOUT = 600;
-// Wall clock for one claude -p run, the same for every arm.
-const RUN_TIMEOUT = 1800;
 // spawnSync blocks the event loop, so a SIGINT is handled at the next yield, after the
 // running container has finished and its finally has removed it. Only gold and import
 // register this: sandbox-check has its own handler that tears the sandbox down.
@@ -63,10 +64,7 @@ const runTests = (t: Task, patch: string, seconds = DEFAULT_TIMEOUT) => {
 				name,
 				"--network",
 				"none",
-				"--memory",
-				"4g",
-				"--pids-limit",
-				"1024",
+				...LIMITS,
 				...platform(t),
 				t.image,
 				"timeout",
@@ -137,9 +135,7 @@ const importActual = async (pr: string) => {
 	const { source, test } = splitPatch(
 		gh(`repos/${repo}/pulls/${pr}`, "application/vnd.github.diff"),
 	);
-	const testFiles = [...test.matchAll(/^diff --git a\/\S+ b\/(\S+)/gm)].map(
-		(m) => m[1],
-	);
+	const testFiles = filesOf(test).map((f) => f.path);
 	const pkgs = new Set(testFiles.map((f) => f.split("/")[1]));
 	const [pkg] = pkgs;
 	if (pkgs.size !== 1 || !(pkg in ACTUAL_TEST_ENV))
@@ -184,7 +180,7 @@ const importActual = async (pr: string) => {
 		test_patch: test,
 		fail_to_pass: ["pending"],
 		pass_to_pass: [],
-		test_cmd: `cd packages/${pkg} && ${ACTUAL_TEST_ENV[pkg]}yarn vitest run --reporter=json --outputFile=/tmp/vitest.json ${files.join(" ")}; cat /tmp/vitest.json`,
+		test_cmd: `cd packages/${pkg} && ${ACTUAL_TEST_ENV[pkg]}yarn vitest run --reporter=json --outputFile=${VITEST_REPORT} ${files.join(" ")}; cat ${VITEST_REPORT}`,
 		image: actualImage(meta.base.sha),
 		scored: true,
 	};
