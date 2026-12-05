@@ -70,7 +70,7 @@ const waitFor = async (what: string, ready: () => boolean) => {
 	throw new Error(`${what} was not ready within 30 s`);
 };
 
-const named = (...names: string[]) =>
+export const named = (...names: string[]) =>
 	names.flatMap((n) => ["--filter", `name=^${n}$`]);
 
 /** Removes the sandbox, every container still on its network, and the network. Safe to call when none exist. */
@@ -101,7 +101,15 @@ async function up(runDir: string) {
 	down();
 	const out = resolve(runDir, "otel");
 	mkdirSync(out, { recursive: true });
-	must(["network", "create", "--internal", NETWORK]);
+	// isolated: the bridge gets no address, so the Docker host's own services are unreachable too.
+	must([
+		"network",
+		"create",
+		"--internal",
+		"-o",
+		"com.docker.network.bridge.gateway_mode_ipv4=isolated",
+		NETWORK,
+	]);
 	// The proxy alone sits on both networks: the default bridge is its route out.
 	must([
 		"run",

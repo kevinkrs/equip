@@ -3,6 +3,7 @@ import {
 	COLLECTOR,
 	docker,
 	NETWORK,
+	named,
 	PROXY,
 	taskEnv,
 	withSandbox,
@@ -64,7 +65,20 @@ const blocked = (
 	);
 const REFUSED = "CONNECT tunnel failed, response 403";
 const NO_DNS = "Could not resolve host";
-const NO_ROUTE = "Failed to connect";
+const LISTENER = "orca-bench-check-listener";
+const LISTEN_PORT = "18765";
+// Only no route, unreachable or a timeout count. "Connection refused" means the host answered, so it fails.
+const UNREACHABLE =
+	/Could not resolve host|Resolving timed out|Network unreachable|No route to host|Host is unreachable|Connection timed out/;
+const unreachable = (name: string, url: string) => {
+	const r = curl({}, ["-v", "--max-time", "5", url]);
+	const why = r.err.match(UNREACHABLE)?.[0];
+	check(
+		name,
+		r.code !== 0 && !!why && !r.err.includes("Connection refused"),
+		`exit ${r.code}: ${why ?? r.err.split("\n").at(-1)}`,
+	);
+};
 
 const marker = `sandbox-check-${Date.now()}`;
 await withSandbox(runDir, async ({ otelFile }) => {
@@ -104,11 +118,9 @@ await withSandbox(runDir, async ({ otelFile }) => {
 		6,
 		NO_DNS,
 	);
-	blocked(
+	unreachable(
 		"no proxy env: https://1.1.1.1 (no DNS needed) has no route",
-		curl({}, ["https://1.1.1.1"]),
-		7,
-		NO_ROUTE,
+		"https://1.1.1.1",
 	);
 	const dns = onNetwork({}, ["--entrypoint", "nslookup", CURL, "example.com"]);
 	check(
@@ -116,21 +128,48 @@ await withSandbox(runDir, async ({ otelFile }) => {
 		dns.code !== 0 && /can't find example\.com/.test(dns.out),
 		`exit ${dns.code}: ${dns.out.split("\n").at(-1)}`,
 	);
-	for (const host of ["host.docker.internal", "host.internal"])
-		blocked(
-			`host: ${host} does not resolve`,
-			curl({}, [`http://${host}`]),
-			6,
-			NO_DNS,
+	// A real listener in the Docker host's network, so a reachable host connects instead of being refused.
+	docker([
+		"run",
+		"-d",
+		"--rm",
+		"--name",
+		LISTENER,
+		"--network",
+		"host",
+		"--entrypoint",
+		"nc",
+		CURL,
+		"-lk",
+		"-p",
+		LISTEN_PORT,
+	]);
+	try {
+		const gatewayOf = (network: string) =>
+			JSON.parse(docker(["network", "inspect", network]).out)[0].IPAM.Config[0]
+				?.Gateway as string | undefined;
+		const gateway = gatewayOf(NETWORK);
+		check(
+			"host: the task network has no gateway address",
+			!gateway,
+			gateway ?? "none",
 		);
-	const gateway = JSON.parse(docker(["network", "inspect", NETWORK]).out)[0]
-		.IPAM.Config[0].Gateway;
-	blocked(
-		`host: the network gateway ${gateway} has no route`,
-		curl({}, [`http://${gateway}`]),
-		7,
-		NO_ROUTE,
-	);
+		for (const host of [
+			"host.docker.internal",
+			"host.internal",
+			"host.orb.internal",
+			// OrbStack's fixed address for the Mac, in case the name stops resolving only.
+			"0.250.250.254",
+			gateway,
+			gatewayOf("bridge"),
+		].filter(Boolean))
+			unreachable(
+				`host: ${host}:${LISTEN_PORT} is unreachable`,
+				`http://${host}:${LISTEN_PORT}`,
+			);
+	} finally {
+		docker(["rm", "-f", LISTENER]);
+	}
 	const post = curl({}, [
 		"-X",
 		"POST",
@@ -160,10 +199,8 @@ await withSandbox(runDir, async ({ otelFile }) => {
 });
 
 const left = [
-	...[PROXY, COLLECTOR].map((n) =>
-		docker(["ps", "-aq", "--filter", `name=^${n}$`]).out.trim(),
-	),
-	docker(["network", "ls", "-q", "--filter", `name=^${NETWORK}$`]).out.trim(),
+	docker(["ps", "-aq", ...named(PROXY, COLLECTOR, LISTENER)]).out.trim(),
+	docker(["network", "ls", "-q", ...named(NETWORK)]).out.trim(),
 ].filter(Boolean);
 check(
 	"teardown leaves no containers or networks",
