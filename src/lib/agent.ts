@@ -433,10 +433,8 @@ async function assess(
 		callbacks: [new OtelCallbackHandler()],
 	};
 	if (config.harness === "model") {
-		const out = await (typeof model === "string"
-			? await initChatModel(model)
-			: model
-		)
+		const chat = typeof model === "string" ? await initChatModel(model) : model;
+		const out = await chat
 			// Tool calling is the one structured-output method every provider and local server offers.
 			.withStructuredOutput(Assessment, {
 				includeRaw: true,

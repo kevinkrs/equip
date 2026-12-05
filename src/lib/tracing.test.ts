@@ -7,12 +7,10 @@ import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessageChunk } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
 import { context, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
-import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
 	InMemorySpanExporter,
 	type ReadableSpan,
-	SimpleSpanProcessor,
-	TracerProvider,
+	type TracerProvider,
 } from "@opentelemetry/sdk-trace";
 import { tool } from "langchain";
 import { z } from "zod";
@@ -62,15 +60,15 @@ const answer = new AIMessageChunk({
 const run = (m: ReturnType<typeof model>) =>
 	triage(ticket, mkdtempSync(join(tmpdir(), "tracing-")), m);
 
-function register() {
-	const provider = new TracerProvider({
-		spanProcessors: [new SimpleSpanProcessor({ exporter })],
-	});
-	context.setGlobalContextManager(
-		new AsyncLocalStorageContextManager().enable(),
+let provider: TracerProvider | undefined;
+// The real startup, with the in-memory exporter in place of OTLP.
+const register = (env: Record<string, string> = {}) => {
+	provider = startTracing(
+		{ OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1", ...env },
+		exporter,
 	);
-	trace.setGlobalTracerProvider(provider);
-}
+};
+const flush = () => provider?.forceFlush();
 const spans = () => exporter.getFinishedSpans();
 const named = (name: string) => {
 	const s = spans().find((x) => x.name === name);
@@ -83,6 +81,7 @@ beforeEach(() => {
 	trace.disable();
 	context.disable();
 	exporter.reset();
+	provider = undefined;
 	config.harness = "model";
 });
 
@@ -96,6 +95,7 @@ test("tracing is a no-op without an OTLP endpoint", async () => {
 test("one trace: the steps and the chat call are children of triage", async () => {
 	register();
 	const t = await run(model(answer));
+	await flush();
 	const root = named("triage");
 	assert.equal(parent(root), undefined);
 	assert.match(t.triage.traceId ?? "", /^[0-9a-f]{32}$/);
@@ -117,6 +117,7 @@ test("one trace: the steps and the chat call are children of triage", async () =
 test("the chat span carries the GenAI attributes and no message content", async () => {
 	register();
 	await run(model(answer));
+	await flush();
 	const chat = named("chat claude-test");
 	assert.equal(chat.kind, SpanKind.CLIENT);
 	assert.deepEqual(chat.attributes, {
@@ -142,6 +143,7 @@ test("a tool run is an execute_tool span under the active span", async () => {
 			{ callbacks: [new OtelCallbackHandler()] },
 		),
 	);
+	await flush();
 	const t = named("execute_tool lookup");
 	assert.equal(t.kind, SpanKind.INTERNAL);
 	assert.equal(parent(t), named("step").spanContext().spanId);
@@ -156,6 +158,7 @@ test("a failed model call marks its span and triage as errors, without the messa
 	register();
 	const secret = "Jane Doe's ticket text";
 	await assert.rejects(run(model(new TypeError(secret))), /Jane Doe/);
+	await flush();
 	for (const name of ["chat claude-test", "triage"]) {
 		const s = named(name);
 		assert.equal(s.status.code, SpanStatusCode.ERROR);
@@ -165,20 +168,16 @@ test("a failed model call marks its span and triage as errors, without the messa
 	}
 });
 
-test("spans carry the service name, orca unless OTEL_SERVICE_NAME is set", async () => {
-	for (const [env, name] of [
-		[{}, "orca"],
-		[{ OTEL_SERVICE_NAME: "orca-ci" }, "orca-ci"],
-	] as const) {
-		trace.disable();
-		context.disable();
-		exporter.reset();
-		const provider = startTracing(
-			{ OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:1", ...env },
-			exporter,
-		);
-		await span("step", async () => {});
-		await provider?.forceFlush();
-		assert.equal(named("step").resource.attributes["service.name"], name);
-	}
+test("spans carry the service name orca by default", async () => {
+	register();
+	await span("step", async () => {});
+	await flush();
+	assert.equal(named("step").resource.attributes["service.name"], "orca");
+});
+
+test("OTEL_SERVICE_NAME sets the service name", async () => {
+	register({ OTEL_SERVICE_NAME: "orca-ci" });
+	await span("step", async () => {});
+	await flush();
+	assert.equal(named("step").resource.attributes["service.name"], "orca-ci");
 });
