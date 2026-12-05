@@ -36,6 +36,8 @@ export function credentialEnv(
 /** The env a task container on the sandbox network needs: the proxy, and telemetry to the collector. */
 export const taskEnv = (): Record<string, string> => ({
 	HTTPS_PROXY: `http://${PROXY}:3128`,
+	// Claude Code's OTLP exporter tunnels even http:// through HTTPS_PROXY, which denies it.
+	NO_PROXY: COLLECTOR,
 	CLAUDE_CODE_ENABLE_TELEMETRY: "1",
 	CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1",
 	OTEL_LOGS_EXPORTER: "otlp",
