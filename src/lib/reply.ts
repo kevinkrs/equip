@@ -1,4 +1,3 @@
-import { awaitAllCallbacks } from "@langchain/core/callbacks/promises";
 import { createServerFn } from "@tanstack/react-start";
 import { AgentAddress, Client } from "langsmith";
 import { triage } from "./agent";
@@ -15,7 +14,6 @@ export const reply = createServerFn({ method: "POST" })
 		} catch {
 			// The failure is already stored and shown by the app.
 		} finally {
-			await awaitAllCallbacks();
 			await flushTracing();
 		}
 	});

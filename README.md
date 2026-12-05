@@ -84,6 +84,8 @@ Rules pick a tier, not a model, so a team on another provider, or a mix of provi
 
 Either way, with `OTEL_EXPORTER_OTLP_ENDPOINT` set the triage writes one OpenTelemetry trace: a span per step, and a span per model call and tool run with the OTel GenAI attributes (model, provider, tokens). Message content is never put on a span, since tickets can hold personal data. A local Phoenix needs no account: `docker run -p 6006:6006 -e PHOENIX_ENABLE_AUTH=false arizephoenix/phoenix:version-22.1.0` (Phoenix 22 turns authentication on by default), then `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:6006`.
 
+LangChain's own LangSmith tracing is switched off at startup, so an old `.env` with `LANGSMITH_TRACING=true` or `LANGCHAIN_TRACING_V2=true` sends nothing to LangSmith. To trace to LangSmith, use its OTLP endpoint.
+
 On the same ticket the plain call used 1,496 input tokens and the Deep Agents harness 7,130.
 
 ### Local inference

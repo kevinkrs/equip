@@ -42,6 +42,15 @@ export function startTracing(
 	return provider;
 }
 
+// LangChain reads these on every run; an old .env would add its LangSmith tracer, a second trace with the ticket text.
+for (const v of [
+	"LANGSMITH_TRACING",
+	"LANGSMITH_TRACING_V2",
+	"LANGCHAIN_TRACING",
+	"LANGCHAIN_TRACING_V2",
+])
+	process.env[v] = "false";
+
 const provider = startTracing(process.env);
 
 // Sends the spans still queued. A tracing backend that is down never fails the triage.

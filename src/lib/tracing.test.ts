@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -189,4 +190,24 @@ test("OTEL_SERVICE_NAME sets the service name", async () => {
 	await span("step", async () => {});
 	await flush();
 	assert.equal(named("step").resource.attributes["service.name"], "orca-ci");
+});
+
+// An old .env can still switch on LangChain's own LangSmith tracer, a second trace that sends the ticket text.
+test("LANGSMITH_TRACING=true attaches no LangSmith tracer to LangChain runs", () => {
+	const agent = new URL("agent.ts", import.meta.url).pathname;
+	const handlers = `await import(${JSON.stringify(agent)});
+		const { CallbackManager } = await import("@langchain/core/callbacks/manager");
+		console.log(JSON.stringify(CallbackManager.configure()?.handlers.map((h) => h.name) ?? []));`;
+	const r = spawnSync("bun", ["-e", handlers], {
+		cwd: new URL("../..", import.meta.url).pathname,
+		encoding: "utf8",
+		env: {
+			PATH: process.env.PATH,
+			HOME: process.env.HOME,
+			LANGSMITH_TRACING: "true",
+			LANGCHAIN_TRACING_V2: "true",
+		},
+	});
+	assert.equal(r.status, 0, r.stderr);
+	assert.deepEqual(JSON.parse(r.stdout), []);
 });
