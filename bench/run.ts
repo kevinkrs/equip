@@ -33,6 +33,8 @@ export const ARMS: Record<string, { model: string; appendPrompt: boolean }> = {
 	"A-light": { model: "claude-haiku-5-5", appendPrompt: false },
 	B: { model: "claude-sonnet-5-5", appendPrompt: true },
 	C: { model: "claude-fable-5-2", appendPrompt: false },
+	// Not a benchmark arm: bench marker's one Haiku call with arm B's appended prompt.
+	marker: { model: "claude-haiku-5-5", appendPrompt: true },
 };
 // The caps, the same for every arm: turns, and wall-clock seconds per claude -p run.
 export const MAX_TURNS = 100;
@@ -85,6 +87,7 @@ type ModelUsage = Record<
 	}
 >;
 export type Result = {
+	result?: string;
 	session_id?: string;
 	total_cost_usd?: number;
 	num_turns?: number;
@@ -540,7 +543,26 @@ type RunRequest = {
 	timeout: number;
 	armBFile?: string;
 	claudeBin?: string;
+	// More identical runs of one arm on one task, `reps` in all, when that task and arm are in the run.
+	spread?: { task: string; arm: string; reps: number };
 };
+
+/** Every task × arm × rep, then the spread's extra reps. */
+export function planRuns(
+	o: Pick<RunRequest, "arms" | "tasks" | "reps" | "spread">,
+) {
+	const cells = o.tasks.flatMap((t) =>
+		o.arms.flatMap((arm) =>
+			Array.from({ length: o.reps }, (_, i) => ({ t, arm, rep: i + 1 })),
+		),
+	);
+	const s = o.spread;
+	const t = s && o.tasks.find((x) => x.id === s.task);
+	if (s && t && o.arms.includes(s.arm))
+		for (let rep = o.reps + 1; rep <= s.reps; rep++)
+			cells.push({ t, arm: s.arm, rep });
+	return cells;
+}
 
 /**
  * Everything a run checks before it builds an image: known arms (once each), arm B's file
@@ -586,49 +608,47 @@ export async function benchRun(o: RunRequest) {
 	const redactOnExit = () => redactRunFiles(runDir, Object.values(credential));
 	process.once("exit", redactOnExit);
 	await withSandbox(runDir, async () => {
-		for (const t of o.tasks)
-			for (const arm of arms)
-				for (let rep = 1; rep <= o.reps; rep++) {
-					let line: string;
-					try {
-						line = await runOne(t, arm, rep, images.get(t.id) as Image, {
-							runId,
-							runDir,
-							timeout: o.timeout,
-							armFile,
-							claudeBin: o.claudeBin ?? null,
-							credential,
-						});
-					} catch (e) {
-						// One broken run must not cost the rest of the matrix.
-						const error = e instanceof Error ? e.message : String(e);
-						const dir = join(runDir, t.id, arm, String(rep));
-						mkdirSync(dir, { recursive: true });
-						writeFileSync(
-							join(dir, "record.json"),
-							`${JSON.stringify(
-								{
-									...recordHeader(runId, t, arm, rep),
-									error: redact(error, Object.values(credential)).text,
-								},
-								null,
-								2,
-							)}\n`,
-						);
-						line = csvLine({
-							run_id: runId,
-							task: t,
-							arm,
-							rep,
-							resolved: false,
-							result: undefined,
-							exit_code: -1,
-						});
-					}
-					appendFileSync(csv, `${line}\n`);
-					console.error(line);
-					await yieldToSignals();
-				}
+		for (const { t, arm, rep } of planRuns({ ...o, arms })) {
+			let line: string;
+			try {
+				line = await runOne(t, arm, rep, images.get(t.id) as Image, {
+					runId,
+					runDir,
+					timeout: o.timeout,
+					armFile,
+					claudeBin: o.claudeBin ?? null,
+					credential,
+				});
+			} catch (e) {
+				// One broken run must not cost the rest of the matrix.
+				const error = e instanceof Error ? e.message : String(e);
+				const dir = join(runDir, t.id, arm, String(rep));
+				mkdirSync(dir, { recursive: true });
+				writeFileSync(
+					join(dir, "record.json"),
+					`${JSON.stringify(
+						{
+							...recordHeader(runId, t, arm, rep),
+							error: redact(error, Object.values(credential)).text,
+						},
+						null,
+						2,
+					)}\n`,
+				);
+				line = csvLine({
+					run_id: runId,
+					task: t,
+					arm,
+					rep,
+					resolved: false,
+					result: undefined,
+					exit_code: -1,
+				});
+			}
+			appendFileSync(csv, `${line}\n`);
+			console.error(line);
+			await yieldToSignals();
+		}
 		// The collector's file exporter flushes every second.
 		await new Promise((r) => setTimeout(r, 3000));
 		docker([

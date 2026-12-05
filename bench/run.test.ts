@@ -126,7 +126,7 @@ writeFileSync(armB, "Plan first.\n");
 const empty = join(tmp, "empty.md");
 writeFileSync(empty, " \n");
 
-test("arms pin their models, and only B appends a prompt", () => {
+test("arms pin their models, and only B and the marker append a prompt", () => {
 	assert.deepEqual(
 		Object.fromEntries(Object.entries(ARMS).map(([k, a]) => [k, a.model])),
 		{
@@ -134,8 +134,10 @@ test("arms pin their models, and only B appends a prompt", () => {
 			"A-light": "claude-haiku-5-5",
 			B: "claude-sonnet-5-5",
 			C: "claude-fable-5-2",
+			marker: "claude-haiku-5-5",
 		},
 	);
+	assert.equal(ARMS.marker.appendPrompt, true);
 	const b = planArm({ ...run, arm: "B" });
 	const file = b.argv[b.argv.indexOf("--append-system-prompt-file") + 1];
 	assert.equal(b.files[file], "Plan first.\n");
