@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Test double for `claude -p`, used with `bun bench run --claude-bin bench/fake-claude.sh`.
+# It reads the task, edits the repo, posts canned api_request events to the collector and
+# prints a canned -p JSON whose modelUsage matches them. A copy with sections after the
+# final `exit 0`, each a line `__PATCH__ <task id>` and a patch, applies its task's patch
+# instead of the edit, so grading can resolve.
+set -euo pipefail
+cat >/dev/null
+model=unknown
+while (($#)); do
+	[[ $1 == --model ]] && model=$2
+	shift
+done
+task=$(tr , '\n' <<<"$OTEL_RESOURCE_ATTRIBUTES" | sed -n 's/^bench\.task=//p')
+patch=$(awk -v t="__PATCH__ $task" '$0 == t { on = 1; next } /^__PATCH__ / { on = 0 } on' "$0")
+if [[ -n $patch ]]; then
+	printf '%s\n' "$patch" | git apply
+else
+	echo "touched by fake-claude" >FAKE_CLAUDE.md
+fi
+session=$(cat /proc/sys/kernel/random/uuid)
+
+resource=""
+IFS=, read -ra pairs <<<"$OTEL_RESOURCE_ATTRIBUTES"
+for p in "${pairs[@]}"; do
+	resource+="{\"key\":\"${p%%=*}\",\"value\":{\"stringValue\":\"${p#*=}\"}},"
+done
+event() { # query_source input output cache_read cache_creation
+	printf '{"body":{"stringValue":"claude_code.api_request"},"attributes":[{"key":"event.name","value":{"stringValue":"api_request"}},{"key":"session.id","value":{"stringValue":"%s"}},{"key":"model","value":{"stringValue":"%s"}},{"key":"query_source","value":{"stringValue":"%s"}},{"key":"input_tokens","value":{"intValue":"%s"}},{"key":"output_tokens","value":{"intValue":"%s"}},{"key":"cache_read_tokens","value":{"intValue":"%s"}},{"key":"cache_creation_tokens","value":{"intValue":"%s"}}]}' \
+		"$session" "$model" "$@"
+}
+curl -sS --fail -o /dev/null -X POST -H 'Content-Type: application/json' \
+	"$OTEL_EXPORTER_OTLP_ENDPOINT/v1/logs" \
+	-d "{\"resourceLogs\":[{\"resource\":{\"attributes\":[${resource%,}]},\"scopeLogs\":[{\"logRecords\":[$(event sdk 1200 300 5000 800),$(event sdk 100 50 0 0),$(event auto_mode 999 999 999 999)]}]}]}"
+
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"fake","session_id":"%s","total_cost_usd":0.0123,"modelUsage":{"%s":{"inputTokens":1300,"outputTokens":350,"cacheReadInputTokens":5000,"cacheCreationInputTokens":800,"costUSD":0.0123}}}\n' \
+	"$session" "$model"
+exit 0

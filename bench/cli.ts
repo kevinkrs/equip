@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { benchRun, ensureImage, platform } from "./run";
 import { must, sh } from "./sh";
 import {
 	actualImage,
-	DOCKERFILE,
 	type GoldRow,
 	goldCheck,
 	goldTable,
@@ -20,10 +20,14 @@ import {
 
 // bun bench gold [--tasks a,b] [--timeout s]        gold check: test patch fails before, gold + test patch passes after
 // bun bench import actual <pr>           write bench/tasks/actual-<pr>.json from a merged actualbudget/actual PR
-// bun bench sandbox-check                runs bench/sandbox-check.ts (E8b egress and collector check)
+// bun bench sandbox-check                runs bench/sandbox-check.ts (egress and collector check)
+// bun bench run --arms A,B --tasks a,b [--reps n] [--timeout s] [--arm-b-file f] [--claude-bin f]
+//                                        claude -p per task × arm × rep in the sandbox, graded offline; needs BENCH_CREDENTIAL.
+//                                        --claude-bin swaps in a fake claude (tests only).
 // The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
 const usage =
-	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr> | bench sandbox-check";
+	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr> | bench sandbox-check\n" +
+	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path]";
 
 // Test env per Actual package, from each package's own "test" script.
 const ACTUAL_TEST_ENV: Record<string, string> = {
@@ -33,32 +37,9 @@ const ACTUAL_TEST_ENV: Record<string, string> = {
 		"NODE_ENV=test NODE_OPTIONS='--experimental-vm-modules --trace-warnings' ",
 };
 
-const platform = (t: Task) =>
-	t.source === "swe-rebench" ? ["--platform", "linux/amd64"] : [];
-
-/** Builds the Actual image or pulls the SWE-rebench one, unless it is already local. */
-const ensureImage = (t: Task) => {
-	if (!sh(["docker", "image", "inspect", t.image]).code) return;
-	console.error(`${t.id}: getting image ${t.image}`);
-	if (t.source === "swe-rebench")
-		must(["docker", "pull", "-q", ...platform(t), t.image]);
-	else
-		must(
-			[
-				"docker",
-				"build",
-				"-q",
-				"-t",
-				t.image,
-				"--build-arg",
-				`BASE_COMMIT=${t.base_commit}`,
-				"-",
-			],
-			readFileSync(DOCKERFILE, "utf8"),
-		);
-};
-
 const DEFAULT_TIMEOUT = 600;
+// Wall clock for one claude -p run, the same for every arm.
+const RUN_TIMEOUT = 1800;
 // spawnSync blocks the event loop, so a SIGINT is handled at the next yield, after the
 // running container has finished and its finally has removed it. Only gold and import
 // register this: sandbox-check has its own handler that tears the sandbox down.
@@ -220,7 +201,14 @@ const importActual = async (pr: string) => {
 const args = (() => {
 	try {
 		return parseArgs({
-			options: { tasks: { type: "string" }, timeout: { type: "string" } },
+			options: {
+				tasks: { type: "string" },
+				timeout: { type: "string" },
+				arms: { type: "string" },
+				reps: { type: "string" },
+				"arm-b-file": { type: "string" },
+				"claude-bin": { type: "string" },
+			},
 			allowPositionals: true,
 			strict: true,
 		});
@@ -230,18 +218,30 @@ const args = (() => {
 	}
 })();
 const [command, ...rest] = args?.positionals ?? [];
+const list = (v?: string) => v?.split(",").filter(Boolean);
+const pickTasks = (want?: string[]) => {
+	const all = loadTasks();
+	const unknown = want?.filter((id) => !all.some((t) => t.id === id)) ?? [];
+	if (unknown.length) throw new Error(`Unknown tasks: ${unknown.join(", ")}`);
+	return all.filter((t) => !want || want.includes(t.id));
+};
+const positive = (v: string | undefined, fallback: number, flag: string) => {
+	const n = Number(v ?? fallback);
+	if (!(n > 0)) throw new Error(`${flag} takes a positive number`);
+	return n;
+};
 
 try {
 	if (command === "gold" && !rest.length) {
 		exitOnSigint();
-		const want = args?.values.tasks?.split(",").filter(Boolean);
-		const all = loadTasks();
-		const unknown = want?.filter((id) => !all.some((t) => t.id === id)) ?? [];
-		if (unknown.length) throw new Error(`Unknown tasks: ${unknown.join(", ")}`);
-		const seconds = Number(args?.values.timeout ?? DEFAULT_TIMEOUT);
-		if (!(seconds > 0)) throw new Error("--timeout takes seconds");
+		const tasks = pickTasks(list(args?.values.tasks));
+		const seconds = positive(
+			args?.values.timeout,
+			DEFAULT_TIMEOUT,
+			"--timeout",
+		);
 		const rows: GoldRow[] = [];
-		for (const t of all.filter((t) => !want || want.includes(t.id))) {
+		for (const t of tasks) {
 			await yieldToSignals();
 			rows.push(await gold(t, seconds));
 		}
@@ -256,6 +256,23 @@ try {
 	) {
 		exitOnSigint();
 		await importActual(rest[1]);
+	} else if (command === "run" && !rest.length) {
+		const v = args?.values ?? {};
+		const want = list(v.tasks);
+		if (!want?.length || !list(v.arms)?.length)
+			throw new Error("bench run needs --arms and --tasks");
+		const reps = positive(v.reps, 1, "--reps");
+		if (!Number.isInteger(reps)) throw new Error("--reps takes a whole number");
+		console.log(
+			await benchRun({
+				arms: list(v.arms) ?? [],
+				tasks: pickTasks(want),
+				reps,
+				timeout: positive(v.timeout, RUN_TIMEOUT, "--timeout"),
+				armBFile: v["arm-b-file"],
+				claudeBin: v["claude-bin"],
+			}),
+		);
 	} else if (command === "sandbox-check" && !rest.length) {
 		await import("./sandbox-check");
 	} else {
