@@ -358,6 +358,23 @@ test("the file exporter's trace path goes into .gitignore with .env, skipping wh
 	assert.equal(again.gitignore, undefined);
 });
 
+test("an empty OPENAI_API_KEY= line counts as missing and gets the placeholder", () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), ".env\n");
+	writeFileSync(join(root, ".env"), "A=1\nOPENAI_API_KEY=\nB=2\n", {
+		mode: 0o600,
+	});
+	const p = planFiles(
+		root,
+		answers({ providers: ["openai-compatible"], localKey: true }),
+	);
+	writeFiles(p);
+	assert.equal(
+		readFileSync(join(root, ".env"), "utf8"),
+		"A=1\nOPENAI_API_KEY=local\nB=2\n",
+	);
+});
+
 test("the env file is .env unless a caller names another", () => {
 	assert.equal(ENV_FILE, ".env");
 });

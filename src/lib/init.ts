@@ -102,8 +102,11 @@ function updateEnv(
 			keys.push(k);
 		}
 	}
-	if (localKey && at("OPENAI_API_KEY").i === -1) {
-		lines.push("OPENAI_API_KEY=local");
+	// An empty value, as copied from .env.example, counts as missing.
+	const key = at("OPENAI_API_KEY");
+	if (localKey && !key.value) {
+		if (key.i === -1) lines.push("OPENAI_API_KEY=local");
+		else lines[key.i] = `${key.prefix}OPENAI_API_KEY=local`;
 		keys.push("OPENAI_API_KEY");
 		changes.push(
 			"adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
