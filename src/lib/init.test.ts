@@ -1,11 +1,13 @@
 import assert from "node:assert";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	statSync,
 	symlinkSync,
 	writeFileSync,
@@ -294,4 +296,61 @@ test("a local server without a key gets the OPENAI_API_KEY=local placeholder in 
 		readFileSync(join(root, ".env"), "utf8"),
 		"OPENAI_API_KEY=local\n",
 	);
+});
+
+test("an unchanged symlinked orca.config.json is left as the link", () => {
+	const root = gitRepo();
+	const outside = realpathSync(mkdtempSync(join(tmpdir(), "init-out-")));
+	writeFileSync(join(root, "seed"), "");
+	writeFiles(planFiles(root, answers()));
+	const target = join(outside, "config.json");
+	writeFileSync(target, readFileSync(join(root, "orca.config.json")));
+	rmSync(join(root, "orca.config.json"));
+	symlinkSync(target, join(root, "orca.config.json"));
+	writeFiles(planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } })));
+	assert.ok(lstatSync(join(root, "orca.config.json")).isSymbolicLink());
+});
+
+test("a trailing comment on an unquoted .env value is not a change, and stays", () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".env"), "ANTHROPIC_API_KEY=sk-1 # work key\n", {
+		mode: 0o600,
+	});
+	const p = planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } }));
+	assert.equal(p.env, undefined);
+});
+
+test("a loose .env mode with no line change is fixed in place, without a rewrite", () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), ".env\n");
+	writeFileSync(join(root, ".env"), "FOO=1\n", { mode: 0o644 });
+	const ino = statSync(join(root, ".env")).ino;
+	writeFiles(planFiles(root, answers()));
+	assert.equal(statSync(join(root, ".env")).ino, ino);
+	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
+});
+
+test("the file exporter's trace path goes into .gitignore with .env, skipping what is ignored", () => {
+	const root = gitRepo();
+	const p = planFiles(
+		root,
+		answers({
+			env: { ANTHROPIC_API_KEY: "sk-1" },
+			tracing: { enabled: true, exporter: "file", file: ".orca/traces.jsonl" },
+		}),
+	);
+	assert.match(
+		summary(p, { tiers: "x" }),
+		/\n {2}\.gitignore {10}adds \.env, \.orca\/traces\.jsonl, other lines unchanged$/,
+	);
+	writeFiles(p);
+	assert.equal(
+		readFileSync(join(root, ".gitignore"), "utf8"),
+		".env\n.orca/traces.jsonl\n",
+	);
+	const again = planFiles(
+		root,
+		answers({ tracing: { enabled: true, exporter: "file" } }),
+	);
+	assert.equal(again.gitignore, undefined);
 });

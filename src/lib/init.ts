@@ -76,12 +76,16 @@ function updateEnv(
 	const eol = text.includes("\r\n") ? "\r\n" : "\n";
 	const lines = text ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
 	const changes: string[] = [];
+	const keys: string[] = [];
 	const at = (k: string) => {
 		const re = new RegExp(`^(\\s*(?:export\\s+)?)${k}\\s*=(.*)$`);
 		const i = lines.map((l) => re.test(l)).lastIndexOf(true);
 		const m = lines[i]?.match(re);
-		// The value as dotenv reads it: trimmed, without surrounding quotes.
-		const value = m?.[2].trim().replace(/^(["'])(.*)\1$/, "$2");
+		// The value as dotenv reads it: trimmed, without surrounding quotes, or without a trailing comment when unquoted.
+		const raw = m?.[2].trim();
+		const value = /^(["']).*\1$/.test(raw ?? "")
+			? raw?.slice(1, -1)
+			: raw?.replace(/\s+#.*$/, "");
 		return { i, prefix: m?.[1] ?? "", value };
 	};
 	for (const [k, v] of Object.entries(set)) {
@@ -89,18 +93,21 @@ function updateEnv(
 		if (i === -1) {
 			lines.push(`${k}=${quote(v)}`);
 			changes.push(`adds ${k}`);
+			keys.push(k);
 		} else if (value !== v) {
 			lines[i] = `${prefix}${k}=${quote(v)}`;
 			changes.push(`updates ${k}`);
+			keys.push(k);
 		}
 	}
 	if (localKey && at("OPENAI_API_KEY").i === -1) {
 		lines.push("OPENAI_API_KEY=local");
+		keys.push("OPENAI_API_KEY");
 		changes.push(
 			"adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
 		);
 	}
-	return { text: `${lines.join(eol)}${eol}`, changes };
+	return { text: `${lines.join(eol)}${eol}`, changes, keys };
 }
 
 export type Plan = ReturnType<typeof planFiles>;
@@ -149,15 +156,16 @@ export function planFiles(root: string, a: Answers) {
 		envBefore !== undefined &&
 		!isLink(envPath) &&
 		(statSync(envPath).mode & 0o777) !== 0o600;
-	if (old === undefined || diff.length)
-		refuseLink(configPath, CONFIG_FILE, "the config");
-	if (env.changes.length)
-		refuseLink(
-			envPath,
-			".env",
-			env.changes.map((c) => c.split(" ")[1].split("=")[0]).join(", "),
-		);
-	const ignored = git(root, "check-ignore", "-q", ".env");
+	const write = old === undefined || diff.length > 0;
+	if (write) refuseLink(configPath, CONFIG_FILE, "the config");
+	if (env.keys.length) refuseLink(envPath, ".env", env.keys.join(", "));
+	// .env, and a trace file the file exporter writes, each unless git already ignores it.
+	const ignore = [
+		(envBefore !== undefined || env.keys.length) && ".env",
+		a.tracing.enabled &&
+			a.tracing.exporter === "file" &&
+			(a.tracing.file ?? `.${NAME}/traces.jsonl`),
+	].filter((f): f is string => !!f && !git(root, "check-ignore", "-q", f));
 	const gitignorePath = join(root, ".gitignore");
 	const gitignoreBefore = read(gitignorePath);
 	return {
@@ -165,6 +173,7 @@ export function planFiles(root: string, a: Answers) {
 		config: {
 			path: configPath,
 			exists: old !== undefined,
+			write,
 			value: config,
 			text: `${JSON.stringify(config, null, 2)}\n`,
 			diff,
@@ -173,14 +182,14 @@ export function planFiles(root: string, a: Answers) {
 			env.changes.length || loose
 				? { path: envPath, exists: envBefore !== undefined, ...env }
 				: undefined,
-		gitignore:
-			(envBefore !== undefined || env.changes.length) && !ignored
-				? {
-						path: gitignorePath,
-						exists: gitignoreBefore !== undefined,
-						text: `${gitignoreBefore?.replace(/\n?$/, "\n") ?? ""}.env\n`,
-					}
-				: undefined,
+		gitignore: ignore.length
+			? {
+					path: gitignorePath,
+					exists: gitignoreBefore !== undefined,
+					adds: ignore,
+					text: `${gitignoreBefore?.replace(/\n?$/, "\n") ?? ""}${ignore.map((f) => `${f}\n`).join("")}`,
+				}
+			: undefined,
 	};
 }
 
@@ -244,24 +253,32 @@ export function summary(
 						),
 						file(
 							"",
-							`file mode 600, ${p.gitignore ? "adds .env to .gitignore" : "already in .gitignore"}`,
+							`file mode 600, ${p.gitignore?.adds.includes(".env") ? "adds .env to .gitignore" : "already in .gitignore"}`,
 						),
 					]
 				: [file(".env", "sets file mode 600, other lines unchanged")]),
 		);
 	if (p.gitignore)
-		out.push("", file(".gitignore", "adds .env, other lines unchanged"));
+		out.push(
+			"",
+			file(
+				".gitignore",
+				`adds ${p.gitignore.adds.join(", ")}, other lines unchanged`,
+			),
+		);
 	return out.join("\n");
 }
 
 // Each file goes through a temp file in the git directory, which is never committed and on the same filesystem.
 // .env is renamed last, so a failure before it never leaves a key outside .env; every remaining temp file is removed.
+// An unchanged config is not rewritten, and a .env that only needs its mode is chmod-ed in place.
 export function writeFiles(p: Plan) {
 	const files = [
 		p.gitignore && { ...p.gitignore, name: ".gitignore", mode: 0o644 },
-		{ ...p.config, name: CONFIG_FILE, mode: 0o644 },
-		p.env && { ...p.env, name: ".env", mode: 0o600 },
+		p.config.write && { ...p.config, name: CONFIG_FILE, mode: 0o644 },
+		p.env?.keys.length && { ...p.env, name: ".env", mode: 0o600 },
 	].filter((f) => !!f);
+	if (p.env && !p.env.keys.length) chmodSync(p.env.path, 0o600);
 	const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
 		cwd: p.root,
 		encoding: "utf8",
