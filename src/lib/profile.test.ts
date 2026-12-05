@@ -11,6 +11,10 @@ import {
 	profileText,
 } from "./profile";
 
+// An inherited GIT_DIR (as under `git rebase --exec`) would point every git call here at the outer repository.
+for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+	delete process.env[k];
+
 function repo(files: Record<string, string>, git = true) {
 	const root = mkdtempSync(join(tmpdir(), "profile-"));
 	for (const [path, body] of Object.entries(files)) {
