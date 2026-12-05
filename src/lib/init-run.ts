@@ -131,12 +131,25 @@ export async function runInit(
 	const warn = (...l: string[]) => {
 		for (const s of l) io.err.write(`${s}\n`);
 	};
+	// Ctrl+C: the writes are synchronous, so it lands before them or after them, never between temp files and renames.
+	let wrote = false;
+	const stop = () => {
+		warn(
+			wrote
+				? "Stopped. The files above were written."
+				: "Stopped. Nothing was written.",
+		);
+		process.exit(130);
+	};
+	process.once("SIGINT", stop);
 	try {
 		return await run();
 	} catch (e) {
 		if (!(e instanceof Exit)) throw e;
 		if (e.message) warn(e.message);
 		return e.code;
+	} finally {
+		process.off("SIGINT", stop);
 	}
 
 	async function profile(root: string) {
@@ -511,6 +524,7 @@ export async function runInit(
 		// Write, then the profile.
 		try {
 			say(...writeFiles(plan));
+			wrote = true;
 		} catch (e) {
 			throw new Exit(1, `failed  Could not write: ${(e as Error).message}`);
 		}

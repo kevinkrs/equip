@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	writeFileSync,
@@ -150,4 +151,38 @@ test("init --yes writes the team file at the git root, checked against a fake /v
 	);
 	assert.ok(existsSync(join(root, ".orca/profile.json")));
 	assert.ok(!existsSync(join(root, ".env")));
+});
+
+test("Ctrl+C during init --yes stops with 130 and writes nothing", async () => {
+	const server = createServer((_req, res) => {
+		setTimeout(() => res.end("{}"), 3000);
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	const cli = new URL("cli.ts", import.meta.url).pathname;
+	const child = spawn(
+		"bun",
+		[cli, "init", "--yes", "--provider", "anthropic"],
+		{
+			cwd: root,
+			env: {
+				PATH: process.env.PATH,
+				HOME: process.env.HOME,
+				ANTHROPIC_API_KEY: "sk-cli-test",
+				ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+			},
+		},
+	);
+	let stderr = "";
+	child.stderr.on("data", (d) => {
+		stderr += d;
+	});
+	setTimeout(() => child.kill("SIGINT"), 1000);
+	const code = await new Promise((done) => child.on("close", done));
+	server.closeAllConnections();
+	server.close();
+	assert.equal(code, 130);
+	assert.equal(stderr, "Stopped. Nothing was written.\n");
+	assert.deepEqual(readdirSync(root), [".git"]);
 });
