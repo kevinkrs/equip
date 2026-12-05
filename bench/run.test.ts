@@ -163,6 +163,12 @@ test("the credential is checked before any image build, and a fake claude gets n
 		assert.deepEqual(prepare(base).credential, {
 			CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-fake",
 		});
+		assert.match(
+			prepare(base).notice,
+			/CLAUDE_CODE_OAUTH_TOKEN from BENCH_CREDENTIAL.*exported.*beats \.env\.bench/,
+		);
+		process.env.BENCH_CREDENTIAL = "sk-ant-api03-fake";
+		assert.match(prepare(base).notice, /ANTHROPIC_API_KEY .*per token/);
 	} finally {
 		if (saved === undefined) delete process.env.BENCH_CREDENTIAL;
 		else process.env.BENCH_CREDENTIAL = saved;

@@ -534,15 +534,21 @@ export function prepare(o: RunRequest) {
 	}
 	if (o.claudeBin && !existsSync(o.claudeBin))
 		throw new Error(`${o.claudeBin} does not exist`);
-	const credential = o.claudeBin
+	const credential: Record<string, string> = o.claudeBin
 		? {}
 		: credentialEnv(process.env.BENCH_CREDENTIAL);
-	return { arms, armFile, credential };
+	// Bun gives an exported variable precedence over --env-file and can't say which one it read.
+	const name = Object.keys(credential)[0];
+	const notice = !name
+		? "bench run: no credential, --claude-bin is a dry run"
+		: `bench run: ${name} from BENCH_CREDENTIAL (an exported BENCH_CREDENTIAL beats .env.bench)${name === "ANTHROPIC_API_KEY" ? "; an API key bills per token" : ""}`;
+	return { arms, armFile, credential, notice };
 }
 
 /** bench run: every task × arm × rep inside one sandbox. Returns the run dir. */
 export async function benchRun(o: RunRequest) {
-	const { arms, armFile, credential } = prepare(o);
+	const { arms, armFile, credential, notice } = prepare(o);
+	console.error(notice);
 	const runId = new Date().toISOString().replace(/[:.]/g, "-");
 	const runDir = join(RUNS_DIR, runId);
 	// Before the sandbox: image builds need the network, the runs do not.
