@@ -131,13 +131,21 @@ test("a test with any non-passing result is not passed: a pytest teardown ERROR,
 	);
 });
 
+test("a fail_to_pass test missing from the before run is not a valid fail, even with no pass_to_pass", () => {
+	const t = { fail_to_pass: ["a.test.ts::new"], pass_to_pass: [] };
+	const after = [r("new", true)];
+	assert.strictEqual(goldCheck(t, [], after).before, false);
+	assert.strictEqual(goldCheck(t, [r("other", false)], after).before, false);
+	assert.strictEqual(goldCheck(t, [r("new", false)], after).before, true);
+});
+
 test("the gold check needs fail_to_pass failing and pass_to_pass passing before, and all passing after", () => {
 	const t = {
 		fail_to_pass: ["a.test.ts::new"],
 		pass_to_pass: ["a.test.ts::old"],
 	};
 	const good = {
-		before: [r("old", true)],
+		before: [r("old", true), r("new", false)],
 		after: [r("old", true), r("new", true)],
 	};
 	assert.deepStrictEqual(goldCheck(t, good.before, good.after), {

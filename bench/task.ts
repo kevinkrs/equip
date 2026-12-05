@@ -87,7 +87,10 @@ export const selectTests = (before: TestResult[], after: TestResult[]) => {
 	};
 };
 
-/** Before (test patch only): fail_to_pass fails, pass_to_pass passes. After (gold too): all pass. */
+/**
+ * Before (test patch only): every fail_to_pass test ran and failed, so a crashed run is
+ * no "fail", and pass_to_pass passes. After (gold too): all pass.
+ */
 export const goldCheck = (
 	task: Pick<Task, "fail_to_pass" | "pass_to_pass">,
 	before: TestResult[],
@@ -95,9 +98,12 @@ export const goldCheck = (
 ) => {
 	const b = passedNames(before);
 	const a = passedNames(after);
+	const failedBefore = new Set(
+		before.filter((t) => !t.passed).map((t) => t.name),
+	);
 	return {
 		before:
-			task.fail_to_pass.every((n) => !b.has(n)) &&
+			task.fail_to_pass.every((n) => failedBefore.has(n)) &&
 			task.pass_to_pass.every((n) => b.has(n)),
 		after: [...task.fail_to_pass, ...task.pass_to_pass].every((n) => a.has(n)),
 	};
