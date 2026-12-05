@@ -83,6 +83,10 @@ test("profile from a subfolder writes to the git root and notes each env overrid
 	);
 	assert.equal(r.status, 0, r.stderr);
 	assert.ok(existsSync(join(root, ".orca/profile.json")));
+	assert.match(
+		r.stdout,
+		new RegExp(`^Wrote ${join(root, ".orca/profile.json")}:`),
+	);
 	assert.ok(!existsSync(join(root, "packages/web/.orca")));
 	assert.equal(
 		r.stderr,

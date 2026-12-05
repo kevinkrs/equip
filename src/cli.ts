@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { triage } from "./lib/agent";
 import { config } from "./lib/config";
@@ -32,7 +33,7 @@ const out = args?.values.out;
 if (command === "profile" && !rest.length && out === undefined) {
 	const p = await writeProfile(config.repo);
 	console.log(
-		`Wrote ${PROFILE_PATH}: ${p.name}, ${p.files} files, ${p.areas.length} areas, ${p.tests.files} test files.`,
+		`Wrote ${resolve(config.repo, PROFILE_PATH)}: ${p.name}, ${p.files} files, ${p.areas.length} areas, ${p.tests.files} test files.`,
 	);
 } else if (command === "triage" && rest.length && out !== "") {
 	const input = rest.join(" ");
