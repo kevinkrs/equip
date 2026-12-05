@@ -17,9 +17,8 @@ import {
 
 // bun bench gold [--tasks a,b]           gold check: test patch fails before, gold + test patch passes after
 // bun bench import actual <pr>           write bench/tasks/actual-<pr>.json from a merged actualbudget/actual PR
-// bun bench import swe-rebench <id>      write bench/tasks/<id>.json from nebius/SWE-rebench-leaderboard
-const usage =
-	"Usage: bench gold [--tasks a,b] | bench import actual <pr> | bench import swe-rebench <instance_id>";
+// The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
+const usage = "Usage: bench gold [--tasks a,b] | bench import actual <pr>";
 
 const DOCKERFILE = new URL("images/actual/Dockerfile", import.meta.url)
 	.pathname;
@@ -131,36 +130,6 @@ const write = (t: Task) => {
 	);
 };
 
-const importSweRebench = async (id: string) => {
-	const url = new URL("https://datasets-server.huggingface.co/filter");
-	for (const [k, v] of Object.entries({
-		dataset: "nebius/SWE-rebench-leaderboard",
-		config: "default",
-		split: "test",
-		where: `"instance_id"='${id.replaceAll("'", "''")}'`,
-	}))
-		url.searchParams.set(k, v);
-	const res = await fetch(url);
-	if (!res.ok) throw new Error(`datasets-server ${res.status}`);
-	const row = (await res.json()).rows?.[0]?.row;
-	if (!row)
-		throw new Error(`${id} not found in nebius/SWE-rebench-leaderboard`);
-	write({
-		id: row.instance_id,
-		source: "swe-rebench",
-		repo: row.repo,
-		base_commit: row.base_commit,
-		problem_statement: row.problem_statement,
-		gold_patch: row.patch,
-		test_patch: row.test_patch,
-		fail_to_pass: row.FAIL_TO_PASS,
-		pass_to_pass: row.PASS_TO_PASS,
-		test_cmd: row.install_config?.test_cmd,
-		image: row.docker_image,
-		scored: false, // pre-cutoff, plumbing only (D-031)
-	});
-};
-
 const gh = (path: string, accept = "application/vnd.github+json") =>
 	must(["gh", "api", "-H", `Accept: ${accept}`, path]);
 
@@ -256,12 +225,6 @@ try {
 		rest.length === 2
 	) {
 		importActual(rest[1]);
-	} else if (
-		command === "import" &&
-		rest[0] === "swe-rebench" &&
-		rest.length === 2
-	) {
-		await importSweRebench(rest[1]);
 	} else {
 		console.error(usage);
 		process.exitCode = 2;
