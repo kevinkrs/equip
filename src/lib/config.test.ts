@@ -287,6 +287,30 @@ test("openai-compatible without openai needs OPENAI_BASE_URL, so tickets never r
 			.agentModel,
 		"openai:o5-pro",
 	);
+	assert.throws(
+		() => readConfig({ OPENAI_BASE_URL: "  " }, file),
+		/OPENAI_BASE_URL/,
+	);
+	assert.equal(
+		readConfig({ OPENAI_API_BASE: "http://localhost:1234/v1" }, file)
+			.agentModel,
+		"openai:o5-pro",
+	);
+});
+
+test("the base URL guard spares a member whose models are all on other listed providers", () => {
+	assert.equal(
+		readConfig({}, { providers: ["anthropic", "openai-compatible"] })
+			.agentModel,
+		"anthropic:claude-fable-5-2",
+	);
+});
+
+test("an empty providers list is refused", () => {
+	assert.throws(
+		() => readTeamConfig(teamFile({ providers: [] })),
+		/orca\.config\.json.*providers/s,
+	);
 });
 
 const endpoint = { OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:6006" };

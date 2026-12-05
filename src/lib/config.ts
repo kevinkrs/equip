@@ -52,6 +52,7 @@ const TeamConfig = z.strictObject({
 	$schema: z.string().optional(),
 	providers: z
 		.array(z.enum(["anthropic", "openai", "openai-compatible"]))
+		.min(1)
 		.optional(),
 	triageModel: model.optional(),
 	harness: harness.optional(),
@@ -202,10 +203,14 @@ export function readConfig(
 	if (providers) {
 		const say = (why: string) => new Error(`${CONFIG_FILE}: ${why}`);
 		// An OpenAI-compatible endpoint is LangChain's openai provider with a base URL; without one, openai: goes to api.openai.com.
+		// LangChain reads OPENAI_API_BASE first, then OPENAI_BASE_URL.
 		if (
 			providers.includes("openai-compatible") &&
 			!providers.includes("openai") &&
-			!env.OPENAI_BASE_URL
+			[agentModel, ...Object.values(models)].some((id) =>
+				id.startsWith("openai:"),
+			) &&
+			!(env.OPENAI_API_BASE || env.OPENAI_BASE_URL)?.trim()
 		)
 			throw say(
 				"providers lists openai-compatible but not openai, so OPENAI_BASE_URL must be set",
