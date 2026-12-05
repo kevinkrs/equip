@@ -2,13 +2,13 @@ import { basename, join } from "node:path";
 import { modelName } from "#/lib/model";
 import { type Agent, type Setup, Tier } from "#/lib/setup";
 
-const READ = "Read,Grep,Glob";
-const WRITE = "Read,Grep,Glob,Edit,Write,Bash";
-// Tools and turn budget per role; the orchestrator also gets Agent() limited to its workers.
-const ROLES: Record<string, { tools: string; maxTurns: number }> = {
+const READ = ["Read", "Grep", "Glob"];
+const WRITE = [...READ, "Edit", "Write", "Bash"];
+// Tools and turn budget per role. The orchestrator's definition narrows Agent to its own workers.
+const ROLES: Record<string, { tools: string[]; maxTurns: number }> = {
 	clarifier: { tools: READ, maxTurns: 10 },
 	advisor: { tools: READ, maxTurns: 15 },
-	orchestrator: { tools: READ, maxTurns: 60 },
+	orchestrator: { tools: ["Agent", ...READ], maxTurns: 60 },
 	worker: { tools: WRITE, maxTurns: 40 },
 	tester: { tools: WRITE, maxTurns: 30 },
 	"end-to-end tester": { tools: WRITE, maxTurns: 30 },
@@ -34,7 +34,7 @@ type Options = {
 	runDir: string;
 	// sha256 of the setup file as read by the runner.
 	setupHash: string;
-	// D-024: one worker at the highest tier, no other stages.
+	// D-024: one worker at the work stage's highest tier, no other stages.
 	tierOnly?: boolean;
 };
 
@@ -69,13 +69,15 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 	const { repo, runDir } = opts;
 	const ticket = `# Ticket: ${setup.ticket.title}\n\n${setup.ticket.text}`;
 	const processes: Process[] = [];
-
-	const planFor = (stage: string, a: Agent, extra = ""): Process => {
-		const role = roleOf(a);
-		const promptFile = join(runDir, "prompts", `${a.id}.md`);
-		const earlier = processes.length
+	const earlier = () =>
+		processes.length
 			? `\nThe earlier stages' result summaries and the diff are in ${join(runDir, "summaries")}/.`
 			: "";
+
+	// prompt: the system prompt appended from a file; null when an --agents definition carries it.
+	const planFor = (stage: string, a: Agent, prompt: string | null): Process => {
+		const role = roleOf(a);
+		const promptFile = join(runDir, "prompts", `${a.id}.md`);
 		return {
 			stage,
 			agent: a.id,
@@ -87,11 +89,10 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 				"--model",
 				claudeModel(a),
 				"--tools",
-				role.tools,
+				role.tools.join(","),
 				"--max-turns",
 				String(role.maxTurns),
-				"--append-system-prompt-file",
-				promptFile,
+				...(prompt === null ? [] : ["--append-system-prompt-file", promptFile]),
 			],
 			env: {
 				CLAUDE_CONFIG_DIR: join(runDir, "claude-config"),
@@ -105,82 +106,87 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 					.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
 					.join(","),
 			},
-			files: {
-				[promptFile]: `${brief(setup, a)}${extra}${earlier}\n\n${ticket}\n`,
-			},
+			files:
+				prompt === null
+					? {}
+					: { [promptFile]: `${prompt}${earlier()}\n\n${ticket}\n` },
 		};
 	};
 
 	const steps = setup.setup.steps;
+	if (!steps.some((s) => s.agents.length))
+		throw new Error("the setup has no agents to run");
+	const workSteps = steps.filter((s) => s.stage === "work");
+	const orchestrate = steps.find((s) => s.stage === "orchestrate");
+
 	if (opts.tierOnly) {
-		const agents = steps.flatMap((s) => s.agents);
-		const top = agents.reduce((a, b) =>
+		const top = [
+			...(orchestrate?.agents ?? []),
+			...workSteps.flatMap((s) => s.agents),
+		].reduce((a, b) =>
 			Tier.options.indexOf(b.tier) > Tier.options.indexOf(a.tier) ? b : a,
 		);
-		return [
-			planFor("work", {
-				id: "tier-only",
-				rule: "D-024-tier-only",
-				role: "worker",
-				tier: top.tier,
-				model: top.model,
-				does: "do the whole ticket on your own",
-				because: `the tier-only arm runs the whole ticket on the setup's highest tier, ${top.tier}`,
-				packages: setup.assessment.packages.map((p) => p.id),
-			}),
-		];
+		const a: Agent = {
+			id: "tier-only",
+			rule: "D-024-tier-only",
+			role: "worker",
+			tier: top.tier,
+			model: top.model,
+			does: "do the whole ticket on your own",
+			because: `the tier-only arm runs the whole ticket on the work stage's highest tier, ${top.tier}`,
+			packages: setup.assessment.packages.map((p) => p.id),
+		};
+		return [planFor("work", a, brief(setup, a))];
 	}
+
 	for (const step of steps) {
-		// Parallel: the orchestrate step and the work waves become one work process, run by the orchestrator.
-		if (step.stage === "work" && setup.setup.pattern === "parallel") continue;
-		if (step.stage !== "orchestrate") {
-			for (const a of step.agents) processes.push(planFor(step.stage, a));
+		if (step.stage === "work" && orchestrate) continue;
+		if (step !== orchestrate) {
+			for (const a of step.agents)
+				processes.push(planFor(step.stage, a, brief(setup, a)));
 			continue;
 		}
+		// The orchestrate step and the work waves become one work process, run by the orchestrator.
 		const orchestrator = step.agents[0];
-		const workers = steps
-			.filter((s) => s.stage === "work")
-			.flatMap((s) => s.agents);
-		const owner = new Map(
-			workers.flatMap((w) => w.packages.map((p) => [p, w.id] as const)),
-		);
-		const order = workers.map((w) => {
-			const after = [
-				...new Set(
-					setup.assessment.packages
-						.filter((p) => w.packages.includes(p.id))
-						.flatMap((p) => p.dependsOn)
-						.flatMap((d) => owner.get(d) ?? []),
-				),
-			].filter((id) => id !== w.id);
-			return after.length
-				? `- ${w.id} (${w.title}) starts once ${after.join(", ")} have succeeded.`
-				: `- ${w.id} (${w.title}) can start right away.`;
+		if (!orchestrator) throw new Error("the orchestrate step has no agent");
+		const workers = workSteps.flatMap((s) => s.agents);
+		if (!workers.length)
+			throw new Error(`orchestrator ${orchestrator.id} has no workers`);
+		// A worker waits only for workers of earlier waves, so a cycle inside one wave cannot deadlock.
+		const order = workSteps.flatMap((wave, i) => {
+			const earlier = workSteps.slice(0, i).flatMap((s) => s.agents);
+			return wave.agents.map((w) => {
+				const deps = setup.assessment.packages
+					.filter((p) => w.packages.includes(p.id))
+					.flatMap((p) => p.dependsOn);
+				const after = earlier
+					.filter((e) => e.packages.some((p) => deps.includes(p)))
+					.map((e) => e.id);
+				return after.length
+					? `- ${w.id} (${w.title}) starts once ${after.join(", ")} have succeeded.`
+					: `- ${w.id} (${w.title}) can start right away.`;
+			});
 		});
-		const agentsFile = join(runDir, "agents.json");
-		const definition = (a: Agent, tools: string[]) => ({
+		const definition = (a: Agent, prompt: string) => ({
 			description: a.does,
-			prompt: brief(setup, a),
+			prompt,
 			model: claudeModel(a),
-			tools,
+			tools: roleOf(a).tools.map((t) =>
+				t === "Agent" ? `Agent(${workers.map((w) => w.id).join(", ")})` : t,
+			),
 			maxTurns: roleOf(a).maxTurns,
 		});
-		const work = planFor(
-			"work",
-			orchestrator,
-			`\n\nRun your workers in this order. A worker whose dependency failed is skipped.\n${order.join("\n")}`,
-		);
+		const agentsFile = join(runDir, "agents.json");
+		const work = planFor("work", orchestrator, null);
 		work.argv.push("--agent", "orchestrator", "--agents", agentsFile);
-		// --tools takes built-in names only; the orchestrator's definition limits Agent to its workers.
-		work.argv[work.argv.indexOf("--tools") + 1] = `Agent,${READ}`;
 		work.files[agentsFile] = `${JSON.stringify(
 			{
-				orchestrator: definition(orchestrator, [
-					`Agent(${workers.map((w) => w.id).join(", ")})`,
-					...READ.split(","),
-				]),
+				orchestrator: definition(
+					orchestrator,
+					`${brief(setup, orchestrator)}\n\nRun your workers in this order. A worker whose dependency failed is skipped.\n${order.join("\n")}${earlier()}\n\n${ticket}`,
+				),
 				...Object.fromEntries(
-					workers.map((w) => [w.id, definition(w, roleOf(w).tools.split(","))]),
+					workers.map((w) => [w.id, definition(w, brief(setup, w))]),
 				),
 			},
 			null,

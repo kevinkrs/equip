@@ -166,7 +166,8 @@ test("parallel work is one orchestrator process with its workers as --agents", (
 	for (const part of ["Package c", "backend", "src/c.ts", "complexity 3/5"])
 		assert.ok(prompt.includes(part), part);
 
-	const order = work.files["/runs/r1/prompts/orchestrate-1.md"];
+	const order = agents.orchestrator.prompt;
+	assert.ok(!work.argv.includes("--append-system-prompt-file"));
 	assert.ok(order.includes("work-1 (Package a) can start right away"));
 	assert.ok(
 		order.includes(
@@ -185,21 +186,79 @@ test("an agent on a non-Anthropic model is refused, naming agent and model", () 
 	);
 });
 
-test("tier-only runs one worker at the setup's highest tier and nothing else", () => {
+test("tier-only runs one worker at the work stage's highest tier and nothing else", () => {
 	const setup = setupOf([pkg("a", 2), pkg("b", 5, ["a"])], { risk: 4 });
 	const plan = planRun(setup, { ...opts, tierOnly: true });
 	assert.equal(plan.length, 1);
 	const [work] = plan;
 	assert.equal(work.stage, "work");
 	const at = (flag: string) => work.argv[work.argv.indexOf(flag) + 1];
-	// The advisor is frontier, the highest tier in this setup.
-	assert.equal(at("--model"), "claude-fable-5-2");
+	// The complexity-5 worker is strong; the frontier advisor and strong reviewer do not count.
+	assert.equal(at("--model"), "claude-opus-5-5");
 	assert.equal(at("--tools"), "Read,Grep,Glob,Edit,Write,Bash");
 	assert.equal(at("--max-turns"), "40");
 	const prompt = work.files[at("--append-system-prompt-file")];
 	for (const part of ["Package a", "Package b", "Details"])
 		assert.ok(prompt.includes(part), part);
 	assert.ok(!prompt.includes("summaries"));
+});
+
+test("tier-only on a solo complexity-1 setup runs the light model", () => {
+	const [work] = planRun(setupOf([pkg("pay", 1)]), { ...opts, tierOnly: true });
+	assert.equal(work.argv[work.argv.indexOf("--model") + 1], "claude-haiku-5-5");
+});
+
+test("tier-only on a parallel setup counts the orchestrator", () => {
+	const setup = setupOf([pkg("a", 1), pkg("b", 1)], { risk: 4 });
+	const [work] = planRun(setup, { ...opts, tierOnly: true });
+	assert.equal(work.argv[work.argv.indexOf("--model") + 1], "claude-opus-5-5");
+});
+
+test("a dependency cycle inside one wave does not make workers wait on each other", () => {
+	const setup = setupOf([pkg("a", 2, ["b"]), pkg("b", 2, ["a"])]);
+	assert.equal(setup.setup.waves, 1);
+	const [work] = planRun(setup, opts);
+	const order = JSON.parse(work.files["/runs/r1/agents.json"]).orchestrator
+		.prompt as string;
+	assert.ok(order?.includes("work-1 (Package a) can start right away"));
+	assert.ok(order?.includes("work-2 (Package b) can start right away"));
+});
+
+test("an orchestrate step, not the pattern, makes work one orchestrator process", () => {
+	const setup = setupOf([pkg("a", 2), pkg("b", 2)]);
+	setup.setup.steps = setup.setup.steps.filter(
+		(s) => s.stage !== "orchestrate",
+	);
+	assert.deepStrictEqual(
+		planRun(setup, opts).map((p) => p.agent),
+		["work-1", "work-2", "test-1", "review-1"],
+	);
+});
+
+test("a setup the executor cannot run is refused with a clear error", () => {
+	const empty = setupOf([pkg("a", 2), pkg("b", 2)]);
+	for (const s of empty.setup.steps) s.agents = [];
+	assert.throws(() => planRun(empty, opts), /no agents/);
+	assert.throws(() => planRun(empty, { ...opts, tierOnly: true }), /no agents/);
+
+	const noOrchestrator = setupOf([pkg("a", 2), pkg("b", 2)]);
+	const step = noOrchestrator.setup.steps.find(
+		(s) => s.stage === "orchestrate",
+	);
+	if (step) step.agents = [];
+	assert.throws(
+		() => planRun(noOrchestrator, opts),
+		/orchestrate step has no agent/,
+	);
+
+	const noWorkers = setupOf([pkg("a", 2), pkg("b", 2)]);
+	noWorkers.setup.steps = noWorkers.setup.steps.filter(
+		(s) => s.stage !== "work",
+	);
+	assert.throws(
+		() => planRun(noWorkers, opts),
+		/orchestrator orchestrate-1 has no workers/,
+	);
 });
 
 test("each process carries its run, stage, agent and setup hash for the trace", () => {
