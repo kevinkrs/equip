@@ -292,6 +292,45 @@ export function grade(
 	}
 }
 
+/**
+ * The model patch from the run container: git add, then a diff written in the container and
+ * copied out, so a huge diff can't overflow a pipe buffer. A failing or throwing step (the
+ * 60 s git cap, docker cp) is a patch error: the paid run still gets graded and its row.
+ */
+export function takePatch(
+	git: (args: string[]) => { code: number | null; err: string },
+	copyOut: (inside: string, to: string) => void,
+	dir: string,
+	base: string,
+): { patch?: string; error?: string } {
+	const inside = `/tmp/bench-${randomBytes(4).toString("hex")}.patch`;
+	const copied = join(dir, "model.patch.copied");
+	try {
+		const add = git(["add", "-A"]);
+		const diff = add.code
+			? add
+			: git([
+					"diff",
+					"--cached",
+					"--binary",
+					"--no-ext-diff",
+					"--no-textconv",
+					`--output=${inside}`,
+					base,
+				]);
+		if (diff.code) return { error: diff.err.trim().slice(-1000) };
+		copyOut(inside, copied);
+		const text = readCopied(copied);
+		return text === undefined
+			? { error: "the diff file was not a file" }
+			: { patch: text };
+	} catch (e) {
+		return { error: e instanceof Error ? e.message : String(e) };
+	} finally {
+		rmSync(copied, { recursive: true, force: true });
+	}
+}
+
 /** What every record.json starts with, a normal one or an error one. */
 const recordHeader = (runId: string, t: Task, arm: string, rep: number) => ({
 	run_id: runId,
@@ -424,27 +463,14 @@ export async function runOne(
 				undefined,
 				60,
 			);
-		// Written in the container and copied out, so a huge diff can't overflow a pipe buffer.
-		const inside = `/tmp/bench-${randomBytes(4).toString("hex")}.patch`;
-		const add = git(["add", "-A"]);
-		const diff = add.code
-			? add
-			: git([
-					"diff",
-					"--cached",
-					"--binary",
-					"--no-ext-diff",
-					"--no-textconv",
-					`--output=${inside}`,
-					t.base_commit,
-				]);
-		const copied = join(dir, "model.patch.copied");
-		if (!diff.code) docker(["cp", `${name}:${inside}`, copied]);
-		const text = readCopied(copied);
-		rmSync(copied, { recursive: true, force: true });
-		if (diff.code) patchError = diff.err.trim().slice(-1000);
-		else if (text === undefined) patchError = "the diff file was not a file";
-		else patch = clean(text);
+		const taken = takePatch(
+			git,
+			(inside, to) => must(["docker", "cp", `${name}:${inside}`, to]),
+			dir,
+			t.base_commit,
+		);
+		patchError = taken.error;
+		patch = clean(taken.patch ?? "");
 	} finally {
 		docker(["rm", "-f", name]);
 		rmSync(stage, { recursive: true, force: true });

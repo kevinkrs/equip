@@ -19,6 +19,7 @@ import {
 	readCopied,
 	redact,
 	redactRunFiles,
+	takePatch,
 } from "./run";
 import type { Task } from "./task";
 
@@ -53,6 +54,38 @@ test("the proxy log and every otel file, rotated ones too, are redacted in place
 	assert.equal(redactRunFiles(dir, [secret]), false);
 	const empty = mkdtempSync(join(tmpdir(), "orca-empty-"));
 	assert.equal(redactRunFiles(empty, [secret]), false);
+});
+
+test("a failing or throwing diff step gives a patch error, not a thrown run", () => {
+	const dir = mkdtempSync(join(tmpdir(), "orca-patch-"));
+	const ok = () => ({ code: 0, err: "" });
+	const write = (_inside: string, to: string) =>
+		writeFileSync(to, "diff --git a/x b/x\n");
+	assert.deepEqual(takePatch(ok, write, dir, "base"), {
+		patch: "diff --git a/x b/x\n",
+	});
+	const timedOut = () => {
+		throw new Error("spawnSync docker ETIMEDOUT");
+	};
+	assert.deepEqual(takePatch(timedOut, write, dir, "base"), {
+		error: "spawnSync docker ETIMEDOUT",
+	});
+	const fails = () => ({ code: 128, err: "fatal: bad object base\n" });
+	assert.deepEqual(takePatch(fails, write, dir, "base"), {
+		error: "fatal: bad object base",
+	});
+	const cpThrows = () => {
+		throw new Error("docker cp exited 1");
+	};
+	assert.deepEqual(takePatch(ok, cpThrows, dir, "base"), {
+		error: "docker cp exited 1",
+	});
+	assert.deepEqual(
+		takePatch(ok, () => {}, dir, "base"),
+		{
+			error: "the diff file was not a file",
+		},
+	);
 });
 
 test("a copied report counts only as a regular file, not a symlink, a directory or nothing", () => {
