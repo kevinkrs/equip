@@ -6,6 +6,7 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -455,4 +456,27 @@ test("the flag hint shows a base URL without credentials or query", async () => 
 	assert.equal(r.code, 2);
 	assert.match(r.err, /--base-url http:\/\/localhost:1\/v1 /);
 	assert.doesNotMatch(r.err, /hunter2|t0k/);
+});
+
+test("a failed profile build after the write exits 1 and says the config is saved", async () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".orca"), "not a folder");
+	const r = await init(["--yes"], { root });
+	assert.equal(r.code, 1);
+	assert.match(
+		r.err,
+		/^failed {2}Wrote the files, but the profile build failed: .+\.\nYour config is saved; only the profile is missing\.\nRun orca profile to build it\.\n$/,
+	);
+	assert.ok(files(root).includes("orca.config.json"));
+});
+
+test("an up-to-date config still builds a missing profile", async () => {
+	const root = gitRepo();
+	assert.equal((await init(["--yes"], { root })).code, 0);
+	rmSync(join(root, ".orca"), { recursive: true });
+	const r = await init(["--yes"], { root });
+	assert.equal(r.code, 0, r.err);
+	assert.match(r.out, /orca\.config\.json is already up to date\.\n/);
+	assert.match(r.out, /^ok {2}Wrote .*\.orca\/profile\.json: /m);
+	assert.ok(files(join(root, ".orca")).includes("profile.json"));
 });

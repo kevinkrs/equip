@@ -139,6 +139,21 @@ export async function runInit(
 		return e.code;
 	}
 
+	async function profile(root: string) {
+		say("Building the repo profile (no model call)…");
+		try {
+			const p = await writeProfile(root);
+			say(
+				`ok  Wrote ${join(root, PROFILE_PATH)}: ${p.name}, ${p.files} files, ${p.areas.length} areas, ${p.tests.files} test files.`,
+			);
+		} catch (e) {
+			throw new Exit(
+				1,
+				`failed  Wrote the files, but the profile build failed: ${(e as Error).message}.\nYour config is saved; only the profile is missing.\nRun ${NAME} profile to build it.`,
+			);
+		}
+	}
+
 	async function run() {
 		let f: {
 			yes?: boolean;
@@ -475,6 +490,7 @@ export async function runInit(
 		const plan = planFiles(root, answers);
 		if (upToDate(plan)) {
 			say(`${CONFIG_FILE} is already up to date.`);
+			if (!existsSync(join(root, PROFILE_PATH))) await profile(root);
 			return 0;
 		}
 		say(
@@ -495,14 +511,10 @@ export async function runInit(
 		// Write, then the profile.
 		try {
 			say(...writeFiles(plan));
-			say("Building the repo profile (no model call)…");
-			const p = await writeProfile(root);
-			say(
-				`ok  Wrote ${join(root, PROFILE_PATH)}: ${p.name}, ${p.files} files, ${p.areas.length} areas, ${p.tests.files} test files.`,
-			);
 		} catch (e) {
 			throw new Exit(1, `failed  Could not write: ${(e as Error).message}`);
 		}
+		await profile(root);
 
 		say(
 			"",
