@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { AgentAddress, Client } from "langsmith";
 import { triage } from "./agent";
 import { recordTriage } from "./store";
+import { flushTracing } from "./tracing";
 
 export const reply = createServerFn({ method: "POST" })
 	.validator((text: string) => text)
@@ -15,6 +16,7 @@ export const reply = createServerFn({ method: "POST" })
 			// The failure is already stored and shown by the app.
 		} finally {
 			await awaitAllCallbacks();
+			await flushTracing();
 		}
 	});
 
