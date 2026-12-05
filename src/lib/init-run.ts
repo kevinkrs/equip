@@ -101,7 +101,12 @@ export type SampleTriage = (
 const sampleTriage: SampleTriage = async (root, model, env) => {
 	Object.assign(process.env, env);
 	const { triage } = await import("./agent");
-	return triage(SAMPLE, root, model);
+	const { flushTracing } = await import("./tracing");
+	try {
+		return await triage(SAMPLE, root, model);
+	} finally {
+		await flushTracing();
+	}
 };
 
 // Design's three lines per failure kind: what failed, the likely cause, the next step.
@@ -147,13 +152,15 @@ function failure(f: Failure & { suggestions?: string[] }, p: Choice) {
 	return [`failed  ${message}`, ...lines[f.kind]].join("\n");
 }
 
-// Typed input only: each answer is one line. A closed input, or Ctrl+C, stops the run.
-function prompter(io: InitIo) {
+// Typed input only: each answer is one line. A closed input, or Ctrl+C at a question, stops the run.
+// Ctrl+C while no question waits (a check, the profile) calls onStop, since a terminal in raw mode sends no signal.
+function prompter(io: InitIo, onStop: () => void) {
 	const terminal =
 		(io.input as { isTTY?: boolean }).isTTY === true &&
 		(io.out as { isTTY?: boolean }).isTTY === true;
-	// readline echoes typed characters to its output; a hidden answer mutes that echo.
-	let muted = false;
+	// readline echoes typed characters to its output; only a visible question unmutes it, so a key pasted ahead isn't shown.
+	let muted = true;
+	let pending = false;
 	const echo = new Writable({
 		write(chunk, _enc, done) {
 			if (!muted) io.out.write(chunk);
@@ -163,15 +170,23 @@ function prompter(io: InitIo) {
 	Object.defineProperty(echo, "columns", {
 		get: () => (io.out as { columns?: number }).columns,
 	});
-	const rl = createInterface({ input: io.input, output: echo, terminal });
-	rl.on("SIGINT", () => rl.close());
+	// No history, so the Up arrow can't bring back a hidden key.
+	const rl = createInterface({
+		input: io.input,
+		output: echo,
+		terminal,
+		historySize: 0,
+	});
+	rl.on("SIGINT", () => (pending ? rl.close() : onStop()));
 	const lines = rl[Symbol.asyncIterator]();
 	const ask = async (q: string, hidden = false) => {
 		io.out.write(`${q} `);
 		rl.setPrompt(`${q} `);
 		muted = hidden;
+		pending = true;
 		const line = await lines.next();
-		muted = false;
+		pending = false;
+		muted = true;
 		if (line.done) throw new Stop();
 		// A terminal shows the typed line; piped input is echoed, so a transcript reads the same.
 		if (!terminal || hidden) io.out.write(hidden ? "\n" : `${line.value}\n`);
@@ -214,7 +229,11 @@ export async function runInit(
 		process.exit(130);
 	};
 	process.once("SIGINT", stop);
-	let close = () => {};
+	let prompt: ReturnType<typeof prompter> | undefined;
+	const ask = (q: string, hidden = false) => {
+		prompt ??= prompter(io, stop);
+		return prompt.ask(q, hidden);
+	};
 	try {
 		return await run();
 	} catch (e) {
@@ -223,13 +242,13 @@ export async function runInit(
 			warn(stopped());
 			return 130;
 		}
-		if (e instanceof Refusal) e = new Exit(1, e.message);
-		if (!(e instanceof Exit)) throw e;
-		if (e.message) warn(e.message);
-		return e.code;
+		const x = e instanceof Refusal ? new Exit(1, e.message) : e;
+		if (!(x instanceof Exit)) throw x;
+		if (x.message) warn(x.message);
+		return x.code;
 	} finally {
 		process.off("SIGINT", stop);
-		close();
+		prompt?.close();
 	}
 
 	async function profile(root: string) {
@@ -525,10 +544,17 @@ export async function runInit(
 			);
 		}
 
-		const prompt = interactive ? prompter(io) : undefined;
-		close = () => prompt?.close();
-		const ask = (q: string, hidden = false) =>
-			(prompt as NonNullable<typeof prompt>).ask(q, hidden);
+		// One answer from a fixed set: Enter takes the default, anything else asks again.
+		const choose = async (q: string, valid: string[], def: string) => {
+			for (;;) {
+				const a = (await ask(q)).toLowerCase() || def;
+				const hit = valid.find(
+					(v) => a === v || (/^[a-z]/.test(v) && a.startsWith(v)),
+				);
+				if (hit) return hit;
+				say(`Type ${valid.slice(0, -1).join(", ")} or ${valid.at(-1)}.`);
+			}
+		};
 		const yn = async (q: string, def: boolean) => {
 			for (;;) {
 				const a = (await ask(q)).toLowerCase();
@@ -761,16 +787,26 @@ export async function runInit(
 			...(lists.anthropic?.ids ?? []).map((m) => `anthropic:${m}`),
 			...(lists.openai?.ids ?? []).map((m) => `openai:${m}`),
 		];
-		// A number, or a model id typed in full or by a unique prefix.
+		const showOptions = () => {
+			say("", "Triage model");
+			if (hosted.length) say(REASON);
+			for (const [i, x] of options.entries())
+				say(`  ${i + 1}  ${modelName(x.id).padEnd(20)}${x.label}`);
+			say(
+				`  ${options.length + 1}  ${hosted.length ? "another model id" : "a model id"}`,
+			);
+		};
+		// A number, or a model id typed in full or by a unique prefix. After a failed id, its default is the first option.
+		let def = picked;
 		const chooseModel = async () => {
 			const n = options.length + 1;
-			const i = options.findIndex((x) => x.id === picked);
+			const i = options.findIndex((x) => x.id === def);
 			for (;;) {
 				const a = await ask(
-					`Choose 1-${n} [${i >= 0 ? i + 1 : picked ? modelName(picked) : n}]:`,
+					`Choose 1-${n} [${i >= 0 ? i + 1 : def ? modelName(def) : n}]:`,
 				);
 				if (!a) {
-					if (picked) return picked;
+					if (def) return def;
 				} else if (/^\d+$/.test(a)) {
 					const k = Number(a);
 					if (k >= 1 && k < n) return options[k - 1].id;
@@ -793,30 +829,37 @@ export async function runInit(
 			}
 		};
 		let first = picked;
+		let listedOnce = false;
 		if (interactive && !f["triage-model"]) {
-			say("", "Triage model");
-			if (hosted.length) say(REASON);
-			for (const [i, x] of options.entries())
-				say(`  ${i + 1}  ${modelName(x.id).padEnd(20)}${x.label}`);
-			say(
-				`  ${options.length + 1}  ${hosted.length ? "another model id" : "a model id"}`,
-			);
+			showOptions();
+			listedOnce = true;
 			first = await chooseModel();
 		}
-		const triageModel = await settle(first as string, chooseModel);
+		const triageModel = await settle(first as string, async () => {
+			def = options[0]?.id;
+			if (!listedOnce) showOptions();
+			listedOnce = true;
+			return chooseModel();
+		});
 		const triageTier = tierOf(triageModel);
 		if (triageTier && triageTier !== "frontier")
 			warn(
 				`warning  ${modelName(triageModel)} is ${triageTier} tier. Triage quality may drop: risk and complexity can be under-rated, which gives a lighter setup than the ticket needs.`,
 			);
+		if (!hosted.length && interactive)
+			warn(
+				`warning  ${modelName(triageModel)} is a local model with no tier. Triage quality depends on it: risk and complexity can be under-rated.`,
+			);
 
 		// Tier models: the current ones, else one provider's preset, else the triage model.
 		let preset = hosted[0];
 		if (interactive && !old.tiers && hosted.length > 1 && !f.tier) {
-			const pick = await ask(
+			const pick = await choose(
 				`Preset from: ${hosted.map((h, i) => `${i + 1} ${LABEL[h]}`).join("  ")} [1]:`,
+				hosted.map((_, i) => `${i + 1}`),
+				"1",
 			);
-			preset = hosted[Number(pick) - 1] ?? hosted[0];
+			preset = hosted[Number(pick) - 1];
 		}
 		const base: Partial<Tiers> = {
 			...(preset
@@ -845,22 +888,29 @@ export async function runInit(
 				if (id) return qualify(id);
 			}
 		};
+		const presetLabel = old.tiers
+			? "current"
+			: preset
+				? `${LABEL[preset]} preset`
+				: "custom";
 		let customize = false;
 		if (interactive && !f.tier) {
-			say(
-				"",
-				`Tier models for agents (${old.tiers ? "current" : preset ? `${LABEL[preset]} preset` : "custom"})`,
-			);
+			say("", `Tier models for agents (${presetLabel})`);
 			for (const t of TIERS)
 				say(
 					`  ${t.padEnd(11)}${tiers[t] ? modelName(tiers[t]) : "(none available to this key)"}`,
 				);
-			// A tier no candidate covers is asked first, with no default.
-			for (const t of missing) tiers[t] = await askTier(t);
+		}
+		// A tier no candidate covers is asked first, with no default.
+		if (interactive) for (const t of missing) tiers[t] = await askTier(t);
+		if (interactive && !f.tier)
 			customize =
 				(!preset && !old.tiers) ||
-				/^[nc]/i.test(await ask("Use this preset? [Y/n/c to customize]:"));
-		}
+				(await choose(
+					"Use this preset? [Y/n/c to customize]:",
+					["y", "n", "c"],
+					"y",
+				)) !== "y";
 		for (const t of TIERS)
 			tiers[t] = await settle(
 				customize ? await askTier(t) : (tiers[t] as string),
@@ -868,31 +918,25 @@ export async function runInit(
 			);
 		const tiersLabel = TIERS.some((t) => tiers[t] !== base[t])
 			? "custom"
-			: old.tiers
-				? "current"
-				: preset
-					? `${LABEL[preset]} preset`
-					: "custom";
+			: presetLabel;
 
 		if (interactive && !f.tracing) {
 			say("");
+			const was = old.tracing?.enabled ?? false;
 			const on = await yn(
-				"Send traces to an OTLP backend (Langfuse, LangSmith, Phoenix)? [y/N]",
-				old.tracing?.enabled ?? false,
+				`Send traces to an OTLP backend (Langfuse, LangSmith, Phoenix)? [${was ? "Y/n" : "y/N"}]`,
+				was,
 			);
 			if (!on) tracing = { enabled: false };
 			else {
 				const def = old.tracing?.exporter === "file" ? "2" : "1";
-				const a =
-					(await ask(
-						`Exporter: 1 OTLP endpoint  2 JSON-lines file [${def}]:`,
-					)) || def;
+				const a = await choose(
+					`Exporter: 1 OTLP endpoint  2 JSON-lines file [${def}]:`,
+					["1", "2"],
+					def,
+				);
 				if (a === "2")
-					tracing = {
-						enabled: true,
-						exporter: "file",
-						file: (await ask(`Trace file [${traceFile}]:`)) || traceFile,
-					};
+					tracing = { enabled: true, exporter: "file", file: traceFile };
 				else {
 					tracing = { enabled: true, exporter: "otlp" };
 					const endpointSet = !!(
@@ -948,25 +992,19 @@ export async function runInit(
 			plan.config.exists &&
 			!plan.config.replaced &&
 			plan.config.diff.length > 0;
-		if (changed && !f.force) {
-			if (!interactive)
-				throw new Exit(
-					1,
-					`failed  ${CONFIG_FILE} exists and differs. Pass --force to overwrite, or run ${NAME} init without --yes to review the diff.`,
-				);
-			if (
-				!(await yn(
-					`Update ${CONFIG_FILE}${plan.env ? " and .env" : ""}? [y/N]`,
-					false,
-				))
-			) {
-				say("Nothing was written.");
-				return 0;
-			}
-		} else if (
+		if (changed && !f.force && !interactive)
+			throw new Exit(
+				1,
+				`failed  ${CONFIG_FILE} exists and differs. Pass --force to overwrite, or run ${NAME} init without --yes to review the diff.`,
+			);
+		if (
 			interactive &&
-			!changed &&
-			!(await yn("Write these files? [Y/n]:", true))
+			!(changed
+				? await yn(
+						`Update ${CONFIG_FILE}${plan.env ? " and .env" : ""}? [y/N]`,
+						false,
+					)
+				: await yn("Write these files? [Y/n]:", true))
 		) {
 			say("Nothing was written.");
 			return 0;
@@ -981,28 +1019,28 @@ export async function runInit(
 		}
 		await profile(root);
 
-		// The optional sample triage, the only step that calls a model.
-		if (interactive) say("");
-		if (
-			interactive &&
-			(await yn(
+		// The optional sample triage, the only step that calls a model. readline closes first, so Ctrl+C reaches the signal handler.
+		if (interactive) {
+			say("");
+			const run = await yn(
 				`Run a sample triage now? It calls ${modelName(answers.triageModel)} once. [y/N]`,
 				false,
-			))
-		) {
-			try {
-				const { triage } = await (o.sampleTriage ?? sampleTriage)(
-					root,
-					answers.triageModel,
-					set,
-				);
-				const n = (x: number) => x.toLocaleString("en-US");
-				say(
-					`Sample triage: ${n(triage.inputTokens)} input / ${n(triage.outputTokens)} output tokens, ${Math.round(triage.seconds)} s`,
-				);
-			} catch (e) {
-				warn(`failed  Sample triage: ${(e as Error).message}`);
-			}
+			);
+			prompt?.close();
+			if (run)
+				try {
+					const { triage } = await (o.sampleTriage ?? sampleTriage)(
+						root,
+						answers.triageModel,
+						localKey ? { ...set, OPENAI_API_KEY: "local" } : set,
+					);
+					const n = (x: number) => x.toLocaleString("en-US");
+					say(
+						`Sample triage: ${n(triage.inputTokens)} input / ${n(triage.outputTokens)} output tokens, ${Math.round(triage.seconds)} s`,
+					);
+				} catch (e) {
+					warn(`failed  Sample triage: ${(e as Error).message}`);
+				}
 		}
 
 		say(

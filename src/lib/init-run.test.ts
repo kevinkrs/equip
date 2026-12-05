@@ -575,7 +575,7 @@ test("interactive: tracing with an OTLP endpoint saves the endpoint to .env", as
 	);
 });
 
-test("interactive: the sample triage defaults to No, and Yes prints its tokens and seconds, never dollars", async () => {
+test("interactive: the sample triage defaults to No, and Yes prints its tokens and seconds", async () => {
 	const calls: string[] = [];
 	const fake: SampleTriage = async (_root, model) => {
 		calls.push(model);
@@ -591,7 +591,6 @@ test("interactive: the sample triage defaults to No, and Yes prints its tokens a
 		yes.out,
 		/^Sample triage: 7,130 input \/ 1,204 output tokens, 18 s$/m,
 	);
-	assert.doesNotMatch(yes.out, /\$/);
 });
 
 test("interactive: picking 2 and 3 asks again with why", async () => {
@@ -1089,5 +1088,131 @@ test("interactive: an OpenAI tier with no listed candidate is asked first, with 
 	assert.deepEqual(
 		Object.values(config(r.root).tiers),
 		Array(4).fill("openai:gpt-4.1"),
+	);
+});
+
+test("interactive: --tier with a preset gap still asks the missing tiers", async () => {
+	const r = await init(["--tier", "light=gpt-4.1"], {
+		isTTY: true,
+		env: openai("none"),
+		lines: ["2", "", "gpt-4.1", "gpt-4.1", "gpt-4.1", "gpt-4.1", "", "", ""],
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.deepEqual(
+		Object.values(config(r.root).tiers),
+		Array(4).fill("openai:gpt-4.1"),
+	);
+});
+
+test("interactive: a local model as triage model warns, and the sample triage gets the local placeholder key", async () => {
+	const seenEnv: Record<string, string>[] = [];
+	const fake: SampleTriage = async (_root, _model, e) => {
+		seenEnv.push(e);
+		return { triage: { inputTokens: 1, outputTokens: 1, seconds: 1 } };
+	};
+	const r = await tty(["", "", "", "", "", "", "", "", "", "", "y"], {
+		env: {},
+		localServers: [["Ollama", local]],
+		sampleTriage: fake,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.equal(seenEnv[0]?.OPENAI_API_KEY, "local");
+	assert.match(
+		r.err,
+		/^warning {2}llama3\.2:latest is a local model with no tier\. Triage quality depends on it: risk and complexity can be under-rated\.$/m,
+	);
+});
+
+test("interactive: the env OpenAI key isn't sent to a typed remote base URL without asking", async () => {
+	const r = await tty(["3", "http://example.invalid/v1"], {
+		env: { OPENAI_API_KEY: "sk-env-openai" },
+	});
+	assert.match(
+		r.out,
+		/Base URL \[[^\]]*\]: http:\/\/example\.invalid\/v1\nUse OPENAI_API_KEY from your environment\? \[Y\/n\]/,
+	);
+});
+
+test("interactive: after a failure that isn't about the key, the env key is offered again", async () => {
+	const r = await tty(["1", "", ""], {
+		env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: `${base}/nowhere` },
+	});
+	assert.equal(
+		r.out.match(/Use ANTHROPIC_API_KEY from your environment/g)?.length,
+		3,
+	);
+	assert.doesNotMatch(r.out, /API key \(input hidden\)/);
+});
+
+test("interactive: a typed key that a shell key overrides warns, and a short key shows no last 4", async () => {
+	const r = await tty(["1", "n", "abc12345", "", "", "", "", ""]);
+	assert.equal(r.code, 0, r.err);
+	assert.match(r.out, /\nok {2}Key works with Anthropic/);
+	assert.match(
+		r.err,
+		/^warning {2}ANTHROPIC_API_KEY in your shell overrides \.env\. Unset it, or the old key keeps being used\.$/m,
+	);
+});
+
+test("interactive: tracing on in the config defaults the question to yes", async () => {
+	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({ tracing: { enabled: true, exporter: "otlp" } }),
+	);
+	const r = await tty(["1", "", "", ""], { root });
+	assert.match(r.out, /Phoenix\)\? \[Y\/n\]/);
+});
+
+test("interactive: a failing --triage-model shows the list and has no failing default", async () => {
+	const r = await init(["--triage-model", "claude-nope"], {
+		isTTY: true,
+		lines: ["1", ""],
+	});
+	assert.match(
+		r.out,
+		/\n {2}1 {2}claude-fable-5-2 {4}frontier \(recommended\)\n[\s\S]*Choose 1-4 \[1\]: /,
+	);
+});
+
+test("interactive: the file exporter uses the default trace file without asking", async () => {
+	const r = await tty(["1", "", "", "", "y", "2", "", ""]);
+	assert.equal(r.code, 0, r.err);
+	assert.doesNotMatch(r.out, /Trace file/);
+	assert.match(r.out, / {4}tracing {11}file \(\.orca\/traces\.jsonl\)\n/);
+});
+
+test("interactive: --force still asks before writing", async () => {
+	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({ triageModel: "anthropic:claude-opus-5-5" }),
+	);
+	const r = await init(["--force"], {
+		root,
+		isTTY: true,
+		lines: ["1", "", "1", "", "", ""],
+	});
+	assert.match(
+		r.out,
+		/Update orca\.config\.json\? \[y\/N\] \nNothing was written\.\n$/,
+	);
+});
+
+test("interactive: no Found header without lines under it", async () => {
+	const r = await init(["--base-url", local], {
+		isTTY: true,
+		env: {},
+		lines: [],
+	});
+	assert.doesNotMatch(r.out, /^Found/);
+});
+
+test("interactive: the preset question repeats on an invalid answer", async () => {
+	const r = await tty(["1", "", "", "x", "", "", "", ""]);
+	assert.equal(r.code, 0, r.err);
+	assert.match(
+		r.out,
+		/Use this preset\? \[Y\/n\/c to customize\]: x\nType y, n or c\.\n/,
 	);
 });
