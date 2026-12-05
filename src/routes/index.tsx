@@ -47,6 +47,12 @@ function Home() {
 	});
 	// The reasoning is the default view; the graph of the chain is one click away.
 	const [graph, setGraph] = useState(false);
+	// Set when a graph node brings the reasoning back, so focus has a place to land.
+	const [fromGraph, setFromGraph] = useState(false);
+	// One-shot: the reasoning reads it when it opens (child effects run first), then it is cleared.
+	useEffect(() => {
+		if (fromGraph) setFromGraph(false);
+	}, [fromGraph]);
 	const bar = useRef<HTMLElement>(null);
 	const show = (run: string | undefined, key?: string) => {
 		setShown({ run, key });
@@ -141,9 +147,10 @@ function Home() {
 					inset={inset}
 					selected={node ? node.id : TICKET}
 					onSelect={(id) => {
-						// A node opens its agent in the reasoning, where its rule and packages are.
+						// An agent node opens that agent in the reasoning; the ticket node goes back and keeps the selection.
 						const picked = nodes.find((n) => n.id === id)?.agent;
-						show(ticket.id, picked?.id);
+						if (picked) show(ticket.id, picked.id);
+						setFromGraph(true);
 						setGraph(false);
 					}}
 				/>
@@ -153,6 +160,7 @@ function Home() {
 						key={ticket.id}
 						t={t}
 						selected={shown.key}
+						focusOnOpen={fromGraph}
 						onSelect={(key) => show(ticket.id, key)}
 					/>
 				</main>

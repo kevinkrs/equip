@@ -90,10 +90,12 @@ export function driverRows(t: Pick<Triage, "assessment" | "hardness">) {
 export function ResultView({
 	t,
 	selected,
+	focusOnOpen = false,
 	onSelect,
 }: {
 	t: Triage;
 	selected?: string;
+	focusOnOpen?: boolean;
 	onSelect: (key?: string) => void;
 }) {
 	const { hardness, assessment, setup } = t;
@@ -107,12 +109,19 @@ export function ResultView({
 	}, [selected, onSelect]);
 	const { agent, rule, narrow } = resolveSelection(t, selected);
 	const byId = new Map(assessment.packages.map((p) => [p.id, p]));
-	// Opened on an agent (a link, or a node picked in the graph): bring its row into view and give it focus.
+	// Opened on a selection (a link, or back from the graph): bring its row into view and give it focus.
+	// Back from the graph with nothing selected, focus lands on the verdict instead of the page body.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs once, when the view opens
 	useEffect(() => {
-		const row = agent && document.getElementById(`agent-${agent.id}`);
-		row?.scrollIntoView({ block: "center" });
-		row?.focus({ preventScroll: true });
+		const target = agent
+			? document.getElementById(`agent-${agent.id}`)
+			: rule
+				? document.getElementById(`rule-${rule}`)
+				: focusOnOpen
+					? document.getElementById("verdict-title")
+					: null;
+		target?.scrollIntoView({ block: "center" });
+		target?.focus({ preventScroll: true });
 	}, []);
 	const agents = setup.steps.flatMap((s) => s.agents);
 	const groups = rulesByStage(t);
@@ -135,7 +144,9 @@ export function ResultView({
 					<p className="verdict-label">
 						{cap(hardness.label)} · {setup.pattern} setup
 					</p>
-					<h2 id="verdict-title">{t.ticket.title}</h2>
+					<h2 id="verdict-title" tabIndex={-1}>
+						{t.ticket.title}
+					</h2>
 					<p className="text-[var(--muted)]">{sentence(setup.summary)}</p>
 				</div>
 				<p className="cost">
@@ -197,6 +208,7 @@ export function ResultView({
 								return (
 									<button
 										key={d.rule}
+										id={`rule-${d.rule}`}
 										type="button"
 										className="row"
 										aria-pressed={on}
