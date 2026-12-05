@@ -85,7 +85,15 @@ test("the usage guard refuses a missing path or file, a broken file, a missing o
 	assert.match(checkUsage(undefined, false, NOW).text, /BENCH_USAGE_FILE/);
 });
 
-test("the usage guard refuses an updated_at that is missing, no date, or 6 h old or more", () => {
+test("the usage guard refuses an updated_at that is missing, no date, in the future, or 6 h old or more", () => {
+	// A local time written as UTC, an hour ahead; 4 minutes ahead is clock skew.
+	const ahead = checkUsage(usageFile(5, "2026-12-05T21:00:00Z"), false, NOW);
+	assert.equal(ahead.ok, false);
+	assert.match(ahead.text, /updated_at 2026-12-05T21:00:00Z is in the future/);
+	assert.equal(
+		checkUsage(usageFile(5, "2026-12-05T20:04:00Z"), false, NOW).ok,
+		true,
+	);
 	const noDate = join(tmp, "no-date.json");
 	writeFileSync(noDate, '{"seven_day_pct": 5}');
 	assert.match(checkUsage(noDate, false, NOW).text, /updated_at.*refused/);

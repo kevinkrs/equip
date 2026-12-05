@@ -52,7 +52,7 @@ const readJson = (path: string): unknown => {
 /**
  * The plan's weekly usage, read before any paid call. Whatever can't show the plan is under
  * the limit refuses: no file, an unreadable one, no or a negative number, or an updated_at
- * that is no date or 6 h old or more. --force runs anyway.
+ * that is no date, in the future or 6 h old or more. --force runs anyway.
  */
 export function checkUsage(
 	path: string | undefined,
@@ -76,6 +76,9 @@ export function checkUsage(
 	const { seven_day_pct: pct, updated_at } = usage.data;
 	const hours = (now - Date.parse(updated_at)) / 3_600_000;
 	if (Number.isNaN(hours)) return refuse(`updated_at ${updated_at} is no date`);
+	// Past 5 minutes of clock skew, a future time (say local time written as UTC) would read as fresh.
+	if (hours < -5 / 60)
+		return refuse(`updated_at ${updated_at} is in the future`);
 	const read = `seven_day_pct ${pct}, updated ${hours.toFixed(1)} h ago`;
 	if (hours >= USAGE_MAX_AGE_HOURS)
 		return refuse(`${read}, ${USAGE_MAX_AGE_HOURS} h or more`);
