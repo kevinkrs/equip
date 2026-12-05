@@ -11,3 +11,4 @@ dist
 *.jsonl
 PRODUCT.md
 .impeccable/
+.triage/
