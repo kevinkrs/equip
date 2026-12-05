@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
 	parseResult,
@@ -35,6 +35,13 @@ const attrs = (list: Attribute[] = []) =>
 			a.value?.stringValue ?? a.value?.intValue ?? a.value?.doubleValue,
 		]),
 	);
+const zero = (): Usage => ({
+	input: 0,
+	output: 0,
+	cache_read: 0,
+	cache_write: 0,
+});
+const total = (u: Usage) => TOKEN_TYPES.reduce((n, t) => n + u[t], 0);
 
 /**
  * Gate 2: per run, the claude_code.api_request events of its session, summed per token type,
@@ -42,69 +49,101 @@ const attrs = (list: Attribute[] = []) =>
  * sandbox network, so anything it could add fails the gate: events of an unknown session,
  * bench attributes that don't match the session's run, or token counts that are not
  * non-negative integers. Extra events for a real session push its sum over modelUsage.
+ * A run with no usage or no counted event fails too: it proves nothing.
  */
 export function checkTokens(
 	runs: { record: Record_; result: Result | undefined }[],
-	otelLines: string[],
+	otelFiles: Record<string, string>,
 ) {
 	const problems: string[] = [];
-	const bySession = new Map<string, { record: Record_; sum: Usage }>();
+	const name = (r: Record_) => `${r.task}/${r.arm}/${r.rep}`;
+	const bySession = new Map<
+		string,
+		{ record: Record_; expected: Usage; sum: Usage; events: number }
+	>();
 	for (const { record, result } of runs) {
-		if (!result?.session_id)
-			problems.push(`${record.task}/${record.arm}/${record.rep}: no -p JSON`);
+		const session = result?.session_id;
+		const seen = session && bySession.get(session);
+		if (!session) problems.push(`${name(record)}: no -p JSON`);
+		else if (seen)
+			problems.push(
+				`${name(record)}: session ${session} is also ${name(seen.record)}`,
+			);
 		else
-			bySession.set(result.session_id, {
+			bySession.set(session, {
 				record,
-				sum: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
+				expected: usageOf(result),
+				sum: zero(),
+				events: 0,
 			});
 	}
-	for (const l of otelLines.filter((l) => l.trim())) {
-		for (const rl of JSON.parse(l).resourceLogs ?? []) {
-			const resource = attrs(rl.resource?.attributes);
-			for (const sl of rl.scopeLogs ?? [])
-				for (const lr of sl.logRecords ?? []) {
-					const a = attrs(lr.attributes);
-					if (
-						a["event.name"] !== "api_request" &&
-						lr.body?.stringValue !== "claude_code.api_request"
-					)
-						continue;
-					const session = String(a["session.id"]);
-					const run = bySession.get(session);
-					if (!run) {
-						problems.push(`api_request of unknown session ${session}`);
-						continue;
-					}
-					const r = run.record;
-					if (
-						BENCH_KEYS.some(
-							(k) => String(resource[`bench.${k}`]) !== String(r[k]),
+	for (const [file, text] of Object.entries(otelFiles))
+		text.split("\n").forEach((l, i) => {
+			if (!l.trim()) return;
+			let batch: {
+				resourceLogs?: {
+					resource?: { attributes?: Attribute[] };
+					scopeLogs?: {
+						logRecords?: {
+							body?: { stringValue?: string };
+							attributes?: Attribute[];
+						}[];
+					}[];
+				}[];
+			};
+			try {
+				batch = JSON.parse(l);
+			} catch {
+				problems.push(`${file}:${i + 1} malformed`);
+				return;
+			}
+			for (const rl of batch.resourceLogs ?? []) {
+				const resource = attrs(rl.resource?.attributes);
+				for (const sl of rl.scopeLogs ?? [])
+					for (const lr of sl.logRecords ?? []) {
+						const a = attrs(lr.attributes);
+						if (
+							a["event.name"] !== "api_request" &&
+							lr.body?.stringValue !== "claude_code.api_request"
 						)
-					)
-						problems.push(
-							`${r.task}/${r.arm}/${r.rep}: an event's bench attributes do not match its session`,
-						);
-					if (NOT_IN_MODEL_USAGE.test(String(a.query_source))) continue;
-					for (const type of TOKEN_TYPES) {
-						const n = Number(a[TELEMETRY_KEYS[type]] ?? 0);
-						if (!Number.isSafeInteger(n) || n < 0)
+							continue;
+						const session = String(a["session.id"]);
+						const run = bySession.get(session);
+						if (!run) {
+							problems.push(`api_request of unknown session ${session}`);
+							continue;
+						}
+						const r = run.record;
+						if (
+							BENCH_KEYS.some(
+								(k) => String(resource[`bench.${k}`]) !== String(r[k]),
+							)
+						)
 							problems.push(
-								`${r.task}/${r.arm}/${r.rep}: ${TELEMETRY_KEYS[type]} is ${a[TELEMETRY_KEYS[type]]}`,
+								`${name(r)}: an event's bench attributes do not match its session`,
 							);
-						else run.sum[type] += n;
+						if (NOT_IN_MODEL_USAGE.test(String(a.query_source))) continue;
+						run.events++;
+						for (const type of TOKEN_TYPES) {
+							const n = Number(a[TELEMETRY_KEYS[type]] ?? 0);
+							if (!Number.isSafeInteger(n) || n < 0)
+								problems.push(
+									`${name(r)}: ${TELEMETRY_KEYS[type]} is ${a[TELEMETRY_KEYS[type]]}`,
+								);
+							else run.sum[type] += n;
+						}
 					}
-				}
-		}
-	}
+			}
+		});
 	const lines: string[] = [];
-	for (const { record: r, sum } of bySession.values()) {
-		const result = runs.find((x) => x.record === r)?.result as Result;
-		const expected = usageOf(result);
+	for (const { record: r, expected, sum, events } of bySession.values()) {
+		if (!total(expected)) problems.push(`${name(r)}: no usage in modelUsage`);
+		if (!events) problems.push(`${name(r)}: no api_request event`);
 		const cells = TOKEN_TYPES.map((type) => {
 			const t = sum[type];
 			const m = expected[type];
 			const off = Math.abs(t - m) > 0.02 * m;
-			if (off) problems.push(`${r.task}/${r.arm}/${r.rep}: ${type} off`);
+			if (off) problems.push(`${name(r)}: ${type} off`);
 			const pct = m ? ((100 * (t - m)) / m).toFixed(1) : t ? "inf" : "0.0";
 			return `${type} ${t} vs ${m} (${pct}%)${off ? " OFF" : ""}`;
 		});
@@ -122,16 +161,24 @@ export function benchTokens(runDir: string) {
 		.filter((f) => f.endsWith("record.json"))
 		.sort()
 		.map((f) => {
-			const dir = join(runDir, dirname(f));
+			const result = join(runDir, dirname(f), "result.json");
 			return {
-				record: JSON.parse(readFileSync(join(dir, "record.json"), "utf8")),
-				result: parseResult(readFileSync(join(dir, "result.json"), "utf8")),
+				record: JSON.parse(readFileSync(join(runDir, f), "utf8")),
+				// A run that ended in an error has a record and no result.
+				result: existsSync(result)
+					? parseResult(readFileSync(result, "utf8"))
+					: undefined,
 			};
 		});
 	if (!runs.length) throw new Error(`${runDir} has no runs`);
 	const otel = join(runDir, "otel");
-	const lines = readdirSync(otel)
-		.filter((f) => /^otel.*\.jsonl$/.test(f))
-		.flatMap((f) => readFileSync(join(otel, f), "utf8").split("\n"));
-	return checkTokens(runs, lines);
+	const files = existsSync(otel)
+		? readdirSync(otel).filter((f) => /^otel.*\.jsonl$/.test(f))
+		: [];
+	return checkTokens(
+		runs,
+		Object.fromEntries(
+			files.map((f) => [f, readFileSync(join(otel, f), "utf8")]),
+		),
+	);
 }

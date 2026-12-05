@@ -65,6 +65,7 @@ const line = (
 			},
 		],
 	});
+const otel = (...lines: string[]) => ({ "otel.jsonl": lines.join("\n") });
 const matching = line([
 	{ tokens: [600, 150, 3000, 800] },
 	{ tokens: [400, 50, 2000, 0] },
@@ -73,7 +74,7 @@ const matching = line([
 test("telemetry that sums to modelUsage passes, and a permission-classifier request is left out", () => {
 	const r = checkTokens(
 		[{ record, result }],
-		[matching, line([{ source: "auto_mode", tokens: [99, 99, 99, 99] }])],
+		otel(matching, line([{ source: "auto_mode", tokens: [99, 99, 99, 99] }])),
 	);
 	assert.equal(r.ok, true, r.text);
 });
@@ -82,12 +83,12 @@ test("a mismatch over 2% in a token type fails, and 1% passes", () => {
 	const off = (input: number) =>
 		checkTokens(
 			[{ record, result }],
-			[
+			otel(
 				line([
 					{ tokens: [600, 150, 3000, 800] },
 					{ tokens: [input, 50, 2000, 0] },
 				]),
-			],
+			),
 		);
 	assert.equal(off(450).ok, false);
 	assert.match(off(450).text, /input 1050 vs 1000 \(5\.0%\) OFF/);
@@ -97,25 +98,28 @@ test("a mismatch over 2% in a token type fails, and 1% passes", () => {
 
 test("fake events from agent code fail the gate: an extra event, another session, or forged attributes", () => {
 	const extra = line([{ tokens: [100, 0, 0, 0] }]);
-	assert.equal(checkTokens([{ record, result }], [matching, extra]).ok, false);
+	assert.equal(
+		checkTokens([{ record, result }], otel(matching, extra)).ok,
+		false,
+	);
 	const stranger = line([{ session: "s9", tokens: [0, 0, 0, 0] }]);
-	const r = checkTokens([{ record, result }], [matching, stranger]);
+	const r = checkTokens([{ record, result }], otel(matching, stranger));
 	assert.equal(r.ok, false);
 	assert.match(r.text, /unknown session s9/);
 	const forged = line([{ tokens: [0, 0, 0, 0] }], { "bench.arm": "B" });
 	assert.match(
-		checkTokens([{ record, result }], [matching, forged]).text,
+		checkTokens([{ record, result }], otel(matching, forged)).text,
 		/bench attributes/,
 	);
 	const negative = line([{ tokens: [-5, 0, 0, 0] }]);
 	assert.equal(
-		checkTokens([{ record, result }], [matching, negative]).ok,
+		checkTokens([{ record, result }], otel(matching, negative)).ok,
 		false,
 	);
 });
 
 test("a run with no -p JSON fails the gate", () => {
-	const r = checkTokens([{ record, result: undefined }], [matching]);
+	const r = checkTokens([{ record, result: undefined }], otel(matching));
 	assert.equal(r.ok, false);
 	assert.match(r.text, /no -p JSON/);
 });
@@ -136,4 +140,51 @@ test("bench tokens reads every record and the rotated telemetry files too", () =
 		`${line([{ tokens: [400, 50, 2000, 0] }])}\n`,
 	);
 	assert.equal(benchTokens(dir).ok, true, benchTokens(dir).text);
+});
+
+test("a run with zero modelUsage or no counted api_request fails, as a 401 run does", () => {
+	const zero = { session_id: "s1", modelUsage: {} };
+	const r = checkTokens([{ record, result: zero }], otel());
+	assert.equal(r.ok, false);
+	assert.match(r.text, /FAIL t1\/A\/1: no usage/);
+	const onlyClassifier = otel(
+		line([{ source: "auto_mode", tokens: [1, 1, 1, 1] }]),
+	);
+	assert.match(
+		checkTokens([{ record, result }], onlyClassifier).text,
+		/FAIL t1\/A\/1: no api_request/,
+	);
+});
+
+test("two runs with the same session id fail", () => {
+	const r = checkTokens(
+		[
+			{ record, result },
+			{ record: { ...record, rep: 2 }, result },
+		],
+		otel(matching),
+	);
+	assert.equal(r.ok, false);
+	assert.match(r.text, /FAIL t1\/A\/2: session s1 is also t1\/A\/1/);
+});
+
+test("a malformed telemetry line fails with its file and line number", () => {
+	const r = checkTokens([{ record, result }], {
+		"otel.jsonl": `${matching}\n{"resourceLogs": [`,
+	});
+	assert.equal(r.ok, false);
+	assert.match(r.text, /FAIL otel.jsonl:2 malformed/);
+});
+
+test("a run that ended in an error, with no result.json, fails the gate", () => {
+	const dir = mkdtempSync(join(tmpdir(), "orca-tokens-"));
+	mkdirSync(join(dir, "t1", "A", "1"), { recursive: true });
+	mkdirSync(join(dir, "otel"));
+	writeFileSync(
+		join(dir, "t1", "A", "1", "record.json"),
+		JSON.stringify({ ...record, error: "docker run failed" }),
+	);
+	const r = benchTokens(dir);
+	assert.equal(r.ok, false);
+	assert.match(r.text, /no -p JSON/);
 });
