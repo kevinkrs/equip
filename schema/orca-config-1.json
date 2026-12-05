@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "providers": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "anthropic",
+          "openai",
+          "openai-compatible"
+        ]
+      }
+    },
+    "triageModel": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]+:.+$"
+    },
+    "harness": {
+      "type": "string",
+      "enum": [
+        "deepagents",
+        "model"
+      ]
+    },
+    "tiers": {
+      "type": "object",
+      "properties": {
+        "light": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]+:.+$"
+        },
+        "standard": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]+:.+$"
+        },
+        "strong": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]+:.+$"
+        },
+        "frontier": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]+:.+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "webSearch": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "maxUses": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        }
+      },
+      "additionalProperties": false
+    },
+    "tracing": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "exporter": {
+          "default": "otlp",
+          "type": "string",
+          "enum": [
+            "otlp",
+            "file"
+          ]
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

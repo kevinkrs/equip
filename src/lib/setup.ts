@@ -119,7 +119,7 @@ export const Setup = z
 			profileHash: z
 				.string()
 				.describe(
-					"sha256 of the stored project profile file, .triage/profile.json.",
+					"sha256 of the stored project profile file, .orca/profile.json.",
 				),
 		}),
 		assessment: OpenAssessment,

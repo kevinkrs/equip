@@ -1,55 +1,260 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import { MODEL_ID } from "./model";
+import { NAME } from "./name";
 
-const modelId = (fallback: string) =>
-	z
-		.string()
-		.regex(
-			MODEL_ID,
-			"must be provider:model-name, e.g. anthropic:claude-sonnet-5",
-		)
-		.default(fallback);
+export const CONFIG_FILE = `${NAME}.config.json`;
+
+const model = z
+	.string()
+	.regex(
+		MODEL_ID,
+		"must be provider:model-name, e.g. anthropic:claude-fable-5-2",
+	);
+const modelId = (fallback: string) => model.default(fallback);
+const harness = z.enum(["deepagents", "model"]);
+const maxUses = z.number().int().min(1).max(10);
 
 // Every setting a developer can change, read from the environment. .env.example documents each one.
 const Env = z.object({
-	TRIAGE_AGENT_MODEL: modelId("anthropic:claude-sonnet-5"),
-	TRIAGE_HARNESS: z.enum(["deepagents", "model"]).default("deepagents"),
-	TRIAGE_TRACE_FILE: z.string().optional(),
-	// The repository a ticket lands in. The CLI runs from inside it, so the working directory is the default.
-	TRIAGE_REPO: z.string().optional(),
-	TRIAGE_MODEL_LIGHT: modelId("anthropic:claude-haiku-5-5"),
-	TRIAGE_MODEL_STANDARD: modelId("anthropic:claude-sonnet-5-5"),
-	TRIAGE_MODEL_STRONG: modelId("anthropic:claude-opus-5-5"),
-	TRIAGE_MODEL_FRONTIER: modelId("anthropic:claude-fable-5-2"),
-	TRIAGE_WEB_SEARCH: z.enum(["true", "false"]).default("true"),
-	TRIAGE_WEB_SEARCH_MAX_USES: z.coerce.number().int().min(1).max(10).default(3),
+	// Unset, the triage runs on the frontier tier's model.
+	ORCA_AGENT_MODEL: model.optional(),
+	ORCA_HARNESS: harness.default("deepagents"),
+	ORCA_TRACE_FILE: z.string().optional(),
+	// The repository a ticket lands in. The CLI runs from inside it, so the git root of the working directory is the default.
+	ORCA_REPO: z.string().optional(),
+	ORCA_MODEL_LIGHT: modelId("anthropic:claude-haiku-5-5"),
+	ORCA_MODEL_STANDARD: modelId("anthropic:claude-sonnet-5-5"),
+	ORCA_MODEL_STRONG: modelId("anthropic:claude-opus-5-5"),
+	ORCA_MODEL_FRONTIER: modelId("anthropic:claude-fable-5-2"),
+	ORCA_WEB_SEARCH: z.enum(["true", "false"]).default("true"),
+	ORCA_WEB_SEARCH_MAX_USES: z.coerce.number().pipe(maxUses).default(3),
 });
 
-export function readConfig(env: Record<string, string | undefined>) {
+export const ENV_KEYS = Object.keys(Env.shape);
+
+const Tracing = z
+	.strictObject({
+		enabled: z.boolean(),
+		exporter: z.enum(["otlp", "file"]).default("otlp"),
+		file: z.string().min(1).optional(),
+	})
+	.refine((t) => (t.exporter === "file") === !!t.file, {
+		message:
+			"tracing.file is needed with the file exporter, and only read with it",
+		path: ["file"],
+	});
+
+// The team settings committed in orca.config.json. Unknown keys are refused, so no key or token can be committed in it.
+const TeamConfig = z.strictObject({
+	$schema: z.string().optional(),
+	providers: z
+		.array(z.enum(["anthropic", "openai", "openai-compatible"]))
+		.min(1)
+		.optional(),
+	triageModel: model.optional(),
+	harness: harness.optional(),
+	tiers: z
+		.strictObject({
+			light: model.optional(),
+			standard: model.optional(),
+			strong: model.optional(),
+			frontier: model.optional(),
+		})
+		.optional(),
+	webSearch: z
+		.strictObject({
+			enabled: z.boolean().optional(),
+			maxUses: maxUses.optional(),
+		})
+		.optional(),
+	// The OTLP endpoint is personal and stays in .env; the file only says whether the team traces, and how.
+	tracing: Tracing.optional(),
+});
+export type TeamConfig = z.output<typeof TeamConfig>;
+
+export const teamConfigJsonSchema = () =>
+	`${JSON.stringify(z.toJSONSchema(TeamConfig, { io: "input" }), null, 2)}\n`;
+
+export function repoRoot(
+	env: Record<string, string | undefined>,
+	cwd = process.cwd(),
+) {
+	if (env.ORCA_REPO) return env.ORCA_REPO;
+	try {
+		return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+			cwd,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+	} catch {
+		return cwd;
+	}
+}
+
+// A team trace file is relative to the repo root, so every member writes to the same place.
+export function readTeamConfig(repo: string): TeamConfig {
+	const path = join(repo, CONFIG_FILE);
+	if (!existsSync(path)) return {};
+	try {
+		const c = TeamConfig.parse(JSON.parse(readFileSync(path, "utf8")));
+		if (c.tracing?.file) c.tracing.file = resolve(repo, c.tracing.file);
+		return c;
+	} catch (e) {
+		const why =
+			e instanceof z.ZodError ? z.prettifyError(e) : (e as Error).message;
+		throw new Error(`${path}: ${why}`);
+	}
+}
+
+// Each team setting by its path in the file, with the variable that overrides it.
+const SETTINGS = [
+	["ORCA_AGENT_MODEL", "triageModel"],
+	["ORCA_HARNESS", "harness"],
+	["ORCA_MODEL_LIGHT", "tiers.light"],
+	["ORCA_MODEL_STANDARD", "tiers.standard"],
+	["ORCA_MODEL_STRONG", "tiers.strong"],
+	["ORCA_MODEL_FRONTIER", "tiers.frontier"],
+	["ORCA_WEB_SEARCH", "webSearch.enabled"],
+	["ORCA_WEB_SEARCH_MAX_USES", "webSearch.maxUses"],
+	["ORCA_TRACE_FILE", "tracing.file"],
+] as const;
+const at = (file: TeamConfig, path: string) =>
+	path
+		.split(".")
+		.reduce<unknown>(
+			(o, k) => (o as Record<string, unknown> | undefined)?.[k],
+			file,
+		);
+
+// Precedence per setting: the environment, then orca.config.json, then the built-in default.
+export function readConfig(
+	env: Record<string, string | undefined>,
+	file: TeamConfig = {},
+) {
+	const notices: string[] = [];
 	// A variable left empty, as in a fresh copy of .env.example, counts as not set.
-	const set = Object.fromEntries(
-		Object.keys(Env.shape).map((k) => [k, env[k] || undefined]),
+	const set: Record<string, string | undefined> = Object.fromEntries(
+		ENV_KEYS.flatMap((k) => (env[k] ? [[k, env[k]]] : [])),
 	);
-	const e = Env.parse(set);
+
+	// With a tracing block, the team decides which exporters run; a personal setting it turns off is noted and dropped.
+	const t = file.tracing;
+	const why =
+		t &&
+		(t.enabled
+			? `tracing.exporter is ${t.exporter}`
+			: "tracing.enabled is false");
+	const ignore = (k: string) =>
+		notices.push(
+			`note  ${k} from your environment is ignored: ${why} in ${CONFIG_FILE}.`,
+		);
+	const endpoint = [
+		"OTEL_EXPORTER_OTLP_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+	].find((k) => env[k]);
+	const otlpOn = !t || (t.enabled && t.exporter === "otlp");
+	const fileOn = !t || (t.enabled && t.exporter === "file");
+	if (endpoint && !otlpOn) ignore(endpoint);
+	if (set.ORCA_TRACE_FILE && !fileOn) {
+		ignore("ORCA_TRACE_FILE");
+		delete set.ORCA_TRACE_FILE;
+	}
+
+	const fromFile = SETTINGS.flatMap(([k, path]) => {
+		const v = at(file, path);
+		return v === undefined || (k === "ORCA_TRACE_FILE" && !fileOn)
+			? []
+			: [[k, path, String(v)] as const];
+	});
+	notices.unshift(
+		...fromFile
+			.filter(([k, , v]) => set[k] !== undefined && set[k] !== v)
+			.map(
+				([k, path, v]) =>
+					`note  ${k} from your environment overrides ${path} in ${CONFIG_FILE} (${set[k]} instead of ${v}).`,
+			),
+	);
+	if (Object.keys(env).some((k) => k.startsWith("TRIAGE_") && env[k]))
+		notices.push(
+			"warning  TRIAGE_* is no longer read; rename to ORCA_* (see .env.example).",
+		);
+	if (t?.enabled && t.exporter === "otlp" && !endpoint)
+		notices.push(
+			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,
+		);
+
+	const e = Env.parse({
+		...Object.fromEntries(fromFile.map(([k, , v]) => [k, v])),
+		...set,
+	});
+	const agentModel = e.ORCA_AGENT_MODEL ?? e.ORCA_MODEL_FRONTIER;
+	const models = {
+		light: e.ORCA_MODEL_LIGHT,
+		standard: e.ORCA_MODEL_STANDARD,
+		strong: e.ORCA_MODEL_STRONG,
+		frontier: e.ORCA_MODEL_FRONTIER,
+	};
+
+	// The team's providers are a guardrail, like a no-cloud data policy, so they bind a personal env override too.
+	const providers = file.providers;
+	if (providers) {
+		const say = (why: string) => new Error(`${CONFIG_FILE}: ${why}`);
+		// An OpenAI-compatible endpoint is LangChain's openai provider with a base URL; without one, openai: goes to api.openai.com.
+		// LangChain reads OPENAI_API_BASE first, then OPENAI_BASE_URL.
+		if (
+			providers.includes("openai-compatible") &&
+			!providers.includes("openai") &&
+			[agentModel, ...Object.values(models)].some((id) =>
+				id.startsWith("openai:"),
+			) &&
+			!(env.OPENAI_API_BASE || env.OPENAI_BASE_URL)?.trim()
+		)
+			throw say(
+				"providers lists openai-compatible but not openai, so OPENAI_BASE_URL must be set",
+			);
+		const allowed = providers.map((p) =>
+			p === "openai-compatible" ? "openai" : p,
+		);
+		// An unset triage model is the frontier tier's, which is checked on its own row.
+		for (const [k, path] of SETTINGS.filter(([k]) => k.includes("MODEL"))) {
+			const id = e[k] as string | undefined;
+			if (id === undefined || allowed.some((p) => id.startsWith(`${p}:`)))
+				continue;
+			const from = set[k]
+				? k
+				: at(file, path) !== undefined
+					? path
+					: `${path} (default)`;
+			throw say(
+				`providers lists only ${providers.join(", ")}, but ${from} is ${id}`,
+			);
+		}
+	}
+
 	return {
-		agentModel: e.TRIAGE_AGENT_MODEL,
-		harness: e.TRIAGE_HARNESS,
-		traceFile: e.TRIAGE_TRACE_FILE,
-		repo: e.TRIAGE_REPO ?? process.cwd(),
-		models: {
-			light: e.TRIAGE_MODEL_LIGHT,
-			standard: e.TRIAGE_MODEL_STANDARD,
-			strong: e.TRIAGE_MODEL_STRONG,
-			frontier: e.TRIAGE_MODEL_FRONTIER,
-		},
+		agentModel,
+		harness: e.ORCA_HARNESS,
+		traceFile: e.ORCA_TRACE_FILE,
+		otlp: otlpOn && !!endpoint,
+		models,
 		// The search is Anthropic's hosted tool, run by the deep agent, so it needs both.
 		webSearch:
-			e.TRIAGE_WEB_SEARCH === "true" &&
-			e.TRIAGE_HARNESS === "deepagents" &&
-			e.TRIAGE_AGENT_MODEL.startsWith("anthropic:")
-				? { maxUses: e.TRIAGE_WEB_SEARCH_MAX_USES }
+			e.ORCA_WEB_SEARCH === "true" &&
+			e.ORCA_HARNESS === "deepagents" &&
+			agentModel.startsWith("anthropic:")
+				? { maxUses: e.ORCA_WEB_SEARCH_MAX_USES }
 				: undefined,
+		notices,
 	};
 }
 
-export const config = readConfig(process.env);
+const repo = repoRoot(process.env);
+export const config = {
+	...readConfig(process.env, readTeamConfig(repo)),
+	repo,
+};
+// Printed when the module loads, so once per process and before any other output.
+for (const n of config.notices) console.error(n);

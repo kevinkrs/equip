@@ -18,17 +18,15 @@ import {
 	type SpanExporter,
 	TracerProvider,
 } from "@opentelemetry/sdk-trace";
+import { config } from "./config";
 
-// Tracing is on only with an OTLP endpoint. The exporter reads the endpoint and OTEL_EXPORTER_OTLP_HEADERS itself.
+// config.ts decides whether OTLP runs. The exporter reads the endpoint and OTEL_EXPORTER_OTLP_HEADERS itself.
 export function startTracing(
-	env: Record<string, string | undefined>,
+	otlp: boolean,
 	exporter: SpanExporter = new OTLPTraceExporter(),
+	env: Record<string, string | undefined> = process.env,
 ) {
-	if (
-		!env.OTEL_EXPORTER_OTLP_ENDPOINT &&
-		!env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
-	)
-		return undefined;
+	if (!otlp) return undefined;
 	const provider = new TracerProvider({
 		resource: resourceFromAttributes({
 			"service.name": env.OTEL_SERVICE_NAME || "orca",
@@ -51,7 +49,7 @@ for (const v of [
 ])
 	process.env[v] = "false";
 
-const provider = startTracing(process.env);
+const provider = startTracing(config.otlp);
 
 // Sends the spans still queued. A tracing backend that is down never fails the triage.
 export const flushTracing = () =>
