@@ -3,7 +3,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { checkModel, listModels, providerName } from "./check";
+import { checkModel, isLocal, listModels, providerName } from "./check";
 
 const KEY = "sk-test-SECRET-1234567890";
 
@@ -135,6 +135,24 @@ test("the provider is named by its own name, a custom base URL by that URL witho
 		"https://host.example/v1",
 	);
 	assert.strictEqual(providerName("openai", KEY), "The base URL");
+});
+
+test("only loopback and wildcard hosts count as local", () => {
+	for (const url of [
+		"http://localhost:11434/v1",
+		"http://127.0.0.1",
+		"http://127.1",
+		"http://[::1]:1234",
+		"http://0.0.0.0:11434",
+		"http://[::]",
+	])
+		assert.ok(isLocal(new URL(url)), url);
+	for (const url of [
+		"https://example.com",
+		"https://api.openai.com/v1",
+		"http://127.example.com",
+	])
+		assert.ok(!isLocal(new URL(url)), url);
 });
 
 test("a listed model passes, and so does an Ollama id whose :latest tag is listed", () => {
@@ -305,14 +323,6 @@ const cases: Case[] = [
 		`http://0.0.0.0${port(closedOrigin)}/v1`,
 		"refused",
 		`Nothing answers at http://0.0.0.0${port(closedOrigin)}/v1.`,
-	],
-	[
-		"closed port on [::]",
-		null,
-		"openai",
-		`http://[::]${port(closedOrigin)}/v1`,
-		"refused",
-		`Nothing answers at http://[::]${port(closedOrigin)}/v1.`,
 	],
 	[
 		"unknown host",

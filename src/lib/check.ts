@@ -48,7 +48,7 @@ export function providerName(provider: Provider, baseUrl?: string) {
 	return url === p.base ? p.label : url;
 }
 
-const isLocal = (url: URL) =>
+export const isLocal = (url: URL) =>
 	["localhost", "[::1]", "0.0.0.0", "[::]"].includes(url.hostname) ||
 	/^127(\.\d+){3}$/.test(url.hostname);
 
