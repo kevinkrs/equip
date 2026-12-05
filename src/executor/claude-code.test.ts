@@ -2,7 +2,7 @@ import assert from "node:assert";
 import { test } from "node:test";
 import { applyRuleset } from "#/lib/agent";
 import { type Assessment, parseSetup, SETUP_SCHEMA } from "#/lib/setup";
-import { planRun } from "./claude-code";
+import { planRun, planWorker } from "./claude-code";
 
 const models = {
 	light: "anthropic:claude-haiku-5-5",
@@ -305,7 +305,7 @@ test("tier-only runs one worker at the work stage's highest tier and nothing els
 	assert.equal(at("--model"), "claude-opus-5-5");
 	assert.equal(at("--tools"), "Read,Grep,Glob,Edit,Write,Bash");
 	assert.equal(at("--max-turns"), "40");
-	// D-024 separates routing from process: the same role line for every ticket, and the ticket alone.
+	// The tier-only arm separates routing from process: the same role line for every ticket, and the ticket alone.
 	const prompt = work.files[at("--append-system-prompt-file")];
 	assert.equal(
 		prompt,
@@ -394,4 +394,66 @@ test("each process carries its run, stage, agent and setup hash for the trace", 
 		"orca.run_id=2026-12-05T10%3A00,orca.stage=work,orca.agent_id=work-1,orca.setup_hash=h1",
 	);
 	assert.ok(!("CLAUDE_CODE_OAUTH_TOKEN" in plan[0].env));
+});
+
+const worker = {
+	stage: "work",
+	agent: "bench",
+	model: "claude-sonnet-5-5",
+	tools: ["Read", "Edit"],
+	maxTurns: 7,
+	prompt: "Arm B process",
+	task: "Fix it",
+	cwd: "/repo",
+	runDir: "/bench",
+	configDir: "/home/agent/.claude-bench",
+	attributes: { "bench.arm": "B", "bench.task": "t 1" },
+};
+
+test("planWorker builds one isolated claude -p process from a model, prompt, caps and paths", () => {
+	const p = planWorker(worker);
+	assert.deepEqual(p.argv, [
+		"-p",
+		"--output-format",
+		"json",
+		"--model",
+		"claude-sonnet-5-5",
+		"--tools",
+		"Read,Edit",
+		"--max-turns",
+		"7",
+		"--settings",
+		"/bench/settings/bench.json",
+		"--setting-sources=",
+		"--strict-mcp-config",
+		"--permission-mode",
+		"dontAsk",
+		"--append-system-prompt-file",
+		"/bench/prompts/bench.md",
+	]);
+	assert.deepEqual(p.env, {
+		CLAUDE_CONFIG_DIR: "/home/agent/.claude-bench",
+		CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+		OTEL_RESOURCE_ATTRIBUTES: "bench.arm=B,bench.task=t%201",
+	});
+	assert.deepEqual(p.files, {
+		"/bench/settings/bench.json":
+			'{\n  "permissions": {\n    "allow": [\n      "Read",\n      "Edit"\n    ]\n  }\n}\n',
+		"/bench/prompts/bench.md": "Arm B process\n",
+	});
+	assert.equal(p.cwd, "/repo");
+	assert.equal(p.stdin, "Fix it");
+	assert.deepEqual(Object.keys(planWorker({ ...worker, prompt: null }).files), [
+		"/bench/settings/bench.json",
+	]);
+});
+
+test("planWorker refuses an agent id that could escape a file path", () => {
+	for (const agent of ["../x", "a/b", "A", ""])
+		assert.throws(() => planWorker({ ...worker, agent }), /agent id/);
+});
+
+test("planWorker encodes resource attribute keys as well as values", () => {
+	const p = planWorker({ ...worker, attributes: { "a=b,c": "d=e,f" } });
+	assert.equal(p.env.OTEL_RESOURCE_ATTRIBUTES, "a%3Db%2Cc=d%3De%2Cf");
 });
