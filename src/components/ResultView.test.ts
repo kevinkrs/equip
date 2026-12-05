@@ -102,13 +102,16 @@ test("at hardness 1 every driver sets the score", () => {
 	);
 });
 
-test("the lighter text follows the score, not an empty target list", () => {
-	assert.notStrictEqual(
+test("the lighter text follows the score, not the target list", () => {
+	assert.strictEqual(
 		lighterText({ score: 4, lighter: [] }),
-		"Hardness 1 is the lowest level.",
+		"The ruleset names no target that would bring hardness below 4.",
 	);
 	assert.strictEqual(
-		lighterText({ score: 1, lighter: [] }),
+		lighterText({
+			score: 1,
+			lighter: [{ driver: "risk", now: 1, target: 0 }],
+		}),
 		"Hardness 1 is the lowest level.",
 	);
 });
