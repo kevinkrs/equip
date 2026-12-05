@@ -40,20 +40,6 @@ test("a malformed setting stops the app with its name", () => {
 	);
 });
 
-test("the starter's DEEPAGENT_MODEL is used when TRIAGE_AGENT_MODEL is not set", () => {
-	assert.equal(
-		readConfig({ DEEPAGENT_MODEL: "openai:local" }).agentModel,
-		"openai:local",
-	);
-	assert.equal(
-		readConfig({
-			DEEPAGENT_MODEL: "openai:local",
-			TRIAGE_AGENT_MODEL: "ollama:qwen",
-		}).agentModel,
-		"ollama:qwen",
-	);
-});
-
 test("the plain model harness has no web search", () => {
 	const c = readConfig({
 		TRIAGE_HARNESS: "model",

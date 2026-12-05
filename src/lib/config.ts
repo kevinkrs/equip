@@ -26,8 +26,6 @@ export function readConfig(env: Record<string, string | undefined>) {
 	const set = Object.fromEntries(
 		Object.keys(Env.shape).map((k) => [k, env[k] || undefined]),
 	);
-	// The setting's earlier name still works.
-	set.TRIAGE_AGENT_MODEL ??= env.DEEPAGENT_MODEL || undefined;
 	const e = Env.parse(set);
 	return {
 		agentModel: e.TRIAGE_AGENT_MODEL,
