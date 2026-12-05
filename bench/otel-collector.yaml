@@ -8,6 +8,10 @@ receivers:
 exporters:
   file:
     path: /out/otel.jsonl
+    # Rotated files are otel-<time>-size.jsonl next to it; max_backups 0 keeps all of them for the tokens gate.
+    rotation:
+      max_megabytes: 200
+      max_backups: 0
 
 service:
   pipelines:
