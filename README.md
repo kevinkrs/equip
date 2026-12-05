@@ -48,12 +48,12 @@ bun ~/code/triage/src/cli.ts triage "<link or text>" # triage a ticket against t
 
 - **The project profile** is a plain scan of the repository, no model call: stack, package manager, dependencies, areas with their file and test counts, test commands, and agent docs such as `AGENTS.md` or `CLAUDE.md`. It is stored in the project as `.triage/profile.json`, built on the first triage if missing, and meant to be committed so the team reuses it.
 - **Settings** come from the `.env` in the project's directory. `TRIAGE_REPO` points at another directory if needed.
-- **The web app only monitors.** With `VITE_CONVEX_URL` set, each triage from the CLI also appears on the canvas.
+- **The web app** shows every triage on its canvas and can start one. A triage started on the canvas runs against the directory the dev server runs from, or `TRIAGE_REPO`. With `VITE_CONVEX_URL` set, each triage from the CLI also appears on the canvas.
 - **Per work package,** the triage estimates the files it changes, the areas it likely touches, and the hours a developer would need. These are the signals the research finds best at predicting agent success. They are recorded and not used by the rules.
 
 ## Configuration
 
-Every setting is an environment variable, documented in `.env.example` and validated in `src/lib/config.ts`. A malformed value stops the app and names the variable.
+Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; a malformed value stops the app and names the variable. The provider, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
 
 | Setting | What it controls | Default |
 |---|---|---|
@@ -64,8 +64,8 @@ Every setting is an environment variable, documented in `.env.example` and valid
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Key and endpoint of the provider | the provider's own API |
 | `TRIAGE_WEB_SEARCH`, `TRIAGE_WEB_SEARCH_MAX_USES` | Whether the triage may search the web, and how often per model call | `true`, `3` |
 | `TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER` | Which model each tier of the proposed setup stands for | `haiku`, `sonnet`, `opus`, `fable` |
-| `LANGSMITH_*` | Optional LangSmith tracing: key, endpoint, workspace, agent and environment | EU endpoint, agent `test`, environment `local` |
-| `VITE_CONVEX_URL` | Where the triaged tickets are stored | none, required |
+| `LANGSMITH_*` | Optional LangSmith tracing: key, endpoint, workspace, agent and environment | none in code; `.env.example` suggests the EU endpoint, agent `test`, environment `local` |
+| `VITE_CONVEX_URL` | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
 
 Rules pick a tier, not a model, so a team on another provider, or a mix of providers, only changes the tier settings. The web search is Anthropic's hosted tool and is switched off automatically when `TRIAGE_AGENT_MODEL` is not an `anthropic:` model.
 

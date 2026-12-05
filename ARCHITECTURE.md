@@ -20,7 +20,7 @@ flowchart LR
 
 ### Triage (Built)
 
-A triage has four steps, each a named run in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts`; the web app only monitors.
+A triage has four steps, each a named run in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the directory the dev server runs from, or `TRIAGE_REPO`.
 
 1. **`fetch_asana_ticket`** turns a link into the ticket's name and description. The Asana tasks are mock data; plain text is passed through.
 2. **`load_project_profile`** reads the project profile from `.triage/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
@@ -56,7 +56,7 @@ A full-screen canvas with the chain of agents, floating windows for the input an
 
 ### Configuration (Built)
 
-Every setting is an environment variable, documented in `.env.example` and validated in `src/lib/config.ts`.
+Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; the provider, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
 
 - **The triage model** (`TRIAGE_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
 - **The harness** (`TRIAGE_HARNESS`): the Deep Agents harness, or one plain model call.

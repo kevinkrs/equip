@@ -2,7 +2,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../convex/_generated/api";
 import type { triage } from "./agent";
 
-// Records a triage for the web app, which only monitors. The ticket is stored first, so the app shows it while it is assessed.
+// Records a triage for the web app. The ticket is stored first, so the app shows it while it is assessed.
 export async function recordTriage(
 	convexUrl: string,
 	text: string,
