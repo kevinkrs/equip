@@ -2,11 +2,7 @@
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { triage } from "./lib/agent";
-import { config } from "./lib/config";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
-import { recordTriage } from "./lib/store";
-import { flushTracing } from "./lib/tracing";
 
 // Runs from inside the project a ticket lands in, as orca after bun link, or as bun <this repo>/src/cli.ts:
 //   orca profile                                 build or refresh the project profile
@@ -15,6 +11,7 @@ import { flushTracing } from "./lib/tracing";
 // With VITE_CONVEX_URL set, the result also shows in the web app.
 const usage =
 	"Usage: orca profile | orca triage [--] <ticket link or text> [--out <file>]";
+const { config } = await import("./lib/settings");
 const args = (() => {
 	try {
 		return parseArgs({
@@ -36,6 +33,9 @@ if (command === "profile" && !rest.length && out === undefined) {
 		`Wrote ${resolve(config.repo, PROFILE_PATH)}: ${p.name}, ${p.files} files, ${p.areas.length} areas, ${p.tests.files} test files.`,
 	);
 } else if (command === "triage" && rest.length && out !== "") {
+	const { triage } = await import("./lib/agent");
+	const { recordTriage } = await import("./lib/store");
+	const { flushTracing } = await import("./lib/tracing");
 	const input = rest.join(" ");
 	const run = () => triage(input, config.repo);
 	const url = process.env.VITE_CONVEX_URL;

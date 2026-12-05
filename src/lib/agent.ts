@@ -4,9 +4,9 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { createDeepAgent } from "deepagents";
 import { initChatModel, toolStrategy } from "langchain";
 import { taskGid, taskUrl, ticketText } from "./asana";
-import { config } from "./config";
 import { modelName } from "./model";
 import { loadProfile, profileText } from "./profile";
+import { config } from "./settings";
 import {
 	type Agent,
 	Assessment,
