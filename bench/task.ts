@@ -49,7 +49,8 @@ export const isExcluded = (id: string) =>
 	excludedPrs.includes(Number(id.match(/^actual-(\d+)$/)?.[1]));
 
 const isTestPath = (path: string) =>
-	/\.(test|spec)\.[cm]?[jt]sx?$/.test(path) || /(^|\/)__tests__\//.test(path);
+	/\.(test|spec)\.[cm]?[jt]sx?$|\.snap$/.test(path) ||
+	/(^|\/)(__tests__|__snapshots__|__mocks__)\//.test(path);
 
 const filesOf = (diff: string) =>
 	diff

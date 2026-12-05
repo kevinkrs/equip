@@ -61,6 +61,17 @@ test("a PR diff splits into source and test patches by file path", () => {
 	assert.deepStrictEqual(splitPatch(""), { source: "", test: "" });
 });
 
+test("snapshots and mocks go into the test patch", () => {
+	const src = fileDiff("src/a.ts");
+	const snap = fileDiff("src/__snapshots__/a.test.ts.snap");
+	const mock = fileDiff("src/__mocks__/fs.ts");
+	const loose = fileDiff("src/a.snap");
+	assert.deepStrictEqual(splitPatch(src + snap + mock + loose), {
+		source: src,
+		test: snap + mock + loose,
+	});
+});
+
 test("pytest -rA summary lines give each test's outcome, xfail counting as a pass", () => {
 	const log = [
 		"tests/t.py::test_a PASSED",
