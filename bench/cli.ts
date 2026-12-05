@@ -79,8 +79,9 @@ const ensureImage = (t: Task) => {
 
 const DEFAULT_TIMEOUT = 600;
 // spawnSync blocks the event loop, so a SIGINT is handled at the next yield, after the
-// running container has finished and its finally has removed it.
-process.on("SIGINT", () => process.exit(130));
+// running container has finished and its finally has removed it. Only gold and import
+// register this: sandbox-check has its own handler that tears the sandbox down.
+const exitOnSigint = () => process.on("SIGINT", () => process.exit(130));
 const yieldToSignals = () => new Promise((r) => setImmediate(r));
 
 /**
@@ -251,6 +252,7 @@ const [command, ...rest] = args?.positionals ?? [];
 
 try {
 	if (command === "gold" && !rest.length) {
+		exitOnSigint();
 		const want = args?.values.tasks?.split(",").filter(Boolean);
 		const all = loadTasks();
 		const unknown = want?.filter((id) => !all.some((t) => t.id === id)) ?? [];
@@ -271,6 +273,7 @@ try {
 		/^\d+$/.test(rest[1] ?? "") &&
 		rest.length === 2
 	) {
+		exitOnSigint();
 		await importActual(rest[1]);
 	} else if (command === "sandbox-check" && !rest.length) {
 		await import("./sandbox-check");
