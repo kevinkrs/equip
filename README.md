@@ -8,7 +8,7 @@ The Asana tasks are mock data in `src/lib/asana.ts`; no Asana account is called.
 flowchart TD
     U([Asana link or task description]) --> F
 
-    subgraph T [triage: one LangSmith trace]
+    subgraph T [triage: one OpenTelemetry trace]
         F[fetch_asana_ticket<br/>tool: the task's name and description]
         S[assess_ticket<br/>deep agent, may search the web:<br/>risk and clarity 1 to 5, what a mistake could damage,<br/>work packages with complexity and dependencies]
         R{apply_ruleset v5<br/>tool: fixed rules, every decision records<br/>its rule, its reason and what would make it lighter}
@@ -29,9 +29,9 @@ flowchart TD
     TE --> V[Review<br/>V1 review loop: risk 4+<br/>V2 one review: otherwise<br/>V3 security review: money, auth, personal data]
 
     V --> OUT[Output: hardness 1 to 5 with its drivers,<br/>the setup as steps and agents, the decisions]
-    OUT --> M[(Trace metadata<br/>hardness, pattern, setup, rules, advisor, orchestrator,<br/>workers per model, testers, reviewers, risk, clarity)]
-    M --> D[LangSmith dashboard<br/>runs, tokens and time per hardness and setup]
-    B([Button: Setup was too light]) -->|feedback setup_too_light| D
+    OUT --> M[(orca.* attributes on the triage span<br/>hardness, pattern, setup, rules, advisor, orchestrator,<br/>workers per model, testers, reviewers, risk, clarity)]
+    M --> D[Any OTLP backend<br/>Phoenix, Langfuse, LangSmith]
+    B([Button: Setup was too light]) -->|feedback setup_too_light| LS[LangSmith]
 ```
 
 The model only assesses. The setup always comes from the rules in `src/lib/agent.ts`, so a decision can never deviate from the ruleset, and the trace names every rule that fired.
@@ -58,7 +58,7 @@ A triage prints, and with `--out` writes, one JSON document of schema `orca.setu
 
 ## Configuration
 
-Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; a malformed value stops the app and names the variable. The provider, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
+Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; a malformed value stops the app and names the variable. The provider, OpenTelemetry, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
 
 | Setting | What it controls | Default |
 |---|---|---|
@@ -69,15 +69,19 @@ Every setting is an environment variable, documented in `.env.example`. The `TRI
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` | Key and endpoint of the provider | the provider's own API |
 | `TRIAGE_WEB_SEARCH`, `TRIAGE_WEB_SEARCH_MAX_USES` | Whether the triage may search the web, and how often per model call | `true`, `3` |
 | `TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER` | Which model each tier of the proposed setup stands for, as `provider:model-name` | `anthropic:claude-haiku-5-5`, `anthropic:claude-sonnet-5-5`, `anthropic:claude-opus-5-5`, `anthropic:claude-fable-5-2` |
-| `LANGSMITH_*` | Optional LangSmith tracing: key, endpoint, workspace, agent and environment | none in code; `.env.example` suggests the EU endpoint, agent `test`, environment `local` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Where the triage sends its trace, over OTLP HTTP/protobuf. Tracing is off while neither is set | off |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the OTLP backend, e.g. its API key, as `key=value` pairs | none |
+| `LANGSMITH_*` | The "Setup was too light" feedback: key, endpoint, workspace, agent and environment | none in code; `.env.example` suggests the EU endpoint, agent `test`, environment `local` |
 | `VITE_CONVEX_URL` | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
 
 Rules pick a tier, not a model, so a team on another provider, or a mix of providers, only changes the tier settings. The web search is Anthropic's hosted tool and is switched off automatically when `TRIAGE_AGENT_MODEL` is not an `anthropic:` model.
 
 ### Two ways to run it
 
-- **Local and tool-agnostic:** `TRIAGE_HARNESS=model`, `LANGSMITH_TRACING=false` and, if wanted, `TRIAGE_TRACE_FILE=triage.jsonl`. The triage is one model call, nothing leaves for LangSmith, and each result is a JSON line any tracing or logging system can ingest.
-- **LangChain stack:** `TRIAGE_HARNESS=deepagents` with the `LANGSMITH_*` settings. The assessment runs in the Deep Agents harness, can search the web, and every step is traced to LangSmith. The "Setup was too light" feedback needs this mode.
+- **Local and tool-agnostic:** `TRIAGE_HARNESS=model` and, if wanted, `TRIAGE_TRACE_FILE=triage.jsonl`. The triage is one model call, and each result is a JSON line any tracing or logging system can ingest.
+- **LangChain stack:** `TRIAGE_HARNESS=deepagents`. The assessment runs in the Deep Agents harness and can search the web.
+
+Either way, with `OTEL_EXPORTER_OTLP_ENDPOINT` set the triage writes one OpenTelemetry trace: a span per step, and a span per model call and tool run with the OTel GenAI attributes (model, provider, tokens). Message content is never put on a span, since tickets can hold personal data. A local Phoenix needs no account: `docker run -p 6006:6006 -e PHOENIX_ENABLE_AUTH=false arizephoenix/phoenix:version-22.1.0` (Phoenix 22 turns authentication on by default), then `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:6006`.
 
 On the same ticket the plain call used 1,496 input tokens and the Deep Agents harness 7,130.
 
