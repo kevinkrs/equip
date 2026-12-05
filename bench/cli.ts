@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
 	actualImage,
@@ -185,7 +185,12 @@ const importActual = (pr: string) => {
 			`#${pr}: tests must sit in one known package, got ${[...pkgs]}`,
 		);
 	const files = testFiles.map((f) => f.slice(`packages/${pkg}/`.length));
-	// The linked issue is the closest thing to a ticket; without one, the PR text stands in.
+	// A PR body describes the fix, so only a linked issue may seed the statement, and a
+	// statement already in the manifest (written by hand) is kept on re-import.
+	const file = `${TASKS_DIR}${id}.json`;
+	const kept = existsSync(file)
+		? TaskSchema.parse(JSON.parse(readFileSync(file, "utf8"))).problem_statement
+		: "";
 	const issues = JSON.parse(
 		must([
 			"gh",
@@ -198,15 +203,21 @@ const importActual = (pr: string) => {
 		title: string;
 		body: string;
 	}[];
-	const text = issues.length
-		? issues.map((i) => `${i.title}\n\n${i.body}`).join("\n\n")
-		: `${meta.title}\n\n${meta.body ?? ""}`;
+	const statement =
+		kept ||
+		issues
+			.map((i) => `${i.title}\n\n${i.body}`)
+			.join("\n\n")
+			.replace(/<!--[\s\S]*?-->/g, "")
+			.trim();
+	if (!statement)
+		console.error(`${id}: no linked issue; write problem_statement by hand`);
 	const draft: Task = {
 		id,
 		source: "actual",
 		repo,
 		base_commit: meta.base.sha,
-		problem_statement: text.replace(/<!--[\s\S]*?-->/g, "").trim(),
+		problem_statement: statement,
 		gold_patch: source,
 		test_patch: test,
 		fail_to_pass: ["pending"],
