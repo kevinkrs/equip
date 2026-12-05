@@ -8,6 +8,7 @@ import {
 	readFileSync,
 	realpathSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -195,4 +196,26 @@ test("an existing .env that is not ignored gets its .gitignore line and mode 600
 	assert.equal(readFileSync(join(root, ".env"), "utf8"), "FOO=1\n");
 	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
 	assert.ok(upToDate(planFiles(root, answers())));
+});
+
+test("a symlinked .env or orca.config.json is refused, naming the keys and the link target", () => {
+	const root = gitRepo();
+	const outside = realpathSync(mkdtempSync(join(tmpdir(), "init-out-")));
+	writeFileSync(join(outside, "env"), "FOO=1\n");
+	symlinkSync(join(outside, "env"), join(root, ".env"));
+	assert.throws(
+		() => planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } })),
+		{
+			message: `failed  .env is a symlink, so orca init won't write through it.\nWriting through a link could change a file outside this repo.\nAdd ANTHROPIC_API_KEY to ${join(outside, "env")} yourself, or replace the link with a file.`,
+		},
+	);
+	assert.doesNotThrow(() => planFiles(root, answers()));
+
+	const other = gitRepo();
+	writeFileSync(join(outside, "config.json"), "{}");
+	symlinkSync(join(outside, "config.json"), join(other, "orca.config.json"));
+	assert.throws(() => planFiles(other, answers()), {
+		message: `failed  orca.config.json is a symlink, so orca init won't write through it.\nWriting through a link could change a file outside this repo.\nAdd the config to ${join(outside, "config.json")} yourself, or replace the link with a file.`,
+	});
+	assert.equal(readFileSync(join(outside, "env"), "utf8"), "FOO=1\n");
 });

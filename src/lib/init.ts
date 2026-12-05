@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
+	lstatSync,
 	mkdtempSync,
 	readFileSync,
+	readlinkSync,
 	renameSync,
 	rmSync,
 	statSync,
@@ -11,6 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_FILE, type TeamConfig } from "./config";
+import { NAME } from "./name";
 
 export type Tiers<T = string> = {
 	light: T;
@@ -94,6 +97,23 @@ function updateEnv(
 
 export type Plan = ReturnType<typeof planFiles>;
 
+// What init refuses to do; its message is the copy to print.
+export class Refusal extends Error {}
+
+const isLink = (path: string) =>
+	!!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink();
+// A link could point outside the repo, so init never writes through one.
+function refuseLink(path: string, name: string, what: string) {
+	if (!isLink(path)) return;
+	throw new Refusal(
+		[
+			`failed  ${name} is a symlink, so ${NAME} init won't write through it.`,
+			"Writing through a link could change a file outside this repo.",
+			`Add ${what} to ${readlinkSync(path)} yourself, or replace the link with a file.`,
+		].join("\n"),
+	);
+}
+
 // Everything init would write, in memory; nothing touches the disk until writeFiles.
 export function planFiles(root: string, a: Answers) {
 	const configPath = join(root, CONFIG_FILE);
@@ -117,7 +137,17 @@ export function planFiles(root: string, a: Answers) {
 	const env = updateEnv(envBefore ?? "", a.env, a.localKey);
 	// An existing .env with a looser mode is rewritten too, so it ends at 600.
 	const loose =
-		envBefore !== undefined && (statSync(envPath).mode & 0o777) !== 0o600;
+		envBefore !== undefined &&
+		!isLink(envPath) &&
+		(statSync(envPath).mode & 0o777) !== 0o600;
+	if (old === undefined || diff.length)
+		refuseLink(configPath, CONFIG_FILE, "the config");
+	if (env.changes.length)
+		refuseLink(
+			envPath,
+			".env",
+			env.changes.map((c) => c.split(" ")[1].split("=")[0]).join(", "),
+		);
 	const ignored = git(root, "check-ignore", "-q", ".env");
 	const gitignorePath = join(root, ".gitignore");
 	const gitignoreBefore = read(gitignorePath);
