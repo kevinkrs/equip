@@ -11,6 +11,7 @@ import {
 } from "./check";
 import {
 	CONFIG_FILE,
+	openaiBase,
 	readConfig,
 	readTeamConfig,
 	repoRoot,
@@ -283,7 +284,7 @@ export async function runInit(
 			);
 
 		// Detect keys and local servers, to preselect.
-		const envBase = env.OPENAI_BASE_URL || env.OPENAI_API_BASE || undefined;
+		const envBase = openaiBase(env);
 		const found = (
 			await Promise.all(
 				(o.localServers ?? LOCAL_SERVERS).map(async ([name, url]) =>
@@ -420,56 +421,43 @@ export async function runInit(
 				"OpenAI and an OpenAI-compatible endpoint can't be used together: both go through OPENAI_BASE_URL.",
 			);
 
-		// Keys, each checked live.
+		// Keys, each checked live. A local server may need no key.
 		const set: Record<string, string> = {};
 		let localKey = false;
 		const lists: Partial<Record<"anthropic" | "openai", ModelList>> = {};
-		const check = async (p: Choice, key: string, baseUrl?: string) => {
-			const provider = p === "anthropic" ? "anthropic" : "openai";
-			const slow = setTimeout(
-				() => say(`Checking key with ${providerName(provider, baseUrl)}…`),
-				300,
-			);
-			const r = await listModels({ provider, key, baseUrl });
-			clearTimeout(slow);
-			return r;
-		};
 		let compatBase: string | undefined;
 		for (const p of providers) {
-			const keyVar = KEY_VAR[p];
-			if (p === "openai-compatible") {
-				const base = defaultBase;
-				const key = env.OPENAI_API_KEY || "";
-				if (!skip) {
-					const r = await check(p, key, base);
-					if (!r.ok) throw fail(failure(r, p));
-					lists.openai = r;
-					say(
-						`ok  ${key ? "Key works with" : "Connected to"} ${r.name} (${r.ids.length} models available).`,
-					);
-				}
-				compatBase = base;
-				if (base !== envBase) set.OPENAI_BASE_URL = base;
+			const local = p === "openai-compatible";
+			const key = env[KEY_VAR[p]] || "";
+			if (!key && !local)
+				throw new Exit(
+					2,
+					`failed  ${KEY_VAR[p]} is not set. With --yes, keys come only from your environment.`,
+				);
+			const provider = p === "anthropic" ? "anthropic" : "openai";
+			const baseUrl =
+				p === "anthropic"
+					? env.ANTHROPIC_BASE_URL
+					: local
+						? defaultBase
+						: envBase;
+			if (!skip) {
+				const slow = setTimeout(
+					() => say(`Checking key with ${providerName(provider, baseUrl)}…`),
+					300,
+				);
+				const r = await listModels({ provider, key, baseUrl });
+				clearTimeout(slow);
+				if (!r.ok) throw fail(failure(r, p));
+				lists[provider] = r;
+				say(
+					`ok  ${key ? "Key works with" : "Connected to"} ${r.name} (${r.ids.length} models available).`,
+				);
+			}
+			if (local) {
+				compatBase = baseUrl;
+				if (baseUrl !== envBase) set.OPENAI_BASE_URL = baseUrl as string;
 				localKey = !key;
-			} else {
-				const key = env[keyVar];
-				if (!key)
-					throw new Exit(
-						2,
-						`failed  ${keyVar} is not set. With --yes, keys come only from your environment.`,
-					);
-				if (!skip) {
-					const r = await check(
-						p,
-						key,
-						p === "anthropic" ? env.ANTHROPIC_BASE_URL : envBase,
-					);
-					if (!r.ok) throw fail(failure(r, p));
-					lists[p] = r;
-					say(
-						`ok  Key works with ${r.name} (${r.ids.length} models available).`,
-					);
-				}
 			}
 		}
 
@@ -485,17 +473,11 @@ export async function runInit(
 				(providers.length === 1 || /^claude/.test(id));
 			return `${anthropic ? "anthropic" : "openai"}:${id}`;
 		};
-		const checkId = (id: string) => {
-			const p = id.startsWith("anthropic:") ? "anthropic" : "openai";
-			if (!providers.some((c) => c.startsWith(p)))
-				return `failed  ${id} is not served by ${providers.join(", ")}.\nType a model id of one of them.`;
-			const list = lists[p];
-			const r = list && checkModel(list, id);
-			return r && !r.ok ? failure(r, p) : undefined;
-		};
+		// A model id must be in its provider's list; a provider outside the list is refused later by readConfig.
 		const settle = (id: string) => {
-			const bad = checkId(id);
-			if (bad) throw fail(bad);
+			const p = id.startsWith("anthropic:") ? "anthropic" : "openai";
+			const r = lists[p] && checkModel(lists[p], id);
+			if (r && !r.ok) throw fail(failure(r, p));
 			return id;
 		};
 		// Each hosted provider's preset; an OpenAI tier none of whose candidates is listed stays empty.
@@ -548,15 +530,13 @@ export async function runInit(
 			tiers[t as keyof Tiers] = qualify(id as string);
 		const missing = TIERS.filter((t) => !tiers[t]);
 		if (missing.length)
-			throw new Exit(
-				1,
-				[
-					...missing.map(
+			throw fail(
+				missing
+					.map(
 						(t) =>
-							`failed  The OpenAI key lists no model for the ${t} tier (tried ${OPENAI_CANDIDATES[t].join(", ")}).\nPass one with --tier ${t}=<id>.`,
-					),
-					"Nothing was written.",
-				].join("\n"),
+							`failed  No ${t} model available to this key. Pass --tier ${t}=<id>.`,
+					)
+					.join("\n"),
 			);
 		for (const t of TIERS) settle(tiers[t] as string);
 		const tiersLabel = TIERS.some((t) => tiers[t] !== base[t])

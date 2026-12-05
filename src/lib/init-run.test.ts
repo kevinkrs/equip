@@ -415,9 +415,9 @@ test("with --yes, an OpenAI tier with no listed candidate exits 1 and names the 
 	assert.equal(r.code, 1);
 	assert.match(
 		r.err,
-		/^failed {2}The OpenAI key lists no model for the standard tier \(tried gpt-5\.4-mini, gpt-6-luna\)\.\nPass one with --tier standard=<id>\.\n/,
+		/^failed {2}No standard model available to this key\. Pass --tier standard=<id>\.\nfailed {2}No strong model available to this key\. Pass --tier strong=<id>\.\nfailed {2}No frontier model available to this key\. Pass --tier frontier=<id>\.\nNothing was written\.\n$/,
 	);
-	assert.doesNotMatch(r.err, /light tier/);
+	assert.doesNotMatch(r.err, /No light model/);
 	assert.match(r.err, /Nothing was written\.\n$/);
 	assert.deepEqual(files(r.root), [".git"]);
 });
@@ -606,4 +606,12 @@ test("a symlinked .env is refused with exit 1 and nothing written", async () => 
 	);
 	assert.deepEqual(files(root), [".env", ".git"]);
 	assert.equal(readFileSync(join(outside, "env"), "utf8"), "");
+});
+
+test("init checks the OpenAI base URL LangChain reads first, OPENAI_API_BASE", async () => {
+	const r = await init(["--yes", "--provider", "openai-compatible"], {
+		env: { OPENAI_API_BASE: local, OPENAI_BASE_URL: `${base}/nowhere/v1` },
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.match(r.out, new RegExp(`Connected to ${local} `));
 });
