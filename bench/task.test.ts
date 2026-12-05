@@ -10,7 +10,9 @@ import {
 	goldTable,
 	isExcluded,
 	loadTasks,
+	parseJunit,
 	parseResults,
+	resolved,
 	selectTests,
 	splitPatch,
 	TaskSchema,
@@ -320,4 +322,47 @@ test("every manifest pins its image: Actual by base commit and Dockerfile hash, 
 		if (t.source === "actual")
 			assert.strictEqual(t.image, actualImage(t.base_commit), t.id);
 		else assert.match(t.image, /@sha256:[0-9a-f]{64}$/, t.id);
+});
+
+test("a pytest junit report (xunit1) gives node ids and outcomes; xfail passes, a failure, error or skip does not", () => {
+	const xml = `<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest">
+<testcase classname="tests.session.cmd.test_schema" file="tests/session/cmd/test_schema.py" line="3" name="test_ok[a/b-&quot;x&#x22;]" time="0.1" />
+<testcase classname="tests.session.cmd.test_schema.TestCls" file="tests/session/cmd/test_schema.py" line="9" name="test_m" time="0.1"><failure message="boom">x</failure></testcase>
+<testcase classname="tests.test_x" file="tests/test_x.py" name="test_err" time="0"><error message="teardown">x</error></testcase>
+<testcase classname="tests.test_x" file="tests/test_x.py" name="test_skip" time="0"><skipped type="pytest.skip" message="s" /></testcase>
+<testcase classname="tests.test_x" file="tests/test_x.py" name="test_xf" time="0"><skipped type="pytest.xfail" message="x" /></testcase>
+</testsuite></testsuites>`;
+	assert.deepEqual(parseJunit(xml), [
+		{
+			name: 'tests/session/cmd/test_schema.py::test_ok[a/b-"x"]',
+			passed: true,
+		},
+		{
+			name: "tests/session/cmd/test_schema.py::TestCls::test_m",
+			passed: false,
+		},
+		{ name: "tests/test_x.py::test_err", passed: false },
+		{ name: "tests/test_x.py::test_skip", passed: false },
+		{ name: "tests/test_x.py::test_xf", passed: true },
+	]);
+});
+
+test("a task is resolved only when every fail_to_pass and pass_to_pass test passed", () => {
+	const t = { fail_to_pass: ["a::f"], pass_to_pass: ["a::p"] };
+	assert.equal(
+		resolved(t, [
+			{ name: "a::f", passed: true },
+			{ name: "a::p", passed: true },
+		]),
+		true,
+	);
+	assert.equal(resolved(t, [{ name: "a::f", passed: true }]), false);
+	assert.equal(
+		resolved(t, [
+			{ name: "a::f", passed: true },
+			{ name: "a::p", passed: true },
+			{ name: "a::p", passed: false },
+		]),
+		false,
+	);
 });
