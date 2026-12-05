@@ -1,8 +1,8 @@
 import { appendFile } from "node:fs/promises";
 import { tools as anthropicTools } from "@langchain/anthropic";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { createDeepAgent } from "deepagents";
 import { initChatModel, toolStrategy } from "langchain";
-import { getCurrentRunTree, traceable } from "langsmith/traceable";
 import { taskGid, taskUrl, ticketText } from "./asana";
 import { config } from "./config";
 import { modelName } from "./model";
@@ -14,6 +14,7 @@ import {
 	Setup,
 	type Tier,
 } from "./setup";
+import { OtelCallbackHandler, span } from "./tracing";
 
 type Package = Assessment["packages"][number];
 // An agent before it is numbered; only workers have packages.
@@ -421,11 +422,16 @@ const tokens = (messages: Usage[]) => ({
 });
 
 // Two ways to get the assessment: the Deep Agents harness (tools, web search), or one plain call to any chat model.
-async function assess(ticket: string, profile: string) {
+async function assess(
+	ticket: string,
+	profile: string,
+	model: string | BaseChatModel,
+) {
 	const content = `Project profile:\n${profile}\n\nTicket:\n${ticket}`;
+	const call = { callbacks: [new OtelCallbackHandler()] };
 	if (config.harness === "model") {
-		const model = await initChatModel(config.agentModel);
-		const out = await model
+		const chat = typeof model === "string" ? await initChatModel(model) : model;
+		const out = await chat
 			// Tool calling is the one structured-output method every provider and local server offers.
 			.withStructuredOutput(Assessment, {
 				includeRaw: true,
@@ -436,7 +442,7 @@ async function assess(ticket: string, profile: string) {
 					{ role: "system", content: SYSTEM },
 					{ role: "user", content },
 				],
-				{ runName: "assess_ticket" },
+				call,
 			);
 		return {
 			assessment: Assessment.parse(out.parsed),
@@ -444,17 +450,14 @@ async function assess(ticket: string, profile: string) {
 		};
 	}
 	const result = await createDeepAgent({
-		model: config.agentModel,
+		model,
 		// Calls to the hosted web search show up inside the model run of the trace.
 		tools: config.webSearch
 			? [anthropicTools.webSearch_20250305(config.webSearch)]
 			: [],
 		systemPrompt: SYSTEM,
 		responseFormat: toolStrategy(Assessment),
-	}).invoke(
-		{ messages: [{ role: "user", content }] },
-		{ runName: "assess_ticket" },
-	);
+	}).invoke({ messages: [{ role: "user", content }] }, call);
 	return {
 		assessment: Assessment.parse(result.structuredResponse),
 		...tokens(result.messages as Usage[]),
@@ -472,31 +475,27 @@ export function ticketOf(input: string, text: string) {
 	};
 }
 
-// Each step is its own named run, so the trace reads: fetch_asana_ticket, assess_ticket, apply_ruleset.
-const fetchTicket = traceable(ticketText, {
-	name: "fetch_asana_ticket",
-	run_type: "tool",
-});
-const loadProfileTraced = traceable(loadProfile, {
-	name: "load_project_profile",
-	run_type: "tool",
-});
-const applyRulesetTraced = traceable(applyRuleset, {
-	name: "apply_ruleset",
-	run_type: "tool",
-});
-
-export const triage = traceable(
-	// root: the repository the ticket lands in; the triage runs from inside it.
-	async (input: string, root: string = config.repo) => {
-		const ticket = await fetchTicket(input);
-		const { profile, hash: profileHash } = await loadProfileTraced(root);
-		const started = Date.now();
-		const { assessment, inputTokens, outputTokens } = await assess(
-			ticket,
-			profileText(profile),
+// Each step is its own span, so the trace reads: fetch_asana_ticket, load_project_profile, assess_ticket (with its model calls), apply_ruleset.
+// root: the repository the ticket lands in; the triage runs from inside it. chat: a chat model instead of the configured one.
+export const triage = (
+	input: string,
+	root: string = config.repo,
+	chat: string | BaseChatModel = config.agentModel,
+) =>
+	span("triage", async (run) => {
+		const ticket = await span("fetch_asana_ticket", () => ticketText(input));
+		const { profile, hash: profileHash } = await span(
+			"load_project_profile",
+			() => loadProfile(root),
 		);
-		const plan = await applyRulesetTraced(assessment);
+		const started = Date.now();
+		const { assessment, inputTokens, outputTokens } = await span(
+			"assess_ticket",
+			() => assess(ticket, profileText(profile), chat),
+		);
+		const plan = await span("apply_ruleset", async () =>
+			applyRuleset(assessment),
+		);
 		const { hardness, setup } = plan;
 		const model = (stage: string) =>
 			setup.steps.find((s) => s.stage === stage)?.agents[0].model ?? "none";
@@ -506,9 +505,7 @@ export const triage = traceable(
 				for (const a of s.agents)
 					workers[`workers_${a.model}`] =
 						(workers[`workers_${a.model}`] ?? 0) + 1;
-		const run = getCurrentRunTree();
-		run.metadata = {
-			...run.metadata,
+		const summary = {
 			ruleset_version: RULESET_VERSION,
 			hardness: hardness.score,
 			hardness_label: hardness.label,
@@ -531,6 +528,11 @@ export const triage = traceable(
 				0,
 			),
 		};
+		run.setAttributes(
+			Object.fromEntries(
+				Object.entries(summary).map(([k, v]) => [`orca.${k}`, v]),
+			),
+		);
 		const result = Setup.parse({
 			schema: SETUP_SCHEMA,
 			ruleset: RULESET_VERSION,
@@ -548,8 +550,8 @@ export const triage = traceable(
 				inputTokens,
 				outputTokens,
 				seconds: (Date.now() - started) / 1000,
-				// Only set when the run was traced to LangSmith.
-				traceId: run.id as string | undefined,
+				// The OTel trace id; only set when tracing is on.
+				traceId: run.isRecording() ? run.spanContext().traceId : undefined,
 			},
 		});
 		// One JSON line per triage, for any log or tracing system to pick up.
@@ -559,6 +561,4 @@ export const triage = traceable(
 				`${JSON.stringify({ time: new Date().toISOString(), ...result })}\n`,
 			);
 		return result;
-	},
-	{ name: "triage" },
-);
+	});

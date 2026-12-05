@@ -1,10 +1,10 @@
 import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { awaitAllCallbacks } from "@langchain/core/callbacks/promises";
 import { triage } from "./lib/agent";
 import { config } from "./lib/config";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
 import { recordTriage } from "./lib/store";
+import { flushTracing } from "./lib/tracing";
 
 // Runs from inside the project a ticket lands in:
 //   bun <this repo>/src/cli.ts profile             build or refresh the project profile
@@ -53,7 +53,7 @@ if (command === "profile" && !rest.length && out === undefined) {
 		console.error(`Triage failed: ${e instanceof Error ? e.message : e}`);
 		process.exitCode = 1;
 	} finally {
-		await awaitAllCallbacks();
+		await flushTracing();
 	}
 } else {
 	console.error(usage);

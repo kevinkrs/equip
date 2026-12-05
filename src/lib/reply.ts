@@ -1,8 +1,8 @@
-import { awaitAllCallbacks } from "@langchain/core/callbacks/promises";
 import { createServerFn } from "@tanstack/react-start";
 import { AgentAddress, Client } from "langsmith";
 import { triage } from "./agent";
 import { recordTriage } from "./store";
+import { flushTracing } from "./tracing";
 
 export const reply = createServerFn({ method: "POST" })
 	.validator((text: string) => text)
@@ -14,7 +14,8 @@ export const reply = createServerFn({ method: "POST" })
 		} catch {
 			// The failure is already stored and shown by the app.
 		} finally {
-			await awaitAllCallbacks();
+			// Not awaited: a backend that is down would hold the reply for its retries. The server stays up and the batch timer exports.
+			void flushTracing();
 		}
 	});
 

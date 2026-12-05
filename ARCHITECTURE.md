@@ -13,14 +13,14 @@ flowchart LR
     TRIAGE --> RULES[apply_ruleset<br/>fixed rules build the setup]
     REPLY -->|stores the result| DB[(Convex<br/>messages table)]
     DB -->|live query| UI
-    TRIAGE -.->|optional| LS[LangSmith traces]
+    TRIAGE -.->|optional| OTLP[OTLP traces<br/>src/lib/tracing.ts]
     TRIAGE -.->|optional| FILE[JSON-lines trace file]
     CFG[src/lib/config.ts<br/>settings from the environment] --> TRIAGE
 ```
 
 ### Triage (Built)
 
-A triage has four steps, each a named run in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the directory the dev server runs from, or `TRIAGE_REPO`.
+A triage has four steps, each a span in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the directory the dev server runs from, or `TRIAGE_REPO`.
 
 1. **`fetch_asana_ticket`** turns a link into the ticket's name and description. The Asana tasks are mock data; plain text is passed through.
 2. **`load_project_profile`** reads the project profile from `.triage/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
@@ -47,7 +47,7 @@ The triage returns one JSON document of schema `orca.setup/1.0`, defined in zod 
 - `hardness`: a score from 1 to 5 with its label, its drivers, and `lighter`: each driver at the score with its value now and the target that drops it one level. Hardness falls a level only when every listed driver reaches its target.
 - `setup`: the pattern, a one-line summary, the number of waves, and the steps, each with its agents: a unique `id` (`work-2`), the `rule` that placed it, role, tier, the resolved `provider:model` ID, what it does, why it is there, and the ids of its work packages.
 - `decisions`: every rule that fired, with its reason and what would make the setup lighter. `lighterIf` lists those hints once each, in order.
-- `triage`: what the triage itself cost (model, harness, tokens, seconds), and `traceId`, the LangSmith run, when the triage was traced.
+- `triage`: what the triage itself cost (model, harness, tokens, seconds), and `traceId`, the OpenTelemetry trace id (32 hex characters), when tracing was on.
 
 Versioning: a minor version only adds optional fields, and readers ignore fields they don't know. Anything removed, renamed or made required is a new major version. The executor refuses a major version it doesn't know (`parseSetup`).
 
@@ -57,22 +57,22 @@ A full-screen canvas with the chain of agents, floating windows for the input an
 
 ### Configuration (Built)
 
-Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; the provider, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
+Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; the provider, OpenTelemetry, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
 
 - **The triage model** (`TRIAGE_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
 - **The harness** (`TRIAGE_HARNESS`): the Deep Agents harness, or one plain model call.
 - **The models behind each tier** (`TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`), each as `provider:model-name`. Rules pick a tier, not a model, so a team can use any provider or a mix.
 - **Web search** during triage, available with the Deep Agents harness on an Anthropic model.
-- **Tracing:** LangSmith, a JSON-lines file, both or neither.
+- **Tracing:** OpenTelemetry to any OTLP backend (`OTEL_EXPORTER_OTLP_ENDPOINT`), a JSON-lines file, both or neither. `src/lib/tracing.ts` registers the exporter only when an endpoint is set; the CLI and the server flush it after each triage. Model and tool spans follow the OTel GenAI semantic conventions v0.1.0 and carry no message content.
 
 ### Two ways to run it (Built)
 
 | | Local and agnostic | LangChain stack |
 |---|---|---|
 | Harness | One plain model call | Deep Agents |
-| Tracing | JSON-lines file, or none | LangSmith |
+| Tracing | OTLP, JSON-lines file, or none | OTLP, JSON-lines file, or none |
 | Web search | No | Yes, on Anthropic models |
-| Feedback on a setup | No | Yes, recorded on the trace |
+| Feedback on a setup | To LangSmith, see Known limits | To LangSmith, see Known limits |
 | Input tokens for one ticket, measured | about 1,500 | about 7,100 |
 
 ## Scientific foundation
@@ -109,4 +109,4 @@ The research supports the ideas behind the rules. It does not support any specif
 - **The triage sees the project profile, not the code.** Files and paths per package are estimates from the profile; the triage does not open files.
 - **Parallel subagents are not capped.** The research suggests 3 to 5 at once.
 - **Local models on the plain harness are not reliable yet.** A local Qwen model completed a triage through the Deep Agents harness. On the plain harness its answer failed validation in the one run tried, and the cause is not yet diagnosed.
-- **Tracing goes only to LangSmith or a JSON-lines file.**
+- **The "Setup was too light" feedback is keyed by the OTel trace id,** not by a LangSmith run id (a UUID), so LangSmith most likely rejects it. Not yet checked against LangSmith.
