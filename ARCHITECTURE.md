@@ -53,7 +53,7 @@ Versioning: a minor version only adds optional fields, and readers ignore fields
 
 ### Dashboard (Built)
 
-A full-screen canvas with the chain of agents, floating windows for the input and the details, a switcher between triaged tickets, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress. "Setup was too light" sets `tooLight` on the triage row in Convex (D-029); the row keeps the OTel `runId` so a tracing backend can be linked later.
+A full-screen canvas with the chain of agents, floating windows for the input and the details, a switcher between triaged tickets, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress. "Setup was too light" sets `tooLight` on the triage row in Convex; the row keeps the OTel `runId` so a tracing backend can be linked later.
 
 ### Configuration (Built)
 
