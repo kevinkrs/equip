@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
+	mkdtempSync,
 	readFileSync,
 	renameSync,
 	rmSync,
@@ -199,23 +200,28 @@ export function summary(
 	return out.join("\n");
 }
 
-// Each file goes through a temp file, and all renames come after every temp file is written.
+// Each file goes through a temp file in the git directory, which is never committed and on the same filesystem.
+// .env is renamed last, so a failure before it never leaves a key outside .env; every remaining temp file is removed.
 export function writeFiles(p: Plan) {
 	const files = [
+		p.gitignore && { ...p.gitignore, name: ".gitignore", mode: 0o644 },
 		{ ...p.config, name: CONFIG_FILE, mode: 0o644 },
 		p.env && { ...p.env, name: ".env", mode: 0o600 },
-		p.gitignore && { ...p.gitignore, name: ".gitignore", mode: 0o644 },
 	].filter((f) => !!f);
-	const tmp = (f: { path: string }) => `${f.path}.${process.pid}.tmp`;
+	const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
+		cwd: p.root,
+		encoding: "utf8",
+	}).trim();
+	const dir = mkdtempSync(join(gitDir, "orca-init-"));
 	try {
-		for (const f of files) writeFileSync(tmp(f), f.text, { mode: f.mode });
-	} catch (e) {
-		for (const f of files) rmSync(tmp(f), { force: true });
-		throw e;
+		for (const f of files)
+			writeFileSync(join(dir, f.name), f.text, { mode: f.mode });
+		return files.map((f) => {
+			renameSync(join(dir, f.name), f.path);
+			if (f.name === ".env") chmodSync(f.path, 0o600);
+			return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}${f.name === ".env" ? " (mode 600)" : ""}`;
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
-	return files.map((f) => {
-		renameSync(tmp(f), f.path);
-		if (f.name === ".env") chmodSync(f.path, 0o600);
-		return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}${f.name === ".env" ? " (mode 600)" : ""}`;
-	});
 }

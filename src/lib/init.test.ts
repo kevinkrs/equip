@@ -1,7 +1,8 @@
 import assert from "node:assert";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -64,9 +65,9 @@ test("a new config is planned in memory and written only by writeFiles", () => {
 		].join("\n"),
 	);
 	assert.deepEqual(writeFiles(p), [
+		"ok  Wrote .gitignore",
 		"ok  Wrote orca.config.json",
 		"ok  Wrote .env (mode 600)",
-		"ok  Wrote .gitignore",
 	]);
 	const config = JSON.parse(
 		readFileSync(join(root, "orca.config.json"), "utf8"),
@@ -164,4 +165,20 @@ test("a tracked .env is detected", () => {
 	execFileSync("git", ["add", "-f", ".env"], { cwd: root });
 	assert.equal(envTracked(root), true);
 	assert.ok(existsSync(join(root, ".env")));
+});
+
+test("a failed rename leaves no temp file, and .env is renamed last", () => {
+	const root = gitRepo();
+	const p = planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } }));
+	mkdirSync(join(root, "orca.config.json/x"), { recursive: true });
+	assert.throws(() => writeFiles(p));
+	assert.deepEqual(readdirSync(root).sort(), [
+		".git",
+		".gitignore",
+		"orca.config.json",
+	]);
+	const leftovers = spawnSync("grep", ["-rl", "sk-1", root], {
+		encoding: "utf8",
+	}).stdout;
+	assert.equal(leftovers, "", "a temp file still holds the key");
 });
