@@ -1,25 +1,26 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { z } from "zod";
 
-export const TaskSchema = z.object({
-	id: z.string().regex(/^[a-zA-Z0-9_.-]+$/),
-	source: z.enum(["actual", "swe-rebench"]),
-	repo: z.string(),
-	base_commit: z.string(),
-	problem_statement: z.string(),
-	gold_patch: z.string(),
-	test_patch: z.string(),
-	fail_to_pass: z.array(z.string()).min(1),
-	pass_to_pass: z.array(z.string()),
-	test_cmd: z.string(),
-	image: z.string(),
-	scored: z.boolean(),
-}).refine((t) => t.source !== "actual" || /^actual-[1-9]\d*$/.test(t.id), {
-	path: ["id"],
-	message: "an Actual task id is actual-<PR number>",
-});
+export const TaskSchema = z
+	.object({
+		id: z.string().regex(/^[a-zA-Z0-9_.-]+$/),
+		source: z.enum(["actual", "swe-rebench"]),
+		repo: z.string(),
+		base_commit: z.string(),
+		problem_statement: z.string(),
+		gold_patch: z.string(),
+		test_patch: z.string(),
+		fail_to_pass: z.array(z.string()).min(1),
+		pass_to_pass: z.array(z.string()),
+		test_cmd: z.string(),
+		image: z.string(),
+		scored: z.boolean(),
+	})
+	.refine((t) => t.source !== "actual" || /^actual-[1-9]\d*$/.test(t.id), {
+		path: ["id"],
+		message: "an Actual task id is actual-<PR number>",
+	});
 export type Task = z.infer<typeof TaskSchema>;
-
 
 export const TASKS_DIR = new URL("tasks/", import.meta.url).pathname;
 const EXCLUDED = "excluded.json";
@@ -31,7 +32,9 @@ export const loadTasks = () =>
 		.sort()
 		.map((f) => {
 			try {
-				return TaskSchema.parse(JSON.parse(readFileSync(TASKS_DIR + f, "utf8")));
+				return TaskSchema.parse(
+					JSON.parse(readFileSync(TASKS_DIR + f, "utf8")),
+				);
 			} catch (e) {
 				throw new Error(`${f}: ${e instanceof Error ? e.message : e}`);
 			}

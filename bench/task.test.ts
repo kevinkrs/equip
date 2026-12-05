@@ -4,9 +4,9 @@ import {
 	goldCheck,
 	goldTable,
 	parseResults,
-	TaskSchema,
 	selectTests,
 	splitPatch,
+	TaskSchema,
 } from "./task";
 
 const task = {
@@ -28,8 +28,14 @@ test("a manifest with every field parses, and one missing a field or with an unk
 	assert.deepStrictEqual(TaskSchema.parse(task), task);
 	const { test_cmd: _, ...noCmd } = task;
 	assert.throws(() => TaskSchema.parse(noCmd), /test_cmd/);
-	assert.throws(() => TaskSchema.parse({ ...task, source: "github" }), /source/);
-	assert.throws(() => TaskSchema.parse({ ...task, fail_to_pass: [] }), /fail_to_pass/);
+	assert.throws(
+		() => TaskSchema.parse({ ...task, source: "github" }),
+		/source/,
+	);
+	assert.throws(
+		() => TaskSchema.parse({ ...task, fail_to_pass: [] }),
+		/fail_to_pass/,
+	);
 });
 
 test("an Actual task id must be actual-<PR number>, so the exclusion check can't be bypassed", () => {
@@ -40,7 +46,7 @@ test("an Actual task id must be actual-<PR number>, so the exclusion check can't
 	);
 });
 
-const fileDiff =(path: string, body = "@@ -1 +1 @@\n-a\n+b\n") =>
+const fileDiff = (path: string, body = "@@ -1 +1 @@\n-a\n+b\n") =>
 	`diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n${body}`;
 
 test("a PR diff splits into source and test patches by file path", () => {
@@ -134,7 +140,11 @@ test("a test with any non-passing result is not passed: a pytest teardown ERROR,
 	const dup = [r("same", true), r("same", false)];
 	assert.deepStrictEqual(selectTests(dup, dup).pass_to_pass, []);
 	assert.deepStrictEqual(
-		goldCheck({ fail_to_pass: ["a.test.ts::same"], pass_to_pass: [] }, [r("same", false)], dup).after,
+		goldCheck(
+			{ fail_to_pass: ["a.test.ts::same"], pass_to_pass: [] },
+			[r("same", false)],
+			dup,
+		).after,
 		false,
 	);
 });
