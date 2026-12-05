@@ -340,6 +340,9 @@ button.control-primary:hover:not(:disabled) {
 .agent[data-dim] .row {
   opacity: 0.75;
 }
+.row .rule {
+  align-self: start;
+}
 .row-title {
   font-weight: 600;
 }

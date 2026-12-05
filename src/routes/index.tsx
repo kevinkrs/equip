@@ -155,7 +155,7 @@ function Home() {
 					}}
 				/>
 			) : t && ticket ? (
-				<main className="result-scroll" style={{ paddingTop: inset.top }}>
+				<main className="result-scroll" style={{ top: inset.top }}>
 					<ResultView
 						key={ticket.id}
 						t={t}
