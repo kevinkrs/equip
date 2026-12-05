@@ -77,11 +77,10 @@ const ensureImage = (t: Task) => {
 };
 
 const DEFAULT_TIMEOUT = 600;
-const running = new Set<string>();
-process.on("SIGINT", () => {
-	for (const name of running) sh(["docker", "rm", "-f", name]);
-	process.exit(130);
-});
+// spawnSync blocks the event loop, so a SIGINT is handled at the next yield, after the
+// running container has finished and its finally has removed it.
+process.on("SIGINT", () => process.exit(130));
+const yieldToSignals = () => new Promise((r) => setImmediate(r));
 
 /**
  * Applies a patch in a fresh offline container, then runs the task's test_cmd, both under
@@ -89,7 +88,6 @@ process.on("SIGINT", () => {
  */
 const runTests = (t: Task, patch: string, seconds = DEFAULT_TIMEOUT) => {
 	const name = `orca-bench-${t.id}-${randomBytes(4).toString("hex")}`;
-	running.add(name);
 	try {
 		const { out, err, code } = sh(
 			[
@@ -125,18 +123,18 @@ const runTests = (t: Task, patch: string, seconds = DEFAULT_TIMEOUT) => {
 		return parseResults(t.source, `${out}\n${err}`);
 	} finally {
 		sh(["docker", "rm", "-f", name]);
-		running.delete(name);
 	}
 };
 
 /** Seconds cover the two test containers only, not an image build or pull. */
-const gold = (t: Task, seconds?: number): GoldRow => {
+const gold = async (t: Task, seconds?: number): Promise<GoldRow> => {
 	let start = performance.now();
 	let check = { before: false, after: false };
 	try {
 		ensureImage(t);
 		start = performance.now();
 		const before = runTests(t, t.test_patch, seconds);
+		await yieldToSignals();
 		const after = runTests(t, t.gold_patch + t.test_patch, seconds);
 		check = goldCheck(t, before, after);
 	} catch (e) {
@@ -165,7 +163,7 @@ const write = (t: Task) => {
 const gh = (path: string, accept = "application/vnd.github+json") =>
 	must(["gh", "api", "-H", `Accept: ${accept}`, path]);
 
-const importActual = (pr: string) => {
+const importActual = async (pr: string) => {
 	const id = `actual-${pr}`;
 	if (isExcluded(id))
 		throw new Error(`#${pr} is a ticket-ladder PR (bench/tasks/excluded.json)`);
@@ -228,6 +226,7 @@ const importActual = (pr: string) => {
 	};
 	ensureImage(draft);
 	const before = runTests(draft, test);
+	await yieldToSignals();
 	const after = runTests(draft, source + test);
 	const picked = selectTests(before, after);
 	if (!picked.fail_to_pass.length)
@@ -259,9 +258,8 @@ try {
 		if (!(seconds > 0)) throw new Error("--timeout takes seconds");
 		const rows: GoldRow[] = [];
 		for (const t of all.filter((t) => !want || want.includes(t.id))) {
-			// spawnSync blocks the event loop; yield so a pending SIGINT handler runs between tasks.
-			await new Promise((r) => setImmediate(r));
-			rows.push(gold(t, seconds));
+			await yieldToSignals();
+			rows.push(await gold(t, seconds));
 		}
 		const { text, ok } = goldTable(rows);
 		console.log(text);
@@ -272,7 +270,7 @@ try {
 		/^\d+$/.test(rest[1] ?? "") &&
 		rest.length === 2
 	) {
-		importActual(rest[1]);
+		await importActual(rest[1]);
 	} else {
 		console.error(usage);
 		process.exitCode = 2;
