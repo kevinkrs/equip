@@ -1,0 +1,419 @@
+import assert from "node:assert";
+import { execFileSync } from "node:child_process";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { after, test } from "node:test";
+import { runInit } from "./init-run";
+
+const KEY = "sk-ant-test-SECRET-9f3a";
+const ANTHROPIC = [
+	"claude-haiku-5-5",
+	"claude-sonnet-5-5",
+	"claude-opus-5-5",
+	"claude-fable-5-2",
+];
+const LOCAL = ["llama3.2:latest", "qwen3:8b"];
+
+// OpenAI model lists: every first candidate, only the second ones, and none of them.
+const OPENAI: Record<string, string[]> = {
+	first: [
+		"gpt-6.2-astra",
+		"gpt-6.2-sol",
+		"gpt-6-sol",
+		"gpt-5.4-mini",
+		"gpt-6-luna",
+	],
+	second: ["gpt-6-sol", "gpt-6-luna", "gpt-4.1"],
+	none: ["gpt-4.1"],
+};
+
+// A local fake of /v1/models: Anthropic under /anthropic, an Ollama-like server under /local, OpenAI under /openai-<list>. The key "bad" gets a 401.
+const seen: string[] = [];
+const server = createServer((req, res) => {
+	seen.push(req.url ?? "");
+	const ids = req.url?.startsWith("/anthropic/v1/models")
+		? ANTHROPIC
+		: req.url === "/local/v1/models"
+			? LOCAL
+			: OPENAI[req.url?.match(/^\/openai-(\w+)\/v1\/models$/)?.[1] ?? ""];
+	const status =
+		req.headers.authorization === "Bearer bad" ? 401 : ids ? 200 : 404;
+	res.writeHead(status, { "content-type": "application/json" });
+	res.end(
+		JSON.stringify(status === 200 ? { data: ids?.map((id) => ({ id })) } : {}),
+	);
+});
+await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => server.close());
+const local = `${base}/local/v1`;
+const env = { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: `${base}/anthropic` };
+
+const gitRepo = () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "init-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	return root;
+};
+const sink = () => {
+	const s = new PassThrough();
+	let text = "";
+	s.on("data", (d) => {
+		text += d;
+	});
+	return { s, text: () => text };
+};
+
+// Runs init with the given lines as input.
+async function init(
+	argv: string[],
+	o: {
+		root?: string;
+		cwd?: string;
+		env?: Record<string, string>;
+		lines?: string[];
+		isTTY?: boolean;
+	} = {},
+) {
+	const root = o.root ?? gitRepo();
+	const input = new PassThrough();
+	input.end(o.lines?.map((l) => `${l}\n`).join("") ?? "");
+	const out = sink();
+	const err = sink();
+	const code = await runInit(argv, {
+		cwd: o.cwd ?? root,
+		env: o.env ?? env,
+		io: { input, out: out.s, err: err.s, isTTY: o.isTTY ?? false },
+	});
+	const all = out.text() + err.text();
+	assert.ok(
+		!all.includes(KEY) && !all.includes("sk-typed"),
+		"a key was printed",
+	);
+	return { code, out: out.text(), err: err.text(), root };
+}
+const files = (root: string) => readdirSync(root).sort();
+const config = (root: string) =>
+	JSON.parse(readFileSync(join(root, "orca.config.json"), "utf8"));
+
+test("--yes writes the Anthropic preset from an env key, builds the profile, and leaves .env alone", async () => {
+	const r = await init(["--yes"]);
+	assert.equal(r.code, 0, r.err);
+	assert.equal(r.err, "");
+	assert.deepEqual(files(r.root), [".git", ".orca", "orca.config.json"]);
+	const c = config(r.root);
+	assert.deepEqual(c.providers, ["anthropic"]);
+	assert.equal(c.triageModel, "anthropic:claude-fable-5-2");
+	assert.equal(c.tiers.light, "anthropic:claude-haiku-5-5");
+	assert.deepEqual(c.tracing, { enabled: false });
+	assert.match(
+		r.out,
+		/^ok {2}Key works with Anthropic \(4 models available\)\.$/m,
+	);
+	assert.match(r.out, /tiers {13}Anthropic preset\n/);
+	assert.match(
+		r.out,
+		new RegExp(`^ok  Wrote ${join(r.root, ".orca/profile.json")}: `, "m"),
+	);
+	assert.match(r.out, /Next: orca triage "<ticket link or text>"/);
+});
+
+test("without a terminal and without --yes, init prints the flags to pass and exits 2", async () => {
+	const r = await init(["--tracing", "off"]);
+	assert.equal(r.code, 2);
+	assert.equal(
+		r.err,
+		"orca init needs a terminal to ask questions. Pass the values as flags instead:\n  orca init --yes --provider anthropic --triage-model anthropic:claude-fable-5-2 --tracing off\n",
+	);
+	assert.deepEqual(files(r.root), [".git"]);
+});
+
+test("a failed check with --yes exits 1 and writes nothing", async () => {
+	const r = await init(["--yes"], {
+		env: { ...env, ANTHROPIC_API_KEY: "bad" },
+	});
+	assert.equal(r.code, 1);
+	assert.equal(
+		r.err,
+		"failed  Anthropic rejected the key.\nThe key is wrong, revoked or for another provider.\nPaste it again, or create one at https://console.anthropic.com/settings/keys.\nNothing was written.\n",
+	);
+	assert.deepEqual(files(r.root), [".git"]);
+});
+
+test("an unknown model id with --yes names close matches and exits 1", async () => {
+	const r = await init(["--yes", "--triage-model", "claude-opus-5"]);
+	assert.equal(r.code, 1);
+	assert.match(
+		r.err,
+		/^failed {2}Anthropic has no model "claude-opus-5"\.\nClose matches: claude-opus-5-5[^\n]*\nType one of them, or another id\.\nNothing was written\.\n$/,
+	);
+	assert.deepEqual(files(r.root), [".git"]);
+});
+
+test("with --yes a key comes only from the environment: missing, it exits 2", async () => {
+	const r = await init(["--yes", "--provider", "openai"], { env: {} });
+	assert.equal(r.code, 2);
+	assert.equal(
+		r.err,
+		"failed  OPENAI_API_KEY is not set. With --yes, keys come only from your environment.\n",
+	);
+});
+
+test("a key flag is refused with the reason, and an unknown flag exits 2", async () => {
+	const k = await init(["--yes", "--api-key", "x"]);
+	assert.equal(k.code, 2);
+	assert.match(k.err, /Keys come only from the environment/);
+	assert.match(k.err, /Usage: orca init/);
+	const u = await init(["--yes", "--provider", "gemini"]);
+	assert.equal(u.code, 2);
+	assert.match(u.err, /^Unknown provider: gemini\nUsage:/);
+});
+
+test("--skip-checks warns, calls no server, and marks values as not checked", async () => {
+	seen.length = 0;
+	const r = await init(["--yes", "--skip-checks"]);
+	assert.equal(r.code, 0, r.err);
+	assert.deepEqual(seen, []);
+	assert.equal(
+		r.err,
+		"warning  Checks skipped: keys, endpoints and model ids are saved unverified. Run orca init again online to check them.\n",
+	);
+	assert.match(
+		r.out,
+		/triageModel {7}anthropic:claude-fable-5-2 \(not checked\)/,
+	);
+});
+
+test("outside a git repository init exits 2", async () => {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "init-")));
+	const r = await init(["--yes"], { root: dir });
+	assert.equal(r.code, 2);
+	assert.equal(
+		r.err,
+		"failed  orca init runs inside a git repository. Run git init first, or cd into your project.\n",
+	);
+	assert.deepEqual(files(dir), []);
+});
+
+test("a tracked .env stops init with exit 1 before anything is written", async () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".env"), "FOO=1\n");
+	execFileSync("git", ["add", ".env"], { cwd: root });
+	const r = await init(["--yes"], { root });
+	assert.equal(r.code, 1);
+	assert.equal(
+		r.err,
+		"failed  .env is tracked by git, so a key written there would be committed.\nUntrack it with git rm --cached .env, then run orca init again.\n",
+	);
+	assert.deepEqual(files(root), [".env", ".git"]);
+});
+
+test("an existing config that differs needs --force with --yes; the diff is printed and a rerun is up to date", async () => {
+	const root = gitRepo();
+	const before = JSON.stringify({ triageModel: "anthropic:claude-opus-5-5" });
+	writeFileSync(join(root, "orca.config.json"), before);
+	const r = await init(["--yes", "--triage-model", "claude-fable-5-2"], {
+		root,
+	});
+	assert.equal(r.code, 1);
+	assert.match(
+		r.out,
+		/triageModel {7}anthropic:claude-opus-5-5 → anthropic:claude-fable-5-2/,
+	);
+	assert.match(
+		r.err,
+		/failed {2}orca.config.json exists and differs. Pass --force to overwrite, or run orca init without --yes to review the diff.\n$/,
+	);
+	assert.equal(readFileSync(join(root, "orca.config.json"), "utf8"), before);
+
+	const f = await init(
+		["--yes", "--force", "--triage-model", "claude-fable-5-2"],
+		{ root },
+	);
+	assert.equal(f.code, 0, f.err);
+	assert.equal(config(root).triageModel, "anthropic:claude-fable-5-2");
+	const again = await init(["--yes"], { root });
+	assert.equal(again.code, 0);
+	assert.equal(
+		again.out,
+		"ok  Key works with Anthropic (4 models available).\norca.config.json is already up to date.\n",
+	);
+});
+
+test("--quiet hides notes but not warnings", async () => {
+	const noisy = { ...env, ORCA_MODEL_STRONG: "anthropic:claude-haiku-5-5" };
+	const loud = await init(["--yes", "--tracing", "otlp"], { env: noisy });
+	assert.match(
+		loud.err,
+		/^note {2}ORCA_MODEL_STRONG from your environment overrides tiers.strong/m,
+	);
+	assert.match(loud.err, /^warning {2}Tracing is on but no endpoint is set/m);
+	const quiet = await init(["--yes", "--tracing", "otlp", "--quiet"], {
+		env: noisy,
+	});
+	assert.doesNotMatch(quiet.err, /note/);
+	assert.match(quiet.err, /^warning {2}Tracing is on but no endpoint is set/m);
+});
+
+test("a weaker triage model warns on stderr", async () => {
+	const r = await init(["--yes", "--triage-model", "claude-sonnet-5-5"]);
+	assert.equal(r.code, 0, r.err);
+	assert.equal(
+		r.err,
+		"warning  claude-sonnet-5-5 is standard tier. Triage quality may drop: risk and complexity can be under-rated, which gives a lighter setup than the ticket needs.\n",
+	);
+});
+
+test("--yes with an OpenAI-compatible base URL saves it to .env with mode 600, keeping other lines", async () => {
+	const root = gitRepo();
+	writeFileSync(
+		join(root, ".env"),
+		"# personal\nVITE_CONVEX_URL=http://127.0.0.1:3210\n",
+	);
+	writeFileSync(join(root, ".gitignore"), "node_modules\n");
+	const r = await init(
+		["--yes", "--provider", "openai-compatible", "--base-url", local],
+		{ root, env: {} },
+	);
+	assert.equal(r.code, 0, r.err);
+	assert.match(
+		r.out,
+		new RegExp(`^ok  Connected to ${local} \\(2 models available\\)\\.$`, "m"),
+	);
+	assert.equal(config(root).triageModel, "openai:llama3.2:latest");
+	assert.equal(
+		readFileSync(join(root, ".env"), "utf8"),
+		`# personal\nVITE_CONVEX_URL=http://127.0.0.1:3210\nOPENAI_BASE_URL=${local}\nOPENAI_API_KEY=local\n`,
+	);
+	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
+	assert.equal(
+		readFileSync(join(root, ".gitignore"), "utf8"),
+		"node_modules\n.env\n",
+	);
+});
+
+test("openai-compatible without a key writes the placeholder only where no key exists", async () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".env"), "OPENAI_API_KEY=mine\n");
+	writeFileSync(join(root, ".gitignore"), ".env\n");
+	const args = [
+		"--yes",
+		"--provider",
+		"openai-compatible",
+		"--base-url",
+		local,
+	];
+	const kept = await init(args, { root, env: {} });
+	assert.equal(kept.code, 0, kept.err);
+	assert.equal(
+		readFileSync(join(root, ".env"), "utf8"),
+		`OPENAI_API_KEY=mine\nOPENAI_BASE_URL=${local}\n`,
+	);
+	const fromEnv = await init(args, { env: { OPENAI_API_KEY: "sk-env" } });
+	assert.equal(fromEnv.code, 0, fromEnv.err);
+	assert.doesNotMatch(
+		readFileSync(join(fromEnv.root, ".env"), "utf8"),
+		/OPENAI_API_KEY/,
+	);
+});
+
+test("openai with openai-compatible as flags prints why and exits 2", async () => {
+	const r = await init([
+		"--yes",
+		"--provider",
+		"openai",
+		"--provider",
+		"openai-compatible",
+	]);
+	assert.equal(r.code, 2);
+	assert.equal(
+		r.err,
+		"OpenAI and an OpenAI-compatible endpoint can't be used together: both go through OPENAI_BASE_URL.\n",
+	);
+	assert.deepEqual(files(r.root), [".git"]);
+});
+
+test("from a subfolder init writes to the git root; --dir writes where it points", async () => {
+	const root = gitRepo();
+	mkdirSync(join(root, "packages/web"), { recursive: true });
+	const sub = await init(["--yes"], { root, cwd: join(root, "packages/web") });
+	assert.equal(sub.code, 0, sub.err);
+	assert.match(
+		sub.out,
+		new RegExp(
+			`^Setting up orca in ${root} \\(git root\\)\\. Use --dir to choose another folder\\.\n`,
+		),
+	);
+	assert.deepEqual(files(join(root, "packages/web")), []);
+	const dir = await init(["--yes", "--dir", "packages/web"], { root });
+	assert.equal(dir.code, 0, dir.err);
+	assert.ok(files(join(root, "packages/web")).includes("orca.config.json"));
+});
+
+const openai = (list: string) => ({
+	OPENAI_API_KEY: "sk-env-openai",
+	OPENAI_BASE_URL: `${base}/openai-${list}/v1`,
+});
+
+test("the OpenAI preset takes each tier's first candidate the key lists", async () => {
+	const r = await init(["--yes", "--provider", "openai"], {
+		env: openai("first"),
+	});
+	assert.equal(r.code, 0, r.err);
+	const c = config(r.root);
+	assert.equal(c.triageModel, "openai:gpt-6.2-astra");
+	assert.deepEqual(c.tiers, {
+		light: "openai:gpt-6-luna",
+		standard: "openai:gpt-5.4-mini",
+		strong: "openai:gpt-6.2-sol",
+		frontier: "openai:gpt-6.2-astra",
+	});
+	assert.match(r.out, /tiers {13}OpenAI preset\n/);
+});
+
+test("the OpenAI preset falls back to the second candidate", async () => {
+	const r = await init(["--yes", "--provider", "openai"], {
+		env: openai("second"),
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.deepEqual(config(r.root).tiers, {
+		light: "openai:gpt-6-luna",
+		standard: "openai:gpt-6-luna",
+		strong: "openai:gpt-6-sol",
+		frontier: "openai:gpt-6-sol",
+	});
+});
+
+test("with --yes, an OpenAI tier with no listed candidate exits 1 and names the flag", async () => {
+	const r = await init(
+		[
+			"--yes",
+			"--provider",
+			"openai",
+			"--triage-model",
+			"gpt-4.1",
+			"--tier",
+			"light=gpt-4.1",
+		],
+		{ env: openai("none") },
+	);
+	assert.equal(r.code, 1);
+	assert.match(
+		r.err,
+		/^failed {2}The OpenAI key lists no model for the standard tier \(tried gpt-5\.4-mini, gpt-6-luna\)\.\nPass one with --tier standard=<id>\.\n/,
+	);
+	assert.doesNotMatch(r.err, /light tier/);
+	assert.match(r.err, /Nothing was written\.\n$/);
+	assert.deepEqual(files(r.root), [".git"]);
+});

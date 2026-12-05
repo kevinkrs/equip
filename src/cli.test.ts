@@ -1,12 +1,15 @@
 import assert from "node:assert";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -92,4 +95,59 @@ test("profile from a subfolder writes to the git root and notes each env overrid
 		r.stderr,
 		"note  ORCA_MODEL_STRONG from your environment overrides tiers.strong in orca.config.json (openai:o5 instead of anthropic:claude-opus-5-5).\n",
 	);
+});
+
+// Spawned without blocking, so the fake /v1/models server in this process can answer.
+test("init --yes writes the team file at the git root, checked against a fake /v1/models", async () => {
+	const ids = [
+		"claude-haiku-5-5",
+		"claude-sonnet-5-5",
+		"claude-opus-5-5",
+		"claude-fable-5-2",
+	];
+	const server = createServer((_req, res) => {
+		res.writeHead(200, { "content-type": "application/json" });
+		res.end(JSON.stringify({ data: ids.map((id) => ({ id })) }));
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	mkdirSync(join(root, "app"));
+	const cli = new URL("cli.ts", import.meta.url).pathname;
+	const child = spawn(
+		"bun",
+		[cli, "init", "--yes", "--provider", "anthropic"],
+		{
+			cwd: join(root, "app"),
+			env: {
+				PATH: process.env.PATH,
+				HOME: process.env.HOME,
+				ANTHROPIC_API_KEY: "sk-cli-test",
+				ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+			},
+		},
+	);
+	let stdout = "";
+	let stderr = "";
+	child.stdout.on("data", (d) => {
+		stdout += d;
+	});
+	child.stderr.on("data", (d) => {
+		stderr += d;
+	});
+	const code = await new Promise((done) => child.on("close", done));
+	server.close();
+	assert.equal(code, 0, stderr);
+	assert.equal(stderr, "");
+	assert.match(
+		stdout,
+		/^ok {2}Key works with Anthropic \(4 models available\)\.$/m,
+	);
+	assert.equal(
+		JSON.parse(readFileSync(join(root, "orca.config.json"), "utf8"))
+			.triageModel,
+		"anthropic:claude-fable-5-2",
+	);
+	assert.ok(existsSync(join(root, ".orca/profile.json")));
+	assert.ok(!existsSync(join(root, ".env")));
 });
