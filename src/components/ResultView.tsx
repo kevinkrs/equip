@@ -63,16 +63,27 @@ export function driverRows(t: Pick<Triage, "assessment" | "hardness">) {
 	const hardest = assessment.packages.reduce((a, b) =>
 		b.complexity > a.complexity ? b : a,
 	);
-	return [
-		["risk", `${assessment.risk.score}/5`, assessment.risk.reason],
-		["clarity", `${assessment.clarity.score}/5`, assessment.clarity.reason],
-		["hardest package", `${hardest.complexity}/5`, hardest.name],
-		["work packages", String(assessment.packages.length), undefined],
-	].map(([driver, value, why]) => ({
-		driver: driver as string,
-		value: value as string,
-		why,
-		sets: hardness.score === 1 || atScore.has(driver as string),
+	const rows: { driver: string; value: string; why?: string }[] = [
+		{
+			driver: "risk",
+			value: `${assessment.risk.score}/5`,
+			why: assessment.risk.reason,
+		},
+		{
+			driver: "clarity",
+			value: `${assessment.clarity.score}/5`,
+			why: assessment.clarity.reason,
+		},
+		{
+			driver: "hardest package",
+			value: `${hardest.complexity}/5`,
+			why: hardest.name,
+		},
+		{ driver: "work packages", value: String(assessment.packages.length) },
+	];
+	return rows.map((r) => ({
+		...r,
+		sets: hardness.score === 1 || atScore.has(r.driver),
 	}));
 }
 
@@ -267,7 +278,7 @@ function AgentRow({
 				type="button"
 				className="row agent-row"
 				aria-pressed={on}
-				aria-label={`${modelName(a.model)}, ${a.tier} tier, ${a.title ?? a.role}`}
+				aria-label={`${modelName(a.model)}, ${a.tier} tier, ${a.title ?? a.role}, rule ${a.rule.split("-")[0]}`}
 				onClick={() => onSelect(on ? undefined : a.id)}
 			>
 				<span className="model">{modelName(a.model)}</span>
