@@ -20,9 +20,10 @@ import {
 
 // bun bench gold [--tasks a,b] [--timeout s]        gold check: test patch fails before, gold + test patch passes after
 // bun bench import actual <pr>           write bench/tasks/actual-<pr>.json from a merged actualbudget/actual PR
+// bun bench sandbox-check                runs bench/sandbox-check.ts (E8b egress and collector check)
 // The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
 const usage =
-	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr>";
+	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr> | bench sandbox-check";
 
 // Test env per Actual package, from each package's own "test" script.
 const ACTUAL_TEST_ENV: Record<string, string> = {
@@ -271,6 +272,8 @@ try {
 		rest.length === 2
 	) {
 		await importActual(rest[1]);
+	} else if (command === "sandbox-check" && !rest.length) {
+		await import("./sandbox-check");
 	} else {
 		console.error(usage);
 		process.exitCode = 2;
