@@ -29,7 +29,9 @@ export function lighterText(hardness: {
 	score: number;
 	lighter: { driver: string; now: number; target: number }[];
 }) {
-	if (!hardness.lighter.length) return "Hardness 1 is the lowest level.";
+	if (hardness.score === 1) return "Hardness 1 is the lowest level.";
+	if (!hardness.lighter.length)
+		return `The ruleset names no target that would bring hardness below ${hardness.score}.`;
 	const of = (driver: string) => (driver === "work packages" ? "" : "/5");
 	return `Hardness drops to ${hardness.score - 1} only when ${hardness.lighter
 		.map(
