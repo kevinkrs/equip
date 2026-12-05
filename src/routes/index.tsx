@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { ChevronDown, Network, ScrollText } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
@@ -8,7 +8,7 @@ import { buildGraph, TICKET, type Triage } from "../components/graph";
 import { ResultView } from "../components/ResultView";
 import { TriageCanvas } from "../components/TriageCanvas";
 import { MOCK_TASKS, taskGid, taskUrl } from "../lib/asana";
-import { escalate, reply } from "../lib/reply";
+import { reply } from "../lib/reply";
 import { Setup } from "../lib/setup";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -27,7 +27,13 @@ const decodeHash = (s: string) => {
 	}
 };
 
-type Ticket = { id: string; name: string; triage?: Triage; failure?: string };
+type Ticket = {
+	id: string;
+	name: string;
+	triage?: Triage;
+	failure?: string;
+	answer?: Doc<"messages">;
+};
 
 function Home() {
 	const messages = useQuery(api.messages.list);
@@ -35,7 +41,8 @@ function Home() {
 	// The ticket being assessed, from the click until the server function returns.
 	const [pending, setPending] = useState<string>();
 	const [sendError, setSendError] = useState<string>();
-	const [flagged, setFlagged] = useState<Record<string, "sent" | "failed">>({});
+	const markTooLight = useMutation(api.messages.tooLight);
+	const [flagFailed, setFlagFailed] = useState<string>();
 	// What is shown: a ticket (none = the newest) and what is selected in it, an agent id or a rule. The URL hash carries it, so a view can be linked.
 	const [shown, setShown] = useState(() => {
 		const [run, key] =
@@ -77,7 +84,14 @@ function Home() {
 			const parsed = Setup.safeParse(answer.triage);
 			// Results stored before orca.setup/1 have another shape and are left out.
 			return parsed.success
-				? [{ ...base, name: parsed.data.ticket.title, triage: parsed.data }]
+				? [
+						{
+							...base,
+							name: parsed.data.ticket.title,
+							triage: parsed.data,
+							answer,
+						},
+					]
 				: [];
 		}
 		// Only the newest ticket can still be waiting, and only failures are worth showing without a result.
@@ -118,8 +132,7 @@ function Home() {
 	// The canvas names its nodes by position; the selection names the agent.
 	const nodes = t ? buildGraph(t.setup.steps, t.assessment.packages).nodes : [];
 	const node = nodes.find((n) => n.agent && n.agent.id === shown.key);
-	const traceId = t?.triage.traceId;
-	const flag = traceId && flagged[traceId];
+	const answer = t && ticket?.answer;
 
 	// Space the floating bar covers, kept free for the reasoning and the fitted chain. The bar grows when the ticket list loads or an error shows, so it is observed, not only the window.
 	const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
@@ -284,22 +297,22 @@ function Home() {
 								)}
 								{graph ? "Show reasoning" : "Open graph"}
 							</button>
-							{/* Feedback goes onto the LangSmith trace, so it is only offered for traced runs. */}
-							{traceId && (
+							{/* The flag is stored on the triage row; its runId links a tracing backend later. */}
+							{answer && (
 								<button
 									type="button"
 									className="control px-3 py-1.5 text-sm"
-									disabled={flag === "sent"}
+									disabled={answer.tooLight}
 									onClick={() =>
-										escalate({ data: traceId }).then(
-											() => setFlagged((f) => ({ ...f, [traceId]: "sent" })),
-											() => setFlagged((f) => ({ ...f, [traceId]: "failed" })),
+										markTooLight({ id: answer._id }).then(
+											() => setFlagFailed(undefined),
+											() => setFlagFailed(answer._id),
 										)
 									}
 								>
-									{flag === "sent"
-										? "Recorded in LangSmith"
-										: flag === "failed"
+									{answer.tooLight
+										? "Noted"
+										: flagFailed === answer._id
 											? "Not recorded, try again"
 											: "Setup was too light"}
 								</button>

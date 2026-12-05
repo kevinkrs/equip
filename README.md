@@ -31,7 +31,7 @@ flowchart TD
     V --> OUT[Output: hardness 1 to 5 with its drivers,<br/>the setup as steps and agents, the decisions]
     OUT --> M[(orca.* attributes on the triage span<br/>hardness, pattern, setup, rules, advisor, orchestrator,<br/>workers per model, testers, reviewers, risk, clarity)]
     M --> D[Any OTLP backend<br/>Phoenix, Langfuse, LangSmith]
-    B([Button: Setup was too light]) -->|feedback setup_too_light| LS[LangSmith]
+    B([Button: Setup was too light]) -->|tooLight on the triage row| CX[(Convex)]
 ```
 
 The model only assesses. The setup always comes from the rules in `src/lib/agent.ts`, so a decision can never deviate from the ruleset, and the trace names every rule that fired.
@@ -58,7 +58,7 @@ A triage prints, and with `--out` writes, one JSON document of schema `orca.setu
 
 ## Configuration
 
-Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; a malformed value stops the app and names the variable. The provider, OpenTelemetry, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
+Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; a malformed value stops the app and names the variable. The provider, OpenTelemetry and Convex settings are read by the SDKs, the CLI and the app as they are.
 
 | Setting | What it controls | Default |
 |---|---|---|
@@ -73,7 +73,6 @@ Every setting is an environment variable, documented in `.env.example`. The `TRI
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the OTLP backend, e.g. its API key, as `key=value` pairs | none |
 | `OTEL_SERVICE_NAME` | The service name on every span | `orca` |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | Milliseconds one export may take, retries included. The CLI waits for the export before it exits, so this caps the wait when the backend is down; the web app does not wait | `10000` |
-| `LANGSMITH_*` | The "Setup was too light" feedback: key, endpoint, workspace, agent and environment | none in code; `.env.example` suggests the EU endpoint, agent `test`, environment `local` |
 | `VITE_CONVEX_URL` | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
 
 Rules pick a tier, not a model, so a team on another provider, or a mix of providers, only changes the tier settings. The web search is Anthropic's hosted tool and is switched off automatically when `TRIAGE_AGENT_MODEL` is not an `anthropic:` model.

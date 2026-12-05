@@ -15,3 +15,9 @@ export const send = mutation({
   },
   handler: (ctx, args) => ctx.db.insert('messages', args),
 })
+
+// "Setup was too light" on a triage result, kept with the row for later analysis.
+export const tooLight = mutation({
+  args: { id: v.id('messages') },
+  handler: (ctx, { id }) => ctx.db.patch(id, { tooLight: true }),
+})
