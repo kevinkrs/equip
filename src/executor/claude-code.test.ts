@@ -396,20 +396,22 @@ test("each process carries its run, stage, agent and setup hash for the trace", 
 	assert.ok(!("CLAUDE_CODE_OAUTH_TOKEN" in plan[0].env));
 });
 
+const worker = {
+	stage: "work",
+	agent: "bench",
+	model: "claude-sonnet-5-5",
+	tools: ["Read", "Edit"],
+	maxTurns: 7,
+	prompt: "Arm B process",
+	task: "Fix it",
+	cwd: "/repo",
+	runDir: "/bench",
+	configDir: "/home/agent/.claude-bench",
+	attributes: { "bench.arm": "B", "bench.task": "t 1" },
+};
+
 test("planWorker builds one isolated claude -p process from a model, prompt, caps and paths", () => {
-	const p = planWorker({
-		stage: "work",
-		agent: "bench",
-		model: "claude-sonnet-5-5",
-		tools: ["Read", "Edit"],
-		maxTurns: 7,
-		prompt: "Arm B process",
-		task: "Fix it",
-		cwd: "/repo",
-		runDir: "/bench",
-		configDir: "/home/agent/.claude-bench",
-		attributes: { "bench.arm": "B", "bench.task": "t 1" },
-	});
+	const p = planWorker(worker);
 	assert.deepEqual(p.argv, [
 		"-p",
 		"--output-format",
@@ -441,22 +443,17 @@ test("planWorker builds one isolated claude -p process from a model, prompt, cap
 	});
 	assert.equal(p.cwd, "/repo");
 	assert.equal(p.stdin, "Fix it");
+	assert.deepEqual(Object.keys(planWorker({ ...worker, prompt: null }).files), [
+		"/bench/settings/bench.json",
+	]);
 });
 
-test("planWorker without a prompt appends no system prompt file", () => {
-	const p = planWorker({
-		stage: "work",
-		agent: "a",
-		model: "claude-haiku-5-5",
-		tools: ["Read"],
-		maxTurns: 1,
-		prompt: null,
-		task: "",
-		cwd: "/repo",
-		runDir: "/bench",
-		configDir: "/cfg",
-		attributes: {},
-	});
-	assert.ok(!p.argv.includes("--append-system-prompt-file"));
-	assert.deepEqual(Object.keys(p.files), ["/bench/settings/a.json"]);
+test("planWorker refuses an agent id that could escape a file path", () => {
+	for (const agent of ["../x", "a/b", "A", ""])
+		assert.throws(() => planWorker({ ...worker, agent }), /agent id/);
+});
+
+test("planWorker encodes resource attribute keys as well as values", () => {
+	const p = planWorker({ ...worker, attributes: { "a=b,c": "d=e,f" } });
+	assert.equal(p.env.OTEL_RESOURCE_ATTRIBUTES, "a%3Db%2Cc=d%3De%2Cf");
 });

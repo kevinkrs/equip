@@ -1,6 +1,6 @@
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { modelName } from "#/lib/model";
-import { type Agent, type Setup, Tier } from "#/lib/setup";
+import { AGENT_ID, type Agent, type Setup, Tier } from "#/lib/setup";
 
 const READ = ["Read", "Grep", "Glob"];
 const WRITE = [...READ, "Edit", "Write", "Bash"];
@@ -95,6 +95,10 @@ export type Worker = {
 
 /** One isolated claude -p process: the flags and env every Orca and bench agent runs with. */
 export function planWorker(w: Worker): Process {
+	if (!AGENT_ID.test(w.agent))
+		throw new Error(
+			`agent id ${JSON.stringify(w.agent)} must match ${AGENT_ID}`,
+		);
 	const promptFile = join(w.runDir, "prompts", `${w.agent}.md`);
 	const settingsFile = join(w.runDir, "settings", `${w.agent}.json`);
 	const files: Record<string, string> = {
@@ -129,7 +133,7 @@ export function planWorker(w: Worker): Process {
 			CLAUDE_CONFIG_DIR: w.configDir,
 			CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 			OTEL_RESOURCE_ATTRIBUTES: Object.entries(w.attributes)
-				.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+				.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
 				.join(","),
 		},
 		stdin: w.task,
