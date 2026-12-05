@@ -41,6 +41,7 @@ export const RUNS_DIR = ".bench/runs";
 // In the run container: the settings and prompt files, and a fake claude when one is given.
 const IN = "/bench";
 const GRADE_TIMEOUT = 600;
+export class Interrupted extends Error {}
 const sha256 = (data: string | Buffer) =>
 	createHash("sha256").update(data).digest("hex");
 
@@ -245,7 +246,12 @@ export function grade(
 			script,
 		]);
 		must(["docker", "cp", stage, `${name}:/grade`]);
-		const r = docker(["start", "-a", name]);
+		const r = docker(
+			["start", "-a", name],
+			undefined,
+			undefined,
+			GRADE_TIMEOUT + 30,
+		);
 		writeFileSync(join(dir, "test.log"), clean(`${r.out}\n${r.err}`));
 		docker(["cp", `${name}:${report.path}`, reportFile]);
 		const text = readCopied(reportFile);
@@ -272,7 +278,7 @@ type RunOptions = {
 };
 
 /** One task × arm × rep: claude -p in a fresh container on the sandbox network, then grading. */
-export function runOne(
+export async function runOne(
 	t: Task,
 	arm: string,
 	rep: number,
@@ -353,14 +359,40 @@ export function runOne(
 			],
 			p.stdin,
 			o.credential,
+			o.timeout + 30,
 		);
+		// Ctrl-C reaches docker too, which may exit 0. Yield first, so a pending SIGINT runs
+		// withSandbox's handler (teardown, exit 130) before any diff, grading or row.
+		await new Promise((done) => setImmediate(done));
+		if (r.signal) throw new Interrupted(`claude -p ended by ${r.signal}`);
 		wall_seconds = (performance.now() - start) / 1000;
 		exit_code = r.code;
 		stdout = clean(r.out);
 		writeFileSync(join(dir, "result.json"), stdout);
 		writeFileSync(join(dir, "claude.stderr.log"), clean(r.err));
+		// The repo is the agent's: no fsmonitor or hook it set may run.
 		const git = (args: string[]) =>
-			docker(["exec", "-u", "agent", "-w", p.cwd, name, "git", ...args]);
+			docker(
+				[
+					"exec",
+					"-u",
+					"agent",
+					"-w",
+					p.cwd,
+					name,
+					"git",
+					"-c",
+					"core.fsmonitor=false",
+					"-c",
+					"core.hooksPath=/dev/null",
+					...args,
+				],
+				undefined,
+				undefined,
+				60,
+			);
+		// Written in the container and copied out, so a huge diff can't overflow a pipe buffer.
+		const inside = `/tmp/bench-${randomBytes(4).toString("hex")}.patch`;
 		const add = git(["add", "-A"]);
 		const diff = add.code
 			? add
@@ -370,10 +402,16 @@ export function runOne(
 					"--binary",
 					"--no-ext-diff",
 					"--no-textconv",
+					`--output=${inside}`,
 					t.base_commit,
 				]);
+		const copied = join(dir, "model.patch.copied");
+		if (!diff.code) docker(["cp", `${name}:${inside}`, copied]);
+		const text = readCopied(copied);
+		rmSync(copied, { recursive: true, force: true });
 		if (diff.code) patchError = diff.err.trim().slice(-1000);
-		else patch = clean(diff.out);
+		else if (text === undefined) patchError = "the diff file was not a file";
+		else patch = clean(text);
 	} finally {
 		docker(["rm", "-f", name]);
 		rmSync(stage, { recursive: true, force: true });
@@ -474,14 +512,52 @@ export async function benchRun(o: RunRequest) {
 		for (const t of o.tasks)
 			for (const arm of arms)
 				for (let rep = 1; rep <= o.reps; rep++) {
-					const line = runOne(t, arm, rep, images.get(t.id) as Image, {
-						runId,
-						runDir,
-						timeout: o.timeout,
-						armFile,
-						claudeBin: o.claudeBin ?? null,
-						credential,
-					});
+					let line: string;
+					try {
+						line = await runOne(t, arm, rep, images.get(t.id) as Image, {
+							runId,
+							runDir,
+							timeout: o.timeout,
+							armFile,
+							claudeBin: o.claudeBin ?? null,
+							credential,
+						});
+					} catch (e) {
+						if (e instanceof Interrupted) {
+							// The pending SIGINT runs withSandbox's handler on this yield.
+							await new Promise((r) => setImmediate(r));
+							throw e;
+						}
+						// One broken run must not cost the rest of the matrix.
+						const error = e instanceof Error ? e.message : String(e);
+						const dir = join(runDir, t.id, arm, String(rep));
+						mkdirSync(dir, { recursive: true });
+						writeFileSync(
+							join(dir, "record.json"),
+							`${JSON.stringify(
+								{
+									run_id: runId,
+									task: t.id,
+									arm,
+									rep,
+									model: ARMS[arm].model,
+									timestamp: new Date().toISOString(),
+									error: redact(error, Object.values(credential)).text,
+								},
+								null,
+								2,
+							)}\n`,
+						);
+						line = csvLine({
+							run_id: runId,
+							task: t,
+							arm,
+							rep,
+							resolved: false,
+							result: undefined,
+							exit_code: -1,
+						});
+					}
 					appendFileSync(csv, `${line}\n`);
 					console.error(line);
 					// spawnSync blocks the event loop; let a Ctrl-C reach withSandbox between runs.
