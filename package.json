@@ -13,7 +13,6 @@
     "triage": "bun src/cli.ts",
     "schema": "bun src/schema.ts",
     "typecheck": "tsc --noEmit",
-    "generate-routes": "vite build",
     "build": "vite build",
     "preview": "vite preview",
     "format": "biome format",
@@ -35,6 +34,7 @@
     "convex": "^1.32.0",
     "deepagents": "^1.17.1",
     "langchain": "^1.6.10",
+    "langsmith": "^0.14.5",
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -54,10 +54,8 @@
     "typescript": "^6.0.2",
     "vite": "^8.0.0"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "lightningcss"
-    ]
+  "overrides": {
+    "postcss-selector-parser": "^6.1.5",
+    "ws": "^8.23.0"
   }
 }
