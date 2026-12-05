@@ -63,7 +63,8 @@ const total = (u: Usage) => TOKEN_TYPES.reduce((n, t) => n + u[t], 0);
  * bench attributes that don't match the session's run, or token counts that are not
  * non-negative integers. Extra events for a real session push its sum over modelUsage.
  * A run with no usage or no counted event fails too: it proves nothing. A run that timed out
- * has no modelUsage to check, so it and the events tagged with it are skipped.
+ * has no modelUsage to check, so it and the events tagged with it are skipped. With no run
+ * left to check, the gate fails.
  */
 export function checkTokens(
 	runs: { record: Record_; result: Result | undefined }[],
@@ -153,6 +154,7 @@ export function checkTokens(
 					}
 			}
 		});
+	if (!bySession.size) problems.push("no run was checked");
 	const lines: string[] = [];
 	for (const { record: r, expected, sum, events } of bySession.values()) {
 		if (!total(expected)) problems.push(`${name(r)}: no usage in modelUsage`);
