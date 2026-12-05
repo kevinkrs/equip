@@ -44,12 +44,17 @@ The triage runs from inside the repository a ticket lands in, so it knows that c
 cd ~/code/my-project
 bun ~/code/triage/src/cli.ts profile                 # build or refresh the project profile
 bun ~/code/triage/src/cli.ts triage "<link or text>" # triage a ticket against this project
+bun ~/code/triage/src/cli.ts triage "<link or text>" --out=setup.json # also write the setup to a file
 ```
 
 - **The project profile** is a plain scan of the repository, no model call: stack, package manager, dependencies, areas with their file and test counts, test commands, and agent docs such as `AGENTS.md` or `CLAUDE.md`. It is stored in the project as `.triage/profile.json`, built on the first triage if missing, and meant to be committed so the team reuses it.
 - **Settings** come from the `.env` in the project's directory. `TRIAGE_REPO` points at another directory if needed.
 - **The web app** shows every triage on its canvas and can start one. A triage started on the canvas runs against the directory the dev server runs from, or `TRIAGE_REPO`. With `VITE_CONVEX_URL` set, each triage from the CLI also appears on the canvas.
 - **Per work package,** the triage estimates the files it changes, the areas it likely touches, and the hours a developer would need. These are the signals the research finds best at predicting agent success. They are recorded and not used by the rules.
+
+## Output
+
+A triage prints, and with `--out` writes, one JSON document of schema `orca.setup/1.0`: the ticket, the project, the assessment, the hardness, the setup with its agents, the decisions and what the triage cost. The zod source is `src/lib/setup.ts`; `schema/orca-setup-1.json` is its JSON Schema, regenerated with `bun run schema`. Versioning: a minor version only adds optional fields, and readers ignore fields they don't know. Anything removed, renamed or made required is a new major version, and the executor refuses a major version it doesn't know.
 
 ## Configuration
 
