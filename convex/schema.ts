@@ -7,5 +7,7 @@ export default defineSchema({
     text: v.string(),
     runId: v.optional(v.string()),
     triage: v.optional(v.any()),
+    // Set by the "Setup was too light" button.
+    tooLight: v.optional(v.boolean()),
   }),
 })

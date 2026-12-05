@@ -53,11 +53,11 @@ Versioning: a minor version only adds optional fields, and readers ignore fields
 
 ### Dashboard (Built)
 
-A full-screen canvas with the chain of agents, floating windows for the input and the details, a switcher between triaged tickets, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress.
+A full-screen canvas with the chain of agents, floating windows for the input and the details, a switcher between triaged tickets, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress. "Setup was too light" sets `tooLight` on the triage row in Convex; the row keeps the OTel `runId` so a tracing backend can be linked later.
 
 ### Configuration (Built)
 
-Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; the provider, OpenTelemetry, LangSmith and Convex settings are read by the SDKs, the CLI and the app as they are.
+Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; the provider, OpenTelemetry and Convex settings are read by the SDKs, the CLI and the app as they are.
 
 - **The triage model** (`TRIAGE_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
 - **The harness** (`TRIAGE_HARNESS`): the Deep Agents harness, or one plain model call.
@@ -72,7 +72,7 @@ Every setting is an environment variable, documented in `.env.example`. The `TRI
 | Harness | One plain model call | Deep Agents |
 | Tracing | OTLP, JSON-lines file, or none | OTLP, JSON-lines file, or none |
 | Web search | No | Yes, on Anthropic models |
-| Feedback on a setup | To LangSmith, see Known limits | To LangSmith, see Known limits |
+| Feedback on a setup | "Setup was too light", stored on the Convex row | "Setup was too light", stored on the Convex row |
 | Input tokens for one ticket, measured | about 1,500 | about 7,100 |
 
 ## Scientific foundation
@@ -109,4 +109,3 @@ The research supports the ideas behind the rules. It does not support any specif
 - **The triage sees the project profile, not the code.** Files and paths per package are estimates from the profile; the triage does not open files.
 - **Parallel subagents are not capped.** The research suggests 3 to 5 at once.
 - **Local models on the plain harness are not reliable yet.** A local Qwen model completed a triage through the Deep Agents harness. On the plain harness its answer failed validation in the one run tried, and the cause is not yet diagnosed.
-- **The "Setup was too light" feedback is keyed by the OTel trace id,** not by a LangSmith run id (a UUID), so LangSmith most likely rejects it. Not yet checked against LangSmith.
