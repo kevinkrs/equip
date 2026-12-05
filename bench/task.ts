@@ -66,8 +66,13 @@ export const splitPatch = (diff: string) => {
 	return { source: pick(false), test: pick(true) };
 };
 
-const passedNames = (results: TestResult[]) =>
-	new Set(results.filter((t) => t.passed).map((t) => t.name));
+/** Names whose every result passed: a teardown ERROR or a failing duplicate name counts against it. */
+const passedNames = (results: TestResult[]) => {
+	const failed = new Set(results.filter((t) => !t.passed).map((t) => t.name));
+	return new Set(
+		results.filter((t) => t.passed && !failed.has(t.name)).map((t) => t.name),
+	);
+};
 
 /**
  * SWE-bench's rule over the runs of the PR's own test files: fail_to_pass passes after

@@ -113,6 +113,24 @@ test("fail_to_pass is every test that passes after but not before, a body-only e
 	});
 });
 
+test("a test with any non-passing result is not passed: a pytest teardown ERROR, or a duplicate vitest name", () => {
+	const log = [
+		"PASSED tests/t.py::test_a",
+		"ERROR tests/t.py::test_a - teardown failed",
+		"PASSED tests/t.py::test_b",
+	].join("\n");
+	assert.deepStrictEqual(
+		selectTests([], parseResults("swe-rebench", log)).fail_to_pass,
+		["tests/t.py::test_b"],
+	);
+	const dup = [r("same", true), r("same", false)];
+	assert.deepStrictEqual(selectTests(dup, dup).pass_to_pass, []);
+	assert.deepStrictEqual(
+		goldCheck({ fail_to_pass: ["a.test.ts::same"], pass_to_pass: [] }, [r("same", false)], dup).after,
+		false,
+	);
+});
+
 test("the gold check needs fail_to_pass failing and pass_to_pass passing before, and all passing after", () => {
 	const t = {
 		fail_to_pass: ["a.test.ts::new"],
