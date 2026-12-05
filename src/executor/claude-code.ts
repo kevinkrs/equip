@@ -75,6 +75,68 @@ const brief = (setup: Setup, a: Agent) =>
 			),
 	].join("\n");
 
+export type Worker = {
+	stage: string;
+	agent: string;
+	model: string;
+	tools: string[];
+	maxTurns: number;
+	// The system prompt appended from a file; null when an --agents definition carries it.
+	prompt: string | null;
+	task: string;
+	cwd: string;
+	// Where the runner writes the settings and prompt files.
+	runDir: string;
+	// A fresh Claude config dir for this process alone.
+	configDir: string;
+	// Exported as OTEL_RESOURCE_ATTRIBUTES.
+	attributes: Record<string, string>;
+};
+
+/** One isolated claude -p process: the flags and env every Orca and bench agent runs with. */
+export function planWorker(w: Worker): Process {
+	const promptFile = join(w.runDir, "prompts", `${w.agent}.md`);
+	const settingsFile = join(w.runDir, "settings", `${w.agent}.json`);
+	const files: Record<string, string> = {
+		// dontAsk denies whatever is not allowed here, so -p never waits on a prompt.
+		[settingsFile]: `${JSON.stringify({ permissions: { allow: w.tools } }, null, 2)}\n`,
+	};
+	if (w.prompt !== null) files[promptFile] = `${w.prompt}\n`;
+	return {
+		stage: w.stage,
+		agent: w.agent,
+		cwd: w.cwd,
+		argv: [
+			"-p",
+			"--output-format",
+			"json",
+			"--model",
+			w.model,
+			"--tools",
+			w.tools.join(","),
+			"--max-turns",
+			String(w.maxTurns),
+			"--settings",
+			settingsFile,
+			// Empty: no user, project or local settings (CLAUDE.local.md included); --settings and managed ones still load.
+			"--setting-sources=",
+			"--strict-mcp-config",
+			"--permission-mode",
+			"dontAsk",
+			...(w.prompt === null ? [] : ["--append-system-prompt-file", promptFile]),
+		],
+		env: {
+			CLAUDE_CONFIG_DIR: w.configDir,
+			CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+			OTEL_RESOURCE_ATTRIBUTES: Object.entries(w.attributes)
+				.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+				.join(","),
+		},
+		stdin: w.task,
+		files,
+	};
+}
+
 export function planRun(setup: Setup, opts: Options): Process[] {
 	const repo = resolve(opts.repo);
 	const runDir = resolve(repo, opts.runDir);
@@ -99,53 +161,25 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 		prompt: string | null,
 		task: string,
 		tools = roleOf(a).tools,
-	): Process => {
-		const promptFile = join(runDir, "prompts", `${a.id}.md`);
-		const settingsFile = join(runDir, "settings", `${a.id}.json`);
-		const files: Record<string, string> = {
-			// dontAsk denies whatever is not allowed here, so -p never waits on a prompt.
-			[settingsFile]: `${JSON.stringify({ permissions: { allow: tools } }, null, 2)}\n`,
-		};
-		if (prompt !== null) files[promptFile] = `${prompt}\n`;
-		return {
+	): Process =>
+		planWorker({
 			stage,
 			agent: a.id,
+			model: claudeModel(a),
+			tools,
+			maxTurns: roleOf(a).maxTurns,
+			prompt,
+			task,
 			cwd: repo,
-			argv: [
-				"-p",
-				"--output-format",
-				"json",
-				"--model",
-				claudeModel(a),
-				"--tools",
-				tools.join(","),
-				"--max-turns",
-				String(roleOf(a).maxTurns),
-				"--settings",
-				settingsFile,
-				// Empty: no user, project or local settings (CLAUDE.local.md included); --settings and managed ones still load.
-				"--setting-sources=",
-				"--strict-mcp-config",
-				"--permission-mode",
-				"dontAsk",
-				...(prompt === null ? [] : ["--append-system-prompt-file", promptFile]),
-			],
-			env: {
-				CLAUDE_CONFIG_DIR: join(configRoot, a.id),
-				CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-				OTEL_RESOURCE_ATTRIBUTES: Object.entries({
-					"orca.run_id": basename(runDir),
-					"orca.stage": stage,
-					"orca.agent_id": a.id,
-					"orca.setup_hash": opts.setupHash,
-				})
-					.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
-					.join(","),
+			runDir,
+			configDir: join(configRoot, a.id),
+			attributes: {
+				"orca.run_id": basename(runDir),
+				"orca.stage": stage,
+				"orca.agent_id": a.id,
+				"orca.setup_hash": opts.setupHash,
 			},
-			stdin: task,
-			files,
-		};
-	};
+		});
 
 	const steps = setup.setup.steps;
 	if (!steps.some((s) => s.agents.length))

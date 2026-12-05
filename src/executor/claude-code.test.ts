@@ -2,7 +2,7 @@ import assert from "node:assert";
 import { test } from "node:test";
 import { applyRuleset } from "#/lib/agent";
 import { type Assessment, parseSetup, SETUP_SCHEMA } from "#/lib/setup";
-import { planRun } from "./claude-code";
+import { planRun, planWorker } from "./claude-code";
 
 const models = {
 	light: "anthropic:claude-haiku-5-5",
@@ -394,4 +394,69 @@ test("each process carries its run, stage, agent and setup hash for the trace", 
 		"orca.run_id=2026-12-05T10%3A00,orca.stage=work,orca.agent_id=work-1,orca.setup_hash=h1",
 	);
 	assert.ok(!("CLAUDE_CODE_OAUTH_TOKEN" in plan[0].env));
+});
+
+test("planWorker builds one isolated claude -p process from a model, prompt, caps and paths", () => {
+	const p = planWorker({
+		stage: "work",
+		agent: "bench",
+		model: "claude-sonnet-5-5",
+		tools: ["Read", "Edit"],
+		maxTurns: 7,
+		prompt: "Arm B process",
+		task: "Fix it",
+		cwd: "/repo",
+		runDir: "/bench",
+		configDir: "/home/agent/.claude-bench",
+		attributes: { "bench.arm": "B", "bench.task": "t 1" },
+	});
+	assert.deepEqual(p.argv, [
+		"-p",
+		"--output-format",
+		"json",
+		"--model",
+		"claude-sonnet-5-5",
+		"--tools",
+		"Read,Edit",
+		"--max-turns",
+		"7",
+		"--settings",
+		"/bench/settings/bench.json",
+		"--setting-sources=",
+		"--strict-mcp-config",
+		"--permission-mode",
+		"dontAsk",
+		"--append-system-prompt-file",
+		"/bench/prompts/bench.md",
+	]);
+	assert.deepEqual(p.env, {
+		CLAUDE_CONFIG_DIR: "/home/agent/.claude-bench",
+		CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+		OTEL_RESOURCE_ATTRIBUTES: "bench.arm=B,bench.task=t%201",
+	});
+	assert.deepEqual(p.files, {
+		"/bench/settings/bench.json":
+			'{\n  "permissions": {\n    "allow": [\n      "Read",\n      "Edit"\n    ]\n  }\n}\n',
+		"/bench/prompts/bench.md": "Arm B process\n",
+	});
+	assert.equal(p.cwd, "/repo");
+	assert.equal(p.stdin, "Fix it");
+});
+
+test("planWorker without a prompt appends no system prompt file", () => {
+	const p = planWorker({
+		stage: "work",
+		agent: "a",
+		model: "claude-haiku-5-5",
+		tools: ["Read"],
+		maxTurns: 1,
+		prompt: null,
+		task: "",
+		cwd: "/repo",
+		runDir: "/bench",
+		configDir: "/cfg",
+		attributes: {},
+	});
+	assert.ok(!p.argv.includes("--append-system-prompt-file"));
+	assert.deepEqual(Object.keys(p.files), ["/bench/settings/a.json"]);
 });
