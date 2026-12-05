@@ -29,5 +29,6 @@
 	],
 	"test_cmd": "cd packages/sync-server && NODE_ENV=test NODE_OPTIONS='--experimental-vm-modules --trace-warnings' yarn vitest run --reporter=json --outputFile=/tmp/vitest.json src/app-admin.test.js; cat /tmp/vitest.json",
 	"image": "orca-bench/actual:ad1608bc4fb2-ddb217c9d2d1",
-	"scored": true
+	"scored": true,
+	"known_easy": true
 }

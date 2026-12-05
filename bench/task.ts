@@ -18,6 +18,8 @@ export const TaskSchema = z
 		test_cmd: z.string(),
 		image: z.string(),
 		scored: z.boolean(),
+		// Flagged in the results as easier than the rest; still run and scored.
+		known_easy: z.boolean().optional(),
 	})
 	.refine((t) => t.source !== "actual" || /^actual-[1-9]\d*$/.test(t.id), {
 		path: ["id"],
