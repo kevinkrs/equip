@@ -126,15 +126,21 @@ export async function runInit(
 	},
 ): Promise<number> {
 	const { io, env } = o;
-	const say = (...l: string[]) => {
-		for (const s of l) io.out.write(`${s}\n`);
+	// Output is held until the env override notes are known, so they come first.
+	let held: [NodeJS.WritableStream, string][] | undefined = [];
+	const print = (to: NodeJS.WritableStream, l: string[]) => {
+		for (const s of l) held ? held.push([to, `${s}\n`]) : to.write(`${s}\n`);
 	};
-	const warn = (...l: string[]) => {
-		for (const s of l) io.err.write(`${s}\n`);
+	const release = () => {
+		for (const [to, s] of held ?? []) to.write(s);
+		held = undefined;
 	};
+	const say = (...l: string[]) => print(io.out, l);
+	const warn = (...l: string[]) => print(io.err, l);
 	// Ctrl+C: the writes are synchronous, so it lands before them or after them, never between temp files and renames.
 	let wrote = false;
 	const stop = () => {
+		release();
 		warn(
 			wrote
 				? "Stopped. The files above were written."
@@ -146,6 +152,7 @@ export async function runInit(
 	try {
 		return await run();
 	} catch (e) {
+		release();
 		if (!(e instanceof Exit)) throw e;
 		if (e.message) warn(e.message);
 		return e.code;
@@ -530,7 +537,9 @@ export async function runInit(
 		} catch (e) {
 			throw new Exit(1, `failed  ${CONFIG_FILE}: ${(e as Error).message}`);
 		}
-		for (const n of notices) if (!(f.quiet && n.startsWith("note"))) warn(n);
+		const notes = notices.filter((n) => !(f.quiet && n.startsWith("note")));
+		for (const n of notes) io.err.write(`${n}\n`);
+		release();
 
 		// Summary; an existing file that differs needs --force.
 		const plan = planFiles(root, answers);

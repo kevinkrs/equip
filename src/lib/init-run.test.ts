@@ -525,3 +525,19 @@ test("a repeated --provider is written once", async () => {
 	assert.equal(r.code, 0, r.err);
 	assert.deepEqual(config(r.root).providers, ["anthropic"]);
 });
+
+test("env override notes come before any other output", async () => {
+	const root = gitRepo();
+	const both = sink();
+	const code = await runInit(["--yes"], {
+		cwd: root,
+		env: { ...env, ORCA_MODEL_STRONG: "anthropic:claude-haiku-5-5" },
+		io: { input: new PassThrough(), out: both.s, err: both.s, isTTY: false },
+		localServers: [],
+	});
+	assert.equal(code, 0, both.text());
+	assert.match(
+		both.text(),
+		/^note {2}ORCA_MODEL_STRONG from your environment overrides tiers\.strong/,
+	);
+});
