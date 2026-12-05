@@ -49,7 +49,7 @@ export function providerName(provider: Provider, baseUrl?: string) {
 }
 
 const isLocal = (url: URL) =>
-	["localhost", "[::1]"].includes(url.hostname) ||
+	["localhost", "[::1]", "0.0.0.0", "[::]"].includes(url.hostname) ||
 	/^127(\.\d+){3}$/.test(url.hostname);
 
 // Lists every model a key can see, via GET /v1/models, which costs no tokens. Messages never hold the key.
@@ -138,12 +138,18 @@ export function checkModel(list: ModelList, model: string): CheckResult {
 	// Ollama lists its default tag as id:latest and serves it as id.
 	if (list.ids.includes(id) || list.ids.includes(`${id}:latest`))
 		return { ok: true };
-	const rank = (m: string) => (m.startsWith(id) ? 0 : 1000) + distance(id, m);
+	// Close means a prefix match, or within max(2, a third of the id's length) edits.
+	const close = list.ids
+		.map((m) => [distance(id, m) - (m.startsWith(id) ? 1000 : 0), m] as const)
+		.filter(([d]) => d <= Math.max(2, id.length / 3));
 	return {
 		ok: false,
 		kind: "unknown-model",
 		message: `${list.name} has no model "${id}".`,
-		suggestions: [...list.ids].sort((a, b) => rank(a) - rank(b)).slice(0, 3),
+		suggestions: close
+			.sort(([a], [b]) => a - b)
+			.slice(0, 3)
+			.map(([, m]) => m),
 	};
 }
 

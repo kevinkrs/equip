@@ -180,6 +180,16 @@ test("a model missing from the list is unknown, with up to 3 close matches, pref
 		"llama3.1-instruct-70b",
 		"llama2",
 	]);
+	// Nothing close: no suggestions, so the copy drops its "Close matches" line.
+	assert.deepStrictEqual(
+		checkModel(list(["llama3.2", "qwen3:8b"], "x"), "openai:gpt-5"),
+		{
+			ok: false,
+			kind: "unknown-model",
+			message: 'x has no model "gpt-5".',
+			suggestions: [],
+		},
+	);
 });
 
 const closed = createServer();
@@ -287,14 +297,22 @@ const cases: Case[] = [
 		"refused",
 		`Nothing answers at ${closedOrigin}/v1.`,
 	],
-	// 0.0.0.0 reaches this machine but is not a local name, so it stands in for a hosted server that refuses.
+	// Ollama's docs and some setups bind 0.0.0.0; a stopped server there is still local.
 	[
-		"closed hosted port",
+		"closed port on 0.0.0.0",
 		null,
 		"openai",
 		`http://0.0.0.0${port(closedOrigin)}/v1`,
-		"unreachable",
-		`Could not reach http://0.0.0.0${port(closedOrigin)}/v1.`,
+		"refused",
+		`Nothing answers at http://0.0.0.0${port(closedOrigin)}/v1.`,
+	],
+	[
+		"closed port on [::]",
+		null,
+		"openai",
+		`http://[::]${port(closedOrigin)}/v1`,
+		"refused",
+		`Nothing answers at http://[::]${port(closedOrigin)}/v1.`,
 	],
 	[
 		"unknown host",
