@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
@@ -15,10 +16,11 @@ import {
 	TaskSchema,
 } from "./task";
 
-// bun bench gold [--tasks a,b]           gold check: test patch fails before, gold + test patch passes after
+// bun bench gold [--tasks a,b] [--timeout s]        gold check: test patch fails before, gold + test patch passes after
 // bun bench import actual <pr>           write bench/tasks/actual-<pr>.json from a merged actualbudget/actual PR
 // The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
-const usage = "Usage: bench gold [--tasks a,b] | bench import actual <pr>";
+const usage =
+	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr>";
 
 const DOCKERFILE = new URL("images/actual/Dockerfile", import.meta.url)
 	.pathname;
@@ -74,38 +76,68 @@ const ensureImage = (t: Task) => {
 		);
 };
 
-/** Applies a patch in a fresh offline container, then runs the task's test_cmd. */
-const runTests = (t: Task, patch: string) => {
-	const { out, err, code } = sh(
-		[
-			"docker",
-			"run",
-			"--rm",
-			"-i",
-			"--network",
-			"none",
-			...platform(t),
-			t.image,
-			"bash",
-			"-c",
-			`git apply - || { echo "patch did not apply" >&2; exit 97; }\n${t.test_cmd}`,
-		],
-		patch,
-	);
-	// A patch that does not apply is a broken task, never a "fails before".
-	if (code === 97) throw new Error(`${t.id}: ${err.trim().slice(-1000)}`);
-	return parseResults(t.source, `${out}\n${err}`);
+const DEFAULT_TIMEOUT = 600;
+const running = new Set<string>();
+process.on("SIGINT", () => {
+	for (const name of running) sh(["docker", "rm", "-f", name]);
+	process.exit(130);
+});
+
+/**
+ * Applies a patch in a fresh offline container, then runs the task's test_cmd, both under
+ * `timeout` inside the container. The container is removed even when this throws.
+ */
+const runTests = (t: Task, patch: string, seconds = DEFAULT_TIMEOUT) => {
+	const name = `orca-bench-${t.id}-${randomBytes(4).toString("hex")}`;
+	running.add(name);
+	try {
+		const { out, err, code } = sh(
+			[
+				"docker",
+				"run",
+				"--rm",
+				"-i",
+				"--name",
+				name,
+				"--network",
+				"none",
+				"--memory",
+				"4g",
+				"--pids-limit",
+				"1024",
+				...platform(t),
+				t.image,
+				"timeout",
+				"-k",
+				"10",
+				String(seconds),
+				"bash",
+				"-c",
+				`git apply - || { echo "patch did not apply" >&2; exit 97; }\n${t.test_cmd}`,
+			],
+			patch,
+		);
+		if (code === 124) throw new Error(`${t.id}: timed out after ${seconds} s`);
+		if (code === 137)
+			throw new Error(`${t.id}: killed (timeout -k or out of memory)`);
+		// A patch that does not apply is a broken task, never a "fails before".
+		if (code === 97) throw new Error(`${t.id}: ${err.trim().slice(-1000)}`);
+		return parseResults(t.source, `${out}\n${err}`);
+	} finally {
+		sh(["docker", "rm", "-f", name]);
+		running.delete(name);
+	}
 };
 
 /** Seconds cover the two test containers only, not an image build or pull. */
-const gold = (t: Task): GoldRow => {
+const gold = (t: Task, seconds?: number): GoldRow => {
 	let start = performance.now();
 	let check = { before: false, after: false };
 	try {
 		ensureImage(t);
 		start = performance.now();
-		const before = runTests(t, t.test_patch);
-		const after = runTests(t, t.gold_patch + t.test_patch);
+		const before = runTests(t, t.test_patch, seconds);
+		const after = runTests(t, t.gold_patch + t.test_patch, seconds);
 		check = goldCheck(t, before, after);
 	} catch (e) {
 		console.error(e instanceof Error ? e.message : e);
@@ -195,7 +227,7 @@ const importActual = (pr: string) => {
 const args = (() => {
 	try {
 		return parseArgs({
-			options: { tasks: { type: "string" } },
+			options: { tasks: { type: "string" }, timeout: { type: "string" } },
 			allowPositionals: true,
 			strict: true,
 		});
@@ -212,9 +244,14 @@ try {
 		const all = loadTasks();
 		const unknown = want?.filter((id) => !all.some((t) => t.id === id)) ?? [];
 		if (unknown.length) throw new Error(`Unknown tasks: ${unknown.join(", ")}`);
+		const seconds = Number(args?.values.timeout ?? DEFAULT_TIMEOUT);
+		if (!(seconds > 0)) throw new Error("--timeout takes seconds");
 		const rows: GoldRow[] = [];
-		for (const t of all.filter((t) => !want || want.includes(t.id)))
-			rows.push(gold(t));
+		for (const t of all.filter((t) => !want || want.includes(t.id))) {
+			// spawnSync blocks the event loop; yield so a pending SIGINT handler runs between tasks.
+			await new Promise((r) => setImmediate(r));
+			rows.push(gold(t, seconds));
+		}
 		const { text, ok } = goldTable(rows);
 		console.log(text);
 		if (!ok) process.exitCode = 1;
