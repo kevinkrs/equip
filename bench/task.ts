@@ -66,52 +66,19 @@ export const splitPatch = (diff: string) => {
 	return { source: pick(false), test: pick(true) };
 };
 
-/** Line numbers, in the new file, of every line a diff adds, per file path. */
-export const addedLines = (diff: string) => {
-	const out = new Map<string, Set<number>>();
-	for (const { path, text } of filesOf(diff)) {
-		const lines = new Set<number>();
-		let n = 0;
-		for (const line of text.split("\n")) {
-			const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
-			if (hunk) n = Number(hunk[1]);
-			else if (!n || line.startsWith("\\")) continue;
-			else if (line.startsWith("+")) lines.add(n++);
-			else if (line.startsWith(" ")) n++;
-		}
-		out.set(path, lines);
-	}
-	return out;
-};
-
 const passedNames = (results: TestResult[]) =>
 	new Set(results.filter((t) => t.passed).map((t) => t.name));
 
 /**
- * SWE-bench's rule, narrowed to the PR's own tests: fail_to_pass is every test whose
- * declaration line the PR adds and that fails before but passes after the gold patch.
- * pass_to_pass is every test that passes both times.
+ * SWE-bench's rule over the runs of the PR's own test files: fail_to_pass passes after
+ * the gold patch but not before it; pass_to_pass passes both times.
  */
-export const selectTests = (
-	added: Map<string, Set<number>>,
-	before: TestResult[],
-	after: TestResult[],
-) => {
+export const selectTests = (before: TestResult[], after: TestResult[]) => {
 	const passedBefore = passedNames(before);
-	const passedAfter = after.filter((t) => t.passed);
+	const passedAfter = [...passedNames(after)];
 	return {
-		fail_to_pass: passedAfter
-			.filter(
-				(t) =>
-					!passedBefore.has(t.name) &&
-					t.file !== undefined &&
-					t.line !== undefined &&
-					added.get(t.file)?.has(t.line),
-			)
-			.map((t) => t.name),
-		pass_to_pass: passedAfter
-			.filter((t) => passedBefore.has(t.name))
-			.map((t) => t.name),
+		fail_to_pass: passedAfter.filter((n) => !passedBefore.has(n)),
+		pass_to_pass: passedAfter.filter((n) => passedBefore.has(n)),
 	};
 };
 
@@ -166,12 +133,7 @@ export const goldTable = (rows: GoldRow[]) => {
 	};
 };
 
-export type TestResult = {
-	name: string;
-	passed: boolean;
-	file?: string;
-	line?: number;
-};
+export type TestResult = { name: string; passed: boolean };
 
 /** Reads per-test outcomes from a test_cmd log: pytest -rA summary lines, or Actual's vitest JSON report. */
 export const parseResults = (
@@ -195,7 +157,6 @@ export const parseResults = (
 				ancestorTitles: string[];
 				title: string;
 				status: string;
-				location?: { line: number };
 			}[];
 		}[];
 	};
@@ -204,8 +165,6 @@ export const parseResults = (
 		return f.assertionResults.map((t) => ({
 			name: `${file}::${[...t.ancestorTitles, t.title].join(" > ")}`,
 			passed: t.status === "passed",
-			file,
-			line: t.location?.line,
 		}));
 	});
 };

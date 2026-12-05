@@ -1,7 +1,6 @@
 import assert from "node:assert";
 import { test } from "node:test";
 import {
-	addedLines,
 	goldCheck,
 	goldTable,
 	parseResults,
@@ -48,21 +47,6 @@ test("a PR diff splits into source and test patches by file path", () => {
 	assert.deepStrictEqual(splitPatch(""), { source: "", test: "" });
 });
 
-test("added lines are numbered as in the new file, per file", () => {
-	const patch =
-		fileDiff(
-			"a.test.ts",
-			"@@ -1,3 +1,4 @@\n x\n+y\n x\n-z\n+w\n@@ -10,1 +11,2 @@\n x\n+v\n",
-		) + fileDiff("b.test.ts", "@@ -0,0 +1,2 @@\n+p\n+q\n");
-	assert.deepStrictEqual(
-		addedLines(patch),
-		new Map([
-			["a.test.ts", new Set([2, 4, 12])],
-			["b.test.ts", new Set([1, 2])],
-		]),
-	);
-});
-
 test("pytest -rA summary lines give each test's outcome, xfail counting as a pass", () => {
 	const log = [
 		"tests/t.py::test_a PASSED",
@@ -81,7 +65,7 @@ test("pytest -rA summary lines give each test's outcome, xfail counting as a pas
 	]);
 });
 
-test("vitest JSON gives names relative to the repo, with the test's line", () => {
+test("vitest JSON gives names relative to the repo", () => {
 	const json = {
 		numTotalTests: 2,
 		testResults: [
@@ -92,32 +76,16 @@ test("vitest JSON gives names relative to the repo, with the test's line", () =>
 						ancestorTitles: ["api", "names"],
 						title: "finds $x",
 						status: "passed",
-						location: { line: 7, column: 3 },
 					},
-					{
-						ancestorTitles: [],
-						title: "fails",
-						status: "failed",
-						location: { line: 20, column: 1 },
-					},
+					{ ancestorTitles: [], title: "fails", status: "failed" },
 				],
 			},
 		],
 	};
 	const log = `yarn noise\n${JSON.stringify(json)}\n`;
 	assert.deepStrictEqual(parseResults("actual", log), [
-		{
-			name: "packages/p/src/a.test.ts::api > names > finds $x",
-			passed: true,
-			file: "packages/p/src/a.test.ts",
-			line: 7,
-		},
-		{
-			name: "packages/p/src/a.test.ts::fails",
-			passed: false,
-			file: "packages/p/src/a.test.ts",
-			line: 20,
-		},
+		{ name: "packages/p/src/a.test.ts::api > names > finds $x", passed: true },
+		{ name: "packages/p/src/a.test.ts::fails", passed: false },
 	]);
 	assert.deepStrictEqual(
 		parseResults("actual", "no json, the run crashed"),
@@ -125,30 +93,23 @@ test("vitest JSON gives names relative to the repo, with the test's line", () =>
 	);
 });
 
-const r = (name: string, passed: boolean, line?: number) => ({
+const r = (name: string, passed: boolean) => ({
 	name: `a.test.ts::${name}`,
 	passed,
-	file: "a.test.ts",
-	line,
 });
 
-test("fail_to_pass is the tests the PR adds or changes that fail before and pass after; pass_to_pass passes both", () => {
-	const added = new Map([["a.test.ts", new Set([10, 11, 20, 30])]]);
-	const before = [
-		r("old", true, 1),
-		r("guard", true, 20),
-		r("broken", false, 40),
-	];
+test("fail_to_pass is every test that passes after but not before, a body-only edit included; pass_to_pass passes both", () => {
+	const before = [r("old", true), r("edited", false), r("broken", false)];
 	const after = [
-		r("old", true, 1),
-		r("new", true, 10),
-		r("guard", true, 20),
-		r("new but flaky", false, 30),
-		r("broken", false, 40),
+		r("old", true),
+		r("edited", true),
+		r("new", true),
+		r("new but flaky", false),
+		r("broken", false),
 	];
-	assert.deepStrictEqual(selectTests(added, before, after), {
-		fail_to_pass: ["a.test.ts::new"],
-		pass_to_pass: ["a.test.ts::old", "a.test.ts::guard"],
+	assert.deepStrictEqual(selectTests(before, after), {
+		fail_to_pass: ["a.test.ts::edited", "a.test.ts::new"],
+		pass_to_pass: ["a.test.ts::old"],
 	});
 });
 
