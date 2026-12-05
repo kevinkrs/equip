@@ -18,6 +18,8 @@ export const TaskSchema = z
 		test_cmd: z.string(),
 		image: z.string(),
 		scored: z.boolean(),
+		// Flagged in the results as easier than the rest; still run and scored.
+		known_easy: z.boolean().optional(),
 	})
 	.refine((t) => t.source !== "actual" || /^actual-[1-9]\d*$/.test(t.id), {
 		path: ["id"],
@@ -127,7 +129,6 @@ export const goldCheck = (
 	after: TestResult[],
 ) => {
 	const b = passedNames(before);
-	const a = passedNames(after);
 	const failedBefore = new Set(
 		before.filter((t) => !t.passed).map((t) => t.name),
 	);
@@ -136,8 +137,19 @@ export const goldCheck = (
 			task.fail_to_pass.every(
 				(n) => failedBefore.has(n) || failedBefore.has(n.split("::")[0]),
 			) && task.pass_to_pass.every((n) => b.has(n)),
-		after: [...task.fail_to_pass, ...task.pass_to_pass].every((n) => a.has(n)),
+		after: resolved(task, after),
 	};
+};
+
+/** Resolved: every fail_to_pass and pass_to_pass test passed. */
+export const resolved = (
+	task: Pick<Task, "fail_to_pass" | "pass_to_pass">,
+	results: TestResult[],
+) => {
+	const passed = passedNames(results);
+	return [...task.fail_to_pass, ...task.pass_to_pass].every((n) =>
+		passed.has(n),
+	);
 };
 
 export type GoldRow = {
@@ -214,3 +226,52 @@ export const parseResults = (
 		}));
 	});
 };
+
+const ENTITIES: Record<string, string> = {
+	quot: '"',
+	apos: "'",
+	lt: "<",
+	gt: ">",
+	amp: "&",
+};
+const unescapeXml = (v: string) =>
+	v.replace(/&(?:#(x?)([0-9a-f]+)|(\w+));/gi, (all, hex, code, name) =>
+		code
+			? String.fromCodePoint(Number.parseInt(code, hex ? 16 : 10))
+			: (ENTITIES[name] ?? all),
+	);
+
+/**
+ * Reads a pytest --junitxml report written with junit_family=xunit1, whose `file` attribute
+ * rebuilds the node id (path::Class::name). xfail counts as a pass, as in parseResults.
+ * For a test inherited from another file, `file` is where it is defined, so the path comes
+ * from the classname, taking its trailing capitalised parts as classes.
+ */
+export const parseJunit = (xml: string): TestResult[] =>
+	[...xml.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)].map(
+		([, attrs, body = ""]) => {
+			const attr = (k: string) =>
+				unescapeXml(attrs.match(new RegExp(`\\b${k}="([^"]*)"`))?.[1] ?? "");
+			let file = attr("file");
+			const classname = attr("classname");
+			const module = file.replace(/\.py$/, "").replaceAll("/", ".");
+			let classes = classname.startsWith(`${module}.`)
+				? classname.slice(module.length + 1).split(".")
+				: [];
+			if (classname !== module && !classes.length) {
+				const parts = classname.split(".");
+				let first = parts.length;
+				while (first && /^[A-Z]/.test(parts[first - 1])) first--;
+				file = `${parts.slice(0, first).join("/")}.py`;
+				classes = parts.slice(first);
+			}
+			return {
+				// SWE-bench's log parser takes the name up to the first space, and the manifests keep that.
+				name: [file, ...classes, attr("name")].join("::").split(/\s/)[0],
+				passed:
+					!/<(failure|error)\b/.test(body) &&
+					(!/<skipped\b/.test(body) ||
+						/<skipped\b[^>]*\btype="pytest\.xfail"/.test(body)),
+			};
+		},
+	);

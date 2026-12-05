@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { must, sh } from "./sh";
 import {
 	actualImage,
 	DOCKERFILE,
@@ -31,25 +31,6 @@ const ACTUAL_TEST_ENV: Record<string, string> = {
 	"desktop-client": "",
 	"sync-server":
 		"NODE_ENV=test NODE_OPTIONS='--experimental-vm-modules --trace-warnings' ",
-};
-
-const sh = (cmd: string[], input?: string) => {
-	const [bin, ...argv] = cmd;
-	const r = spawnSync(bin, argv, {
-		input,
-		encoding: "utf8",
-		maxBuffer: 1 << 28,
-	});
-	if (r.error) throw r.error;
-	return { out: r.stdout, err: r.stderr, code: r.status ?? 1 };
-};
-const must = (cmd: string[], input?: string) => {
-	const r = sh(cmd, input);
-	if (r.code)
-		throw new Error(
-			`${cmd.slice(0, 3).join(" ")} exited ${r.code}: ${r.err.slice(-2000)}`,
-		);
-	return r.out;
 };
 
 const platform = (t: Task) =>

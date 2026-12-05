@@ -23,6 +23,7 @@ test("an empty or missing credential throws without echoing a value", () => {
 test("a task container reaches the API through the proxy and the collector directly", () => {
 	assert.deepEqual(taskEnv(), {
 		HTTPS_PROXY: "http://orca-bench-proxy:3128",
+		NO_PROXY: "orca-bench-otel",
 		CLAUDE_CODE_ENABLE_TELEMETRY: "1",
 		CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1",
 		OTEL_LOGS_EXPORTER: "otlp",
