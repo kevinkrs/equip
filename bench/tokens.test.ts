@@ -176,6 +176,31 @@ test("a malformed telemetry line fails with its file and line number", () => {
 	assert.match(r.text, /FAIL otel.jsonl:2 malformed/);
 });
 
+test("a run that timed out is skipped, its events too, and does not fail the gate", () => {
+	const other = { ...record, rep: 2 };
+	const runs = [
+		{ record: { ...record, exit_code: 124 }, result: undefined },
+		{ record: { ...other, exit_code: 137 }, result: { session_id: "" } },
+		{ record: { ...record, rep: 3 }, result },
+	];
+	const resource3 = {
+		"bench.run_id": "r1",
+		"bench.arm": "A",
+		"bench.task": "t1",
+		"bench.rep": "3",
+	};
+	const r = checkTokens(
+		runs,
+		otel(
+			line([{ session: "s9", tokens: [5, 5, 5, 5] }]),
+			line([{ tokens: [1000, 200, 5000, 800] }], resource3),
+		),
+	);
+	assert.equal(r.ok, true, r.text);
+	assert.match(r.text, /SKIP t1\/A\/1: timed out, no modelUsage/);
+	assert.match(r.text, /SKIP t1\/A\/2: timed out, no modelUsage/);
+});
+
 test("a run that ended in an error, with no result.json, fails the gate", () => {
 	const dir = mkdtempSync(join(tmpdir(), "orca-tokens-"));
 	mkdirSync(join(dir, "t1", "A", "1"), { recursive: true });

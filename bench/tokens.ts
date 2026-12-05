@@ -27,7 +27,15 @@ type Attribute = {
 		doubleValue?: number;
 	};
 };
-type Record_ = { run_id: string; task: string; arm: string; rep: number };
+type Record_ = {
+	run_id: string;
+	task: string;
+	arm: string;
+	rep: number;
+	exit_code?: number | null;
+};
+// timeout's own exit, and its SIGKILL after -k: claude never printed its -p JSON.
+const TIMED_OUT = [124, 137];
 const attrs = (list: Attribute[] = []) =>
 	Object.fromEntries(
 		list.map((a) => [
@@ -49,13 +57,15 @@ const total = (u: Usage) => TOKEN_TYPES.reduce((n, t) => n + u[t], 0);
  * sandbox network, so anything it could add fails the gate: events of an unknown session,
  * bench attributes that don't match the session's run, or token counts that are not
  * non-negative integers. Extra events for a real session push its sum over modelUsage.
- * A run with no usage or no counted event fails too: it proves nothing.
+ * A run with no usage or no counted event fails too: it proves nothing. A run that timed out
+ * has no modelUsage to check, so it and the events tagged with it are skipped.
  */
 export function checkTokens(
 	runs: { record: Record_; result: Result | undefined }[],
 	otelFiles: Record<string, string>,
 ) {
 	const problems: string[] = [];
+	const skipped: string[] = [];
 	const name = (r: Record_) => `${r.task}/${r.arm}/${r.rep}`;
 	const bySession = new Map<
 		string,
@@ -64,7 +74,9 @@ export function checkTokens(
 	for (const { record, result } of runs) {
 		const session = result?.session_id;
 		const seen = session && bySession.get(session);
-		if (!session) problems.push(`${name(record)}: no -p JSON`);
+		if (!session && TIMED_OUT.includes(record.exit_code ?? -1))
+			skipped.push(name(record));
+		else if (!session) problems.push(`${name(record)}: no -p JSON`);
 		else if (seen)
 			problems.push(
 				`${name(record)}: session ${session} is also ${name(seen.record)}`,
@@ -110,6 +122,8 @@ export function checkTokens(
 						const session = String(a["session.id"]);
 						const run = bySession.get(session);
 						if (!run) {
+							const tagged = `${resource["bench.task"]}/${resource["bench.arm"]}/${resource["bench.rep"]}`;
+							if (skipped.includes(tagged)) continue;
 							problems.push(`api_request of unknown session ${session}`);
 							continue;
 						}
@@ -151,7 +165,11 @@ export function checkTokens(
 	}
 	return {
 		ok: !problems.length,
-		text: [...lines, ...problems.map((p) => `FAIL ${p}`)].join("\n"),
+		text: [
+			...lines,
+			...skipped.map((s) => `SKIP ${s}: timed out, no modelUsage`),
+			...problems.map((p) => `FAIL ${p}`),
+		].join("\n"),
 	};
 }
 
