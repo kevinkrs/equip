@@ -366,3 +366,15 @@ test("a task is resolved only when every fail_to_pass and pass_to_pass test pass
 		false,
 	);
 });
+
+test("an inherited test is named by its classname, since xunit1's file is where the test is defined", () => {
+	const xml = `<testcase classname="tests.test_b.TestB" file="tests/base.py" line="4" name="test_m[x.y]" time="0" />`;
+	assert.deepEqual(parseJunit(xml), [
+		{ name: "tests/test_b.py::TestB::test_m[x.y]", passed: true },
+	]);
+});
+
+test("only a skipped element typed pytest.xfail passes, not a skip whose text mentions it", () => {
+	const xml = `<testcase classname="t" file="t.py" name="test_s"><skipped type="pytest.skip" message="s">type="pytest.xfail"</skipped></testcase>`;
+	assert.deepEqual(parseJunit(xml), [{ name: "t.py::test_s", passed: false }]);
+});

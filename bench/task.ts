@@ -244,22 +244,33 @@ const unescapeXml = (v: string) =>
 /**
  * Reads a pytest --junitxml report written with junit_family=xunit1, whose `file` attribute
  * rebuilds the node id (path::Class::name). xfail counts as a pass, as in parseResults.
+ * For a test inherited from another file, `file` is where it is defined, so the path comes
+ * from the classname, taking its trailing capitalised parts as classes.
  */
 export const parseJunit = (xml: string): TestResult[] =>
 	[...xml.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)].map(
 		([, attrs, body = ""]) => {
 			const attr = (k: string) =>
 				unescapeXml(attrs.match(new RegExp(`\\b${k}="([^"]*)"`))?.[1] ?? "");
-			const file = attr("file");
+			let file = attr("file");
+			const classname = attr("classname");
 			const module = file.replace(/\.py$/, "").replaceAll("/", ".");
-			const classes = attr("classname").slice(module.length + 1);
+			let classes = classname.startsWith(`${module}.`)
+				? classname.slice(module.length + 1).split(".")
+				: [];
+			if (classname !== module && !classes.length) {
+				const parts = classname.split(".");
+				let first = parts.length;
+				while (first && /^[A-Z]/.test(parts[first - 1])) first--;
+				file = `${parts.slice(0, first).join("/")}.py`;
+				classes = parts.slice(first);
+			}
 			return {
-				name: [file, ...(classes ? classes.split(".") : []), attr("name")].join(
-					"::",
-				),
+				name: [file, ...classes, attr("name")].join("::"),
 				passed:
 					!/<(failure|error)\b/.test(body) &&
-					(!/<skipped\b/.test(body) || /type="pytest\.xfail"/.test(body)),
+					(!/<skipped\b/.test(body) ||
+						/<skipped\b[^>]*\btype="pytest\.xfail"/.test(body)),
 			};
 		},
 	);
