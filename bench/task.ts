@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 
 export const TaskSchema = z
@@ -25,20 +26,29 @@ export type Task = z.infer<typeof TaskSchema>;
 export const TASKS_DIR = new URL("tasks/", import.meta.url).pathname;
 const EXCLUDED = "excluded.json";
 
-/** Every manifest in bench/tasks, by file name order. */
-export const loadTasks = () =>
-	readdirSync(TASKS_DIR)
+/** Every manifest in a tasks folder (bench/tasks by default), by file name order. */
+export const loadTasks = (dir = TASKS_DIR) =>
+	readdirSync(dir)
 		.filter((f) => f.endsWith(".json") && f !== EXCLUDED)
 		.sort()
 		.map((f) => {
 			try {
-				return TaskSchema.parse(
-					JSON.parse(readFileSync(TASKS_DIR + f, "utf8")),
+				const t = TaskSchema.parse(
+					JSON.parse(readFileSync(join(dir, f), "utf8")),
 				);
+				if (isExcluded(t.id))
+					throw new Error(`${t.id} is a ticket-ladder PR (${EXCLUDED})`);
+				if (t.repo === ACTUAL_REPO && t.source !== "actual")
+					throw new Error(
+						`${t.id}: an ${ACTUAL_REPO} task must have source "actual"`,
+					);
+				return t;
 			} catch (e) {
 				throw new Error(`${f}: ${e instanceof Error ? e.message : e}`);
 			}
 		});
+
+const ACTUAL_REPO = "actualbudget/actual";
 
 const excludedPrs: number[] = JSON.parse(
 	readFileSync(TASKS_DIR + EXCLUDED, "utf8"),

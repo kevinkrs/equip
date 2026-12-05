@@ -1,8 +1,13 @@
 import assert from "node:assert";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
 	goldCheck,
 	goldTable,
+	isExcluded,
+	loadTasks,
 	parseResults,
 	selectTests,
 	splitPatch,
@@ -43,6 +48,25 @@ test("an Actual task id must be actual-<PR number>, so the exclusion check can't
 		assert.throws(() => TaskSchema.parse({ ...task, id }), /id/, id);
 	assert.doesNotThrow(() =>
 		TaskSchema.parse({ ...task, id: "tox-dev__tox-1", source: "swe-rebench" }),
+	);
+});
+
+test("loadTasks refuses a ticket-ladder PR, and an actualbudget/actual task that isn't an Actual source", () => {
+	assert.ok(isExcluded("actual-9844"));
+	assert.ok(!isExcluded("actual-9852"));
+	const refuse = (manifest: object, error: RegExp) => {
+		const dir = mkdtempSync(join(tmpdir(), "bench-tasks-"));
+		try {
+			writeFileSync(join(dir, "t.json"), JSON.stringify(manifest));
+			assert.throws(() => loadTasks(dir), error);
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
+	};
+	refuse({ ...task, id: "actual-9844" }, /actual-9844.*ticket-ladder/);
+	refuse(
+		{ ...task, id: "actualbudget__actual-9844", source: "swe-rebench" },
+		/actualbudget\/actual/,
 	);
 });
 
