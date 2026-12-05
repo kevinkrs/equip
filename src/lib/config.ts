@@ -1,22 +1,25 @@
 import { z } from "zod";
 
-// Every setting a developer can change, read from the environment. .env.example documents each one.
-const Env = z.object({
-	TRIAGE_AGENT_MODEL: z
+const modelId = (fallback: string) =>
+	z
 		.string()
 		.regex(
 			/^[a-z0-9_-]+:.+$/,
 			"must be provider:model-name, e.g. anthropic:claude-sonnet-5",
 		)
-		.default("anthropic:claude-sonnet-5"),
+		.default(fallback);
+
+// Every setting a developer can change, read from the environment. .env.example documents each one.
+const Env = z.object({
+	TRIAGE_AGENT_MODEL: modelId("anthropic:claude-sonnet-5"),
 	TRIAGE_HARNESS: z.enum(["deepagents", "model"]).default("deepagents"),
 	TRIAGE_TRACE_FILE: z.string().optional(),
 	// The repository a ticket lands in. The CLI runs from inside it, so the working directory is the default.
 	TRIAGE_REPO: z.string().optional(),
-	TRIAGE_MODEL_LIGHT: z.string().default("haiku"),
-	TRIAGE_MODEL_STANDARD: z.string().default("sonnet"),
-	TRIAGE_MODEL_STRONG: z.string().default("opus"),
-	TRIAGE_MODEL_FRONTIER: z.string().default("fable"),
+	TRIAGE_MODEL_LIGHT: modelId("anthropic:claude-haiku-5-5"),
+	TRIAGE_MODEL_STANDARD: modelId("anthropic:claude-sonnet-5-5"),
+	TRIAGE_MODEL_STRONG: modelId("anthropic:claude-opus-5-5"),
+	TRIAGE_MODEL_FRONTIER: modelId("anthropic:claude-fable-5-2"),
 	TRIAGE_WEB_SEARCH: z.enum(["true", "false"]).default("true"),
 	TRIAGE_WEB_SEARCH_MAX_USES: z.coerce.number().int().min(1).max(10).default(3),
 });

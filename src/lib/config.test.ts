@@ -6,10 +6,10 @@ test("defaults apply when nothing, or only empty values, are set", () => {
 	const c = readConfig({ TRIAGE_MODEL_LIGHT: "", TRIAGE_AGENT_MODEL: "" });
 	assert.equal(c.agentModel, "anthropic:claude-sonnet-5");
 	assert.deepEqual(c.models, {
-		light: "haiku",
-		standard: "sonnet",
-		strong: "opus",
-		frontier: "fable",
+		light: "anthropic:claude-haiku-5-5",
+		standard: "anthropic:claude-sonnet-5-5",
+		strong: "anthropic:claude-opus-5-5",
+		frontier: "anthropic:claude-fable-5-2",
 	});
 	assert.deepEqual(c.webSearch, { maxUses: 3 });
 });
@@ -17,11 +17,11 @@ test("defaults apply when nothing, or only empty values, are set", () => {
 test("tiers, search and the agent model can be overridden", () => {
 	const c = readConfig({
 		TRIAGE_AGENT_MODEL: "openai:gpt-5",
-		TRIAGE_MODEL_LIGHT: "gemini-flash",
+		TRIAGE_MODEL_LIGHT: "google-genai:gemini-flash",
 		TRIAGE_WEB_SEARCH_MAX_USES: "5",
 	});
-	assert.equal(c.models.light, "gemini-flash");
-	assert.equal(c.models.strong, "opus");
+	assert.equal(c.models.light, "google-genai:gemini-flash");
+	assert.equal(c.models.strong, "anthropic:claude-opus-5-5");
 	assert.equal(c.webSearch, undefined);
 	assert.equal(readConfig({ TRIAGE_WEB_SEARCH: "false" }).webSearch, undefined);
 	assert.deepEqual(readConfig({ TRIAGE_WEB_SEARCH_MAX_USES: "5" }).webSearch, {
@@ -33,6 +33,14 @@ test("a malformed setting stops the app with its name", () => {
 	assert.throws(
 		() => readConfig({ TRIAGE_AGENT_MODEL: "sonnet" }),
 		/TRIAGE_AGENT_MODEL/,
+	);
+	assert.throws(
+		() => readConfig({ TRIAGE_MODEL_LIGHT: "haiku" }),
+		/TRIAGE_MODEL_LIGHT/,
+	);
+	assert.throws(
+		() => readConfig({ TRIAGE_MODEL_FRONTIER: "fable" }),
+		/TRIAGE_MODEL_FRONTIER/,
 	);
 	assert.throws(
 		() => readConfig({ TRIAGE_WEB_SEARCH_MAX_USES: "0" }),

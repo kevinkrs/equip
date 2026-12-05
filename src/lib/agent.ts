@@ -6,6 +6,7 @@ import { getCurrentRunTree, traceable } from "langsmith/traceable";
 import { z } from "zod";
 import { ticketText } from "./asana";
 import { config } from "./config";
+import { modelName } from "./model";
 import { loadProfile, profileText } from "./profile";
 
 const signal = z.object({
@@ -197,7 +198,7 @@ export function applyRuleset(
 					does: "sees the whole ticket, settles the architecture and critiques the plan before work starts",
 					because: decide(
 						"A1-frontier-advisor",
-						`${models.frontier} advises on the hard decisions`,
+						`${modelName(models.frontier)} advises on the hard decisions`,
 						hard.join(", "),
 						"risk 3 or lower, no complexity-5 package, and no complexity-4 work across 3 or more areas",
 					),
@@ -224,7 +225,7 @@ export function applyRuleset(
 				.join(", then "),
 			because: decide(
 				workerRule(complexity),
-				`${model} does work of complexity ${tier === "light" ? "1-2" : tier === "standard" ? "3-4" : "5"}`,
+				`${modelName(model)} does work of complexity ${tier === "light" ? "1-2" : tier === "standard" ? "3-4" : "5"}`,
 				pkgs.length > 1
 					? `the hardest package is complexity ${complexity}/5`
 					: `complexity ${complexity}/5: ${pkgs[0].reason}`,
@@ -251,13 +252,13 @@ export function applyRuleset(
 					because: strong.length
 						? decide(
 								"O1-strong-orchestrator",
-								`${models.strong} orchestrates`,
+								`${modelName(models.strong)} orchestrates`,
 								strong.join(", "),
 								"risk 3 or lower with at most 2 subagents at once in a single wave",
 							)
 						: decide(
 								"O2-standard-orchestrator",
-								`${models.standard} orchestrates`,
+								`${modelName(models.standard)} orchestrates`,
 								`risk is ${risk.score}/5 and at most ${widest} subagents run at once`,
 							),
 				},
@@ -346,7 +347,7 @@ export function applyRuleset(
 					does: "reviews, sends findings back, reviews again until clean",
 					because: decide(
 						"V1-review-loop",
-						`${models.strong} reviews in a loop`,
+						`${modelName(models.strong)} reviews in a loop`,
 						`risk is ${risk.score}/5: ${risk.reason}`,
 						"risk 3 or lower needs one review only",
 					),
@@ -358,7 +359,7 @@ export function applyRuleset(
 					does: "reviews the result once",
 					because: decide(
 						"V2-single-review",
-						`${models.strong} reviews once`,
+						`${modelName(models.strong)} reviews once`,
 						`risk is ${risk.score}/5`,
 					),
 				},
@@ -380,21 +381,22 @@ export function applyRuleset(
 
 	const has = (stage: string) =>
 		steps.find((s) => s.stage === stage)?.agents[0];
+	const orchestrator = has("orchestrate");
 	const workers = Object.entries(counts)
 		.filter(([, n]) => n > 0)
-		.map(([m, n]) => `${n} ${m}`)
+		.map(([m, n]) => `${n} ${modelName(m)}`)
 		.join(" + ");
 	const summary = [
 		has("clarify") && "clarify first",
-		has("advise") && `${models.frontier} advisor`,
-		has("orchestrate") && `${has("orchestrate")?.model} orchestrator`,
+		has("advise") && `${modelName(models.frontier)} advisor`,
+		orchestrator && `${modelName(orchestrator.model)} orchestrator`,
 		pattern === "parallel"
 			? `${workers} subagents in ${waves.length} wave${waves.length > 1 ? "s" : ""}`
 			: `${workers} worker`,
 		testers.length > 1
 			? "tests + end-to-end run"
 			: testers[0].title?.toLowerCase(),
-		`${risk.score >= 4 ? `${models.strong} review loop` : `one ${models.strong} review`}${exposed.length ? " + security review" : ""}`,
+		`${risk.score >= 4 ? `${modelName(models.strong)} review loop` : `one ${modelName(models.strong)} review`}${exposed.length ? " + security review" : ""}`,
 	]
 		.filter(Boolean)
 		.join(", ");

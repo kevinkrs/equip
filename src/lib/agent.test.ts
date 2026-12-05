@@ -31,7 +31,8 @@ const a = (
 });
 const stages = (plan: ReturnType<typeof applyRuleset>) =>
 	plan.setup.steps.map(
-		(s) => `${s.stage}:${s.agents.map((x) => x.model).join("+")}`,
+		(s) =>
+			`${s.stage}:${s.agents.map((x) => x.model.replace("anthropic:claude-", "")).join("+")}`,
 	);
 const rules = (plan: ReturnType<typeof applyRuleset>) =>
 	plan.decisions.map((d) => d.rule);
@@ -39,7 +40,11 @@ const rules = (plan: ReturnType<typeof applyRuleset>) =>
 test("a trivial ticket is one haiku worker and one review", () => {
 	const plan = applyRuleset(a(1, 5, [["typo", "frontend", 1]]));
 	assert.equal(plan.setup.pattern, "solo");
-	assert.deepEqual(stages(plan), ["work:haiku", "test:haiku", "review:opus"]);
+	assert.deepEqual(stages(plan), [
+		"work:haiku-5-5",
+		"test:haiku-5-5",
+		"review:opus-5-5",
+	]);
 	assert.deepEqual([plan.hardness.score, plan.hardness.label], [1, "trivial"]);
 	assert.deepEqual(rules(plan), [
 		"P1-solo",
@@ -58,7 +63,11 @@ test("a chain of dependent packages goes to one agent, sized by the hardest", ()
 		]),
 	);
 	assert.equal(plan.setup.pattern, "pipeline");
-	assert.deepEqual(stages(plan), ["work:sonnet", "test:sonnet", "review:opus"]);
+	assert.deepEqual(stages(plan), [
+		"work:sonnet-5-5",
+		"test:sonnet-5-5",
+		"review:opus-5-5",
+	]);
 	assert.equal(plan.setup.steps[0].agents[0].packages?.length, 3);
 });
 
@@ -78,18 +87,18 @@ test("independent packages run in parallel waves under an orchestrator", () => {
 	);
 	assert.equal(plan.setup.pattern, "parallel");
 	assert.deepEqual(stages(plan), [
-		"clarify:sonnet",
-		"advise:fable",
-		"orchestrate:opus",
-		"work:sonnet+haiku",
-		"work:opus+sonnet",
-		"test:sonnet+sonnet",
-		"review:opus+opus",
+		"clarify:sonnet-5-5",
+		"advise:fable-5-2",
+		"orchestrate:opus-5-5",
+		"work:sonnet-5-5+haiku-5-5",
+		"work:opus-5-5+sonnet-5-5",
+		"test:sonnet-5-5+sonnet-5-5",
+		"review:opus-5-5+opus-5-5",
 	]);
 	assert.equal(plan.hardness.label, "very hard");
 	assert.match(
 		plan.setup.summary,
-		/2 waves, tests \+ end-to-end run, opus review loop \+ security review$/,
+		/2 waves, tests \+ end-to-end run, claude-opus-5-5 review loop \+ security review$/,
 	);
 	const security = plan.decisions.find((d) => d.rule === "V3-security-review");
 	assert.equal(security?.because, "a mistake could damage money");
@@ -103,10 +112,10 @@ test("two easy parallel packages only need a sonnet orchestrator", () => {
 		]),
 	);
 	assert.deepEqual(stages(plan), [
-		"orchestrate:sonnet",
-		"work:haiku+haiku",
-		"test:haiku",
-		"review:opus",
+		"orchestrate:sonnet-5-5",
+		"work:haiku-5-5+haiku-5-5",
+		"test:haiku-5-5",
+		"review:opus-5-5",
 	]);
 });
 
@@ -140,15 +149,31 @@ test("fable advises only on hard decisions", () => {
 
 test("another provider's models replace single tiers", () => {
 	const plan = applyRuleset(a(1, 5, [["typo", "frontend", 1]]), {
-		light: "gemini-flash",
-		standard: "sonnet",
-		strong: "gpt-5",
-		frontier: "fable",
+		light: "google-genai:gemini-flash",
+		standard: "anthropic:claude-sonnet-5-5",
+		strong: "openai:gpt-5",
+		frontier: "anthropic:claude-fable-5-2",
 	});
 	assert.deepEqual(stages(plan), [
-		"work:gemini-flash",
-		"test:gemini-flash",
-		"review:gpt-5",
+		"work:google-genai:gemini-flash",
+		"test:google-genai:gemini-flash",
+		"review:openai:gpt-5",
 	]);
+	assert.match(
+		plan.setup.summary,
+		/^1 gemini-flash worker, .*one gpt-5 review$/,
+	);
 	assert.equal(plan.setup.steps[0].agents[0].tier, "light");
+});
+
+test("prose names the model without its provider", () => {
+	const plan = applyRuleset(
+		a(5, 2, [
+			["x", "backend", 5],
+			["y", "frontend", 1],
+		]),
+	);
+	assert.doesNotMatch(plan.setup.summary, /anthropic:/);
+	for (const d of plan.decisions) assert.doesNotMatch(d.decision, /anthropic:/);
+	assert.match(plan.setup.summary, /claude-opus-5-5 review loop/);
 });

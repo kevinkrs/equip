@@ -60,7 +60,7 @@ Every setting is an environment variable, documented in `.env.example`. The `TRI
 
 - **The triage model** (`TRIAGE_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
 - **The harness** (`TRIAGE_HARNESS`): the Deep Agents harness, or one plain model call.
-- **The models behind each tier** (`TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`). Rules pick a tier, not a model, so a team can use any provider or a mix.
+- **The models behind each tier** (`TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`), each as `provider:model-name`. Rules pick a tier, not a model, so a team can use any provider or a mix.
 - **Web search** during triage, available with the Deep Agents harness on an Anthropic model.
 - **Tracing:** LangSmith, a JSON-lines file, both or neither.
 
