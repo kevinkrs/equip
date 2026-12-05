@@ -33,9 +33,14 @@ type Record_ = {
 	arm: string;
 	rep: number;
 	exit_code?: number | null;
+	wall_seconds?: number;
+	timeout_seconds?: number;
 };
-// timeout's own exit, and its SIGKILL after -k: claude never printed its -p JSON.
-const TIMED_OUT = [124, 137];
+// timeout's own exit, and its SIGKILL after -k: claude never printed its -p JSON. The wall
+// time tells them from an OOM kill (also 137) or agent code exiting 124 early.
+const timedOut = (r: Record_) =>
+	[124, 137].includes(r.exit_code ?? -1) &&
+	(r.wall_seconds ?? 0) >= (r.timeout_seconds ?? Number.POSITIVE_INFINITY);
 const attrs = (list: Attribute[] = []) =>
 	Object.fromEntries(
 		list.map((a) => [
@@ -74,8 +79,7 @@ export function checkTokens(
 	for (const { record, result } of runs) {
 		const session = result?.session_id;
 		const seen = session && bySession.get(session);
-		if (!session && TIMED_OUT.includes(record.exit_code ?? -1))
-			skipped.push(name(record));
+		if (!session && timedOut(record)) skipped.push(name(record));
 		else if (!session) problems.push(`${name(record)}: no -p JSON`);
 		else if (seen)
 			problems.push(

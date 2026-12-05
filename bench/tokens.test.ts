@@ -178,9 +178,13 @@ test("a malformed telemetry line fails with its file and line number", () => {
 
 test("a run that timed out is skipped, its events too, and does not fail the gate", () => {
 	const other = { ...record, rep: 2 };
+	const timedOut = { wall_seconds: 300.4, timeout_seconds: 300 };
 	const runs = [
-		{ record: { ...record, exit_code: 124 }, result: undefined },
-		{ record: { ...other, exit_code: 137 }, result: { session_id: "" } },
+		{ record: { ...record, ...timedOut, exit_code: 124 }, result: undefined },
+		{
+			record: { ...other, ...timedOut, exit_code: 137 },
+			result: { session_id: "" },
+		},
 		{ record: { ...record, rep: 3 }, result },
 	];
 	const resource3 = {
@@ -199,6 +203,27 @@ test("a run that timed out is skipped, its events too, and does not fail the gat
 	assert.equal(r.ok, true, r.text);
 	assert.match(r.text, /SKIP t1\/A\/1: timed out, no modelUsage/);
 	assert.match(r.text, /SKIP t1\/A\/2: timed out, no modelUsage/);
+});
+
+test("a 124 or 137 before the timeout, as an OOM kill, fails with no -p JSON", () => {
+	for (const exit_code of [124, 137]) {
+		const r = checkTokens(
+			[
+				{
+					record: {
+						...record,
+						exit_code,
+						wall_seconds: 42,
+						timeout_seconds: 300,
+					},
+					result: undefined,
+				},
+			],
+			otel(),
+		);
+		assert.equal(r.ok, false);
+		assert.match(r.text, /FAIL t1\/A\/1: no -p JSON/);
+	}
 });
 
 test("a run that ended in an error, with no result.json, fails the gate", () => {
