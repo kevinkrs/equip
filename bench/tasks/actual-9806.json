@@ -19,7 +19,7 @@
 		"packages/desktop-client/src/components/formula/QueryManager.test.ts::QueryManager month-only DateRangePicker helpers > waits to enable the picker until transaction bounds finish loading",
 		"packages/desktop-client/src/components/formula/QueryManager.test.ts::QueryManager month-only DateRangePicker helpers > falls back to current-month bounds when transaction lookups fail"
 	],
-	"test_cmd": "cd packages/desktop-client && yarn vitest run --reporter=json --outputFile=/tmp/vitest.json --includeTaskLocation src/components/formula/QueryManager.test.ts; cat /tmp/vitest.json",
+	"test_cmd": "cd packages/desktop-client && yarn vitest run --reporter=json --outputFile=/tmp/vitest.json src/components/formula/QueryManager.test.ts; cat /tmp/vitest.json",
 	"image": "orca-bench/actual:3ef9b06b19cb-ddb217c9d2d1",
 	"scored": true
 }

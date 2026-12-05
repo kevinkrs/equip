@@ -35,7 +35,7 @@
 		"packages/loot-core/src/server/budget/schedule-template.db.test.ts::runScheduleForecast against a real database > with an unpaid full-flag bill when budgeting ahead > does not treat the full-flag bill's funding as surplus",
 		"packages/loot-core/src/server/budget/schedule-template.db.test.ts::runScheduleForecast against a real database > with an unpaid full-flag bill when budgeting ahead > asks the same once the full-flag bill has posted"
 	],
-	"test_cmd": "cd packages/loot-core && ENV=node yarn vitest run --reporter=json --outputFile=/tmp/vitest.json --includeTaskLocation src/server/budget/schedule-template.db.test.ts; cat /tmp/vitest.json",
+	"test_cmd": "cd packages/loot-core && ENV=node yarn vitest run --reporter=json --outputFile=/tmp/vitest.json src/server/budget/schedule-template.db.test.ts; cat /tmp/vitest.json",
 	"image": "orca-bench/actual:290c6da62fd6-ddb217c9d2d1",
 	"scored": true
 }

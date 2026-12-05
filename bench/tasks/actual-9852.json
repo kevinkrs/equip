@@ -38,7 +38,7 @@
 		"packages/loot-core/src/server/budget/schedule-template.db.test.ts::runScheduleForecast against a real database > with a schedule whose rule has no amount condition > budgets it as 0 instead of failing",
 		"packages/loot-core/src/server/budget/schedule-template.db.test.ts::runScheduleForecast against a real database > with a schedule whose rule has no amount condition > does not apply a fixed adjustment to it"
 	],
-	"test_cmd": "cd packages/loot-core && ENV=node yarn vitest run --reporter=json --outputFile=/tmp/vitest.json --includeTaskLocation src/server/budget/schedule-template.db.test.ts; cat /tmp/vitest.json",
+	"test_cmd": "cd packages/loot-core && ENV=node yarn vitest run --reporter=json --outputFile=/tmp/vitest.json src/server/budget/schedule-template.db.test.ts; cat /tmp/vitest.json",
 	"image": "orca-bench/actual:3967dbbcf3f6-ddb217c9d2d1",
 	"scored": true
 }
