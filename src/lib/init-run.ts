@@ -122,6 +122,7 @@ export async function runInit(
 		cwd: string;
 		env: Record<string, string | undefined>;
 		io: InitIo;
+		localServers?: [string, string][];
 	},
 ): Promise<number> {
 	const { io, env } = o;
@@ -264,15 +265,45 @@ export async function runInit(
 				`warning  Checks skipped: keys, endpoints and model ids are saved unverified. Run ${NAME} init again online to check them.`,
 			);
 
-		// Keys in the environment preselect the providers.
+		// Detect keys and local servers, to preselect.
 		const envBase = env.OPENAI_BASE_URL || env.OPENAI_API_BASE || undefined;
+		const found = (
+			await Promise.all(
+				(o.localServers ?? LOCAL_SERVERS).map(async ([name, url]) =>
+					(
+						await listModels({
+							provider: "openai",
+							key: "",
+							baseUrl: url,
+							timeoutMs: 500,
+						})
+					).ok
+						? [name, url]
+						: undefined,
+				),
+			)
+		).filter((s) => !!s);
+		// Env keys are found before servers, so an OpenAI key wins over a local server, unless a base URL says the key is for it.
 		const detected: Choice[] = [];
 		if (env.ANTHROPIC_API_KEY) detected.push("anthropic");
-		if (envBase) detected.push("openai-compatible");
+		if (envBase || f["base-url"]) detected.push("openai-compatible");
 		else if (env.OPENAI_API_KEY) detected.push("openai");
-		const defaultProviders = (old.providers ??
-			(detected.length ? detected : ["anthropic"])) as Choice[];
-		const defaultBase = f["base-url"] ?? envBase ?? LOCAL_SERVERS[0][1];
+		else if (found.length) detected.push("openai-compatible");
+		const defaultProviders = (
+			f["base-url"]
+				? [...detected]
+				: (old.providers ?? (detected.length ? detected : ["anthropic"]))
+		) as Choice[];
+		const defaultBase =
+			f["base-url"] ?? envBase ?? found[0]?.[1] ?? LOCAL_SERVERS[0][1];
+		if (
+			f["base-url"] &&
+			f.provider &&
+			!f.provider.includes("openai-compatible")
+		)
+			throw bad(
+				"--base-url is only read for openai-compatible: add --provider openai-compatible.",
+			);
 
 		if (!f.yes) {
 			const providers = (f.provider as Choice[]) ?? defaultProviders;
@@ -313,7 +344,9 @@ export async function runInit(
 			return new Exit(1, "Nothing was written.");
 		};
 
-		const providers = (f.provider as Choice[] | undefined) ?? defaultProviders;
+		const providers = [
+			...new Set((f.provider as Choice[] | undefined) ?? defaultProviders),
+		];
 		if (providers.includes("openai") && providers.includes("openai-compatible"))
 			throw new Exit(
 				2,

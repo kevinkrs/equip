@@ -85,6 +85,7 @@ async function init(
 		env?: Record<string, string>;
 		lines?: string[];
 		isTTY?: boolean;
+		localServers?: [string, string][];
 	} = {},
 ) {
 	const root = o.root ?? gitRepo();
@@ -96,6 +97,7 @@ async function init(
 		cwd: o.cwd ?? root,
 		env: o.env ?? env,
 		io: { input, out: out.s, err: err.s, isTTY: o.isTTY ?? false },
+		localServers: o.localServers ?? [],
 	});
 	const all = out.text() + err.text();
 	assert.ok(
@@ -479,4 +481,47 @@ test("an up-to-date config still builds a missing profile", async () => {
 	assert.match(r.out, /orca\.config\.json is already up to date\.\n/);
 	assert.match(r.out, /^ok {2}Wrote .*\.orca\/profile\.json: /m);
 	assert.ok(files(join(root, ".orca")).includes("profile.json"));
+});
+
+test("--yes with no keys preselects a running local server", async () => {
+	const r = await init(["--yes"], {
+		env: {},
+		localServers: [["Ollama", local]],
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.deepEqual(config(r.root).providers, ["openai-compatible"]);
+	assert.match(
+		readFileSync(join(r.root, ".env"), "utf8"),
+		new RegExp(`^OPENAI_BASE_URL=${local}$`, "m"),
+	);
+});
+
+test("--base-url implies openai-compatible, and refuses a provider list without it", async () => {
+	const r = await init(["--yes", "--base-url", local], { env: {} });
+	assert.equal(r.code, 0, r.err);
+	assert.deepEqual(config(r.root).providers, ["openai-compatible"]);
+	const bad = await init([
+		"--yes",
+		"--provider",
+		"anthropic",
+		"--base-url",
+		local,
+	]);
+	assert.equal(bad.code, 2);
+	assert.match(
+		bad.err,
+		/^--base-url is only read for openai-compatible: add --provider openai-compatible\.\nUsage: orca init/,
+	);
+});
+
+test("a repeated --provider is written once", async () => {
+	const r = await init([
+		"--yes",
+		"--provider",
+		"anthropic",
+		"--provider",
+		"anthropic",
+	]);
+	assert.equal(r.code, 0, r.err);
+	assert.deepEqual(config(r.root).providers, ["anthropic"]);
 });
