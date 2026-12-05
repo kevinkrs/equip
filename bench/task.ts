@@ -93,8 +93,8 @@ export const selectTests = (before: TestResult[], after: TestResult[]) => {
 };
 
 /**
- * Before (test patch only): every fail_to_pass test ran and failed, so a crashed run is
- * no "fail", and pass_to_pass passes. After (gold too): all pass.
+ * Before (test patch only): every fail_to_pass test failed, or its file failed to collect
+ * or import; a run with no results is no "fail". pass_to_pass passes. After (gold too): all pass.
  */
 export const goldCheck = (
 	task: Pick<Task, "fail_to_pass" | "pass_to_pass">,
@@ -108,8 +108,9 @@ export const goldCheck = (
 	);
 	return {
 		before:
-			task.fail_to_pass.every((n) => failedBefore.has(n)) &&
-			task.pass_to_pass.every((n) => b.has(n)),
+			task.fail_to_pass.every(
+				(n) => failedBefore.has(n) || failedBefore.has(n.split("::")[0]),
+			) && task.pass_to_pass.every((n) => b.has(n)),
 		after: [...task.fail_to_pass, ...task.pass_to_pass].every((n) => a.has(n)),
 	};
 };
@@ -169,6 +170,7 @@ export const parseResults = (
 	const report = JSON.parse(json) as {
 		testResults: {
 			name: string;
+			status: string;
 			assertionResults: {
 				ancestorTitles: string[];
 				title: string;
@@ -178,6 +180,9 @@ export const parseResults = (
 	};
 	return report.testResults.flatMap((f) => {
 		const file = f.name.replace(/^\/repo\//, "");
+		// A file that failed with no tests is a collection or import error: report it as the file.
+		if (f.status === "failed" && !f.assertionResults.length)
+			return [{ name: file, passed: false }];
 		return f.assertionResults.map((t) => ({
 			name: `${file}::${[...t.ancestorTitles, t.title].join(" > ")}`,
 			passed: t.status === "passed",

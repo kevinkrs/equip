@@ -157,6 +157,31 @@ test("a fail_to_pass test missing from the before run is not a valid fail, even 
 	assert.strictEqual(goldCheck(t, [r("new", false)], after).before, true);
 });
 
+test("a collection or import error in the before run fails that file's fail_to_pass tests", () => {
+	const after = [{ name: "tests/t.py::test_a[x]", passed: true }];
+	const pytest = parseResults(
+		"swe-rebench",
+		"ERROR tests/t.py - ImportError: cannot import name 'x'",
+	);
+	const t = { fail_to_pass: ["tests/t.py::test_a[x]"], pass_to_pass: [] };
+	assert.strictEqual(goldCheck(t, pytest, after).before, true);
+	const vitest = JSON.stringify({
+		numTotalTests: 0,
+		testResults: [
+			{ name: "/repo/p/a.test.ts", status: "failed", assertionResults: [] },
+		],
+	});
+	const v = { fail_to_pass: ["p/a.test.ts::adds"], pass_to_pass: [] };
+	const vAfter = [{ name: "p/a.test.ts::adds", passed: true }];
+	assert.strictEqual(
+		goldCheck(v, parseResults("actual", vitest), vAfter).before,
+		true,
+	);
+	// An error in another file does not count.
+	const other = parseResults("swe-rebench", "ERROR tests/other.py - boom");
+	assert.strictEqual(goldCheck(t, other, after).before, false);
+});
+
 test("the gold check needs fail_to_pass failing and pass_to_pass passing before, and all passing after", () => {
 	const t = {
 		fail_to_pass: ["a.test.ts::new"],
