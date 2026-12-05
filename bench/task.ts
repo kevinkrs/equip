@@ -17,7 +17,6 @@ export const TaskSchema = z.object({
 });
 export type Task = z.infer<typeof TaskSchema>;
 
-export const parseTask = (data: unknown): Task => TaskSchema.parse(data);
 
 export const TASKS_DIR = new URL("tasks/", import.meta.url).pathname;
 const EXCLUDED = "excluded.json";
@@ -29,7 +28,7 @@ export const loadTasks = () =>
 		.sort()
 		.map((f) => {
 			try {
-				return parseTask(JSON.parse(readFileSync(TASKS_DIR + f, "utf8")));
+				return TaskSchema.parse(JSON.parse(readFileSync(TASKS_DIR + f, "utf8")));
 			} catch (e) {
 				throw new Error(`${f}: ${e instanceof Error ? e.message : e}`);
 			}

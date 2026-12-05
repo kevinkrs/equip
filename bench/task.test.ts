@@ -4,7 +4,7 @@ import {
 	goldCheck,
 	goldTable,
 	parseResults,
-	parseTask,
+	TaskSchema,
 	selectTests,
 	splitPatch,
 } from "./task";
@@ -25,11 +25,11 @@ const task = {
 };
 
 test("a manifest with every field parses, and one missing a field or with an unknown source is refused", () => {
-	assert.deepStrictEqual(parseTask(task), task);
+	assert.deepStrictEqual(TaskSchema.parse(task), task);
 	const { test_cmd: _, ...noCmd } = task;
-	assert.throws(() => parseTask(noCmd), /test_cmd/);
-	assert.throws(() => parseTask({ ...task, source: "github" }), /source/);
-	assert.throws(() => parseTask({ ...task, fail_to_pass: [] }), /fail_to_pass/);
+	assert.throws(() => TaskSchema.parse(noCmd), /test_cmd/);
+	assert.throws(() => TaskSchema.parse({ ...task, source: "github" }), /source/);
+	assert.throws(() => TaskSchema.parse({ ...task, fail_to_pass: [] }), /fail_to_pass/);
 });
 
 const fileDiff = (path: string, body = "@@ -1 +1 @@\n-a\n+b\n") =>
