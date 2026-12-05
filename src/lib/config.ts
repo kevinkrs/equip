@@ -182,7 +182,7 @@ export function readConfig(
 		);
 	if (t?.enabled && t.exporter === "otlp" && !endpoint)
 		notices.push(
-			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or tracing.file is set in ${CONFIG_FILE}.`,
+			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,
 		);
 
 	const e = Env.parse({
@@ -197,20 +197,36 @@ export function readConfig(
 		frontier: e.ORCA_MODEL_FRONTIER,
 	};
 
-	if (file.providers) {
-		// An OpenAI-compatible endpoint is LangChain's openai provider with a base URL.
-		const allowed = new Set<string>(
-			file.providers.map((p) => (p === "openai-compatible" ? "openai" : p)),
+	// The team's providers are a guardrail, like a no-cloud data policy, so they bind a personal env override too.
+	const providers = file.providers;
+	if (providers) {
+		const say = (why: string) => new Error(`${CONFIG_FILE}: ${why}`);
+		// An OpenAI-compatible endpoint is LangChain's openai provider with a base URL; without one, openai: goes to api.openai.com.
+		if (
+			providers.includes("openai-compatible") &&
+			!providers.includes("openai") &&
+			!env.OPENAI_BASE_URL
+		)
+			throw say(
+				"providers lists openai-compatible but not openai, so OPENAI_BASE_URL must be set",
+			);
+		const allowed = providers.map((p) =>
+			p === "openai-compatible" ? "openai" : p,
 		);
-		const used = [
-			["triageModel", agentModel],
-			...Object.entries(models).map(([tier, id]) => [`tiers.${tier}`, id]),
-		];
-		for (const [key, id] of used)
-			if (!allowed.has(id.slice(0, id.indexOf(":"))))
-				throw new Error(
-					`${CONFIG_FILE}: providers lists only ${file.providers.join(", ")}, but ${key} is ${id}`,
-				);
+		// An unset triage model is the frontier tier's, which is checked on its own row.
+		for (const [k, path] of SETTINGS.filter(([k]) => k.includes("MODEL"))) {
+			const id = e[k] as string | undefined;
+			if (id === undefined || allowed.some((p) => id.startsWith(`${p}:`)))
+				continue;
+			const from = set[k]
+				? k
+				: at(file, path) !== undefined
+					? path
+					: `${path} (default)`;
+			throw say(
+				`providers lists only ${providers.join(", ")}, but ${from} is ${id}`,
+			);
+		}
 	}
 
 	return {

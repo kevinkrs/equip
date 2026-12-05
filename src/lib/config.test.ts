@@ -171,7 +171,7 @@ test("a malformed team file names the file and the setting", () => {
 test("tracing on without an endpoint warns once and stays off", () => {
 	const file = { tracing: { enabled: true, exporter: "otlp" as const } };
 	assert.deepEqual(readConfig({}, file).notices, [
-		"warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or tracing.file is set in orca.config.json.",
+		"warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or set tracing.exporter to file with tracing.file in orca.config.json.",
 	]);
 	assert.deepEqual(
 		readConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:6006" }, file)
@@ -238,7 +238,7 @@ const openaiTiers = {
 	frontier: "openai:o5-pro",
 };
 
-test("a model whose provider is not in providers is refused, naming the key and the model", () => {
+test("a model whose provider is not in providers is refused, naming where it came from", () => {
 	assert.throws(
 		() =>
 			readConfig(
@@ -248,18 +248,42 @@ test("a model whose provider is not in providers is refused, naming the key and 
 					tiers: { ...openaiTiers, strong: "anthropic:claude-opus-5-5" },
 				},
 			),
-		/providers.*tiers\.strong.*anthropic:claude-opus-5-5/s,
+		/providers lists only openai, but tiers\.strong is anthropic:claude-opus-5-5$/,
 	);
+});
+
+test("providers also refuses a personal env override, naming the variable", () => {
 	assert.throws(
 		() =>
 			readConfig(
 				{ ORCA_AGENT_MODEL: "anthropic:claude-fable-5-2" },
 				{ providers: ["openai"], tiers: openaiTiers },
 			),
-		/triageModel.*anthropic:claude-fable-5-2/s,
+		/providers lists only openai, but ORCA_AGENT_MODEL is anthropic:claude-fable-5-2$/,
+	);
+});
+
+test("providers refuses a built-in default the file leaves in place, marked as the default", () => {
+	const { standard: _, ...rest } = openaiTiers;
+	assert.throws(
+		() => readConfig({}, { providers: ["openai"], tiers: rest }),
+		/providers lists only openai, but tiers\.standard \(default\) is anthropic:claude-sonnet-5-5$/,
+	);
+});
+
+test("openai-compatible without openai needs OPENAI_BASE_URL, so tickets never reach api.openai.com", () => {
+	const file = {
+		providers: ["openai-compatible" as const],
+		tiers: openaiTiers,
+	};
+	assert.throws(() => readConfig({}, file), /OPENAI_BASE_URL/);
+	assert.equal(
+		readConfig({ OPENAI_BASE_URL: "http://localhost:11434/v1" }, file)
+			.agentModel,
+		"openai:o5-pro",
 	);
 	assert.equal(
-		readConfig({}, { providers: ["openai-compatible"], tiers: openaiTiers })
+		readConfig({}, { ...file, providers: ["openai", "openai-compatible"] })
 			.agentModel,
 		"openai:o5-pro",
 	);
