@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { ensureImage, LIMITS, platform } from "./image";
-import { benchRun, RUN_TIMEOUT } from "./run";
+import { benchRun, RUN_TIMEOUT, RUNS_DIR } from "./run";
 import { must, sh, yieldToSignals } from "./sh";
 import {
 	actualImage,
@@ -20,6 +21,7 @@ import {
 	TaskSchema,
 	VITEST_REPORT,
 } from "./task";
+import { benchTokens } from "./tokens";
 
 // bun bench gold [--tasks a,b] [--timeout s]        gold check: test patch fails before, gold + test patch passes after
 // bun bench import actual <pr>           write bench/tasks/actual-<pr>.json from a merged actualbudget/actual PR
@@ -27,10 +29,11 @@ import {
 // bun bench run --arms A,B --tasks a,b [--reps n] [--timeout s] [--arm-b-file f] [--claude-bin f]
 //                                        claude -p per task × arm × rep in the sandbox, graded offline; needs BENCH_CREDENTIAL.
 //                                        --claude-bin swaps in a fake claude (tests only).
+// bun bench tokens <run-id>              telemetry tokens against modelUsage, 2% per run and token type
 // The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
 const usage =
 	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr> | bench sandbox-check\n" +
-	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path]";
+	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path] | bench tokens <run-id>";
 
 // Test env per Actual package, from each package's own "test" script.
 const ACTUAL_TEST_ENV: Record<string, string> = {
@@ -269,6 +272,10 @@ try {
 				claudeBin: v["claude-bin"],
 			}),
 		);
+	} else if (command === "tokens" && rest.length === 1) {
+		const { text, ok } = benchTokens(join(RUNS_DIR, rest[0]));
+		console.log(text);
+		if (!ok) process.exitCode = 1;
 	} else if (command === "sandbox-check" && !rest.length) {
 		await import("./sandbox-check");
 	} else {
