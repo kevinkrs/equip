@@ -423,6 +423,8 @@ export async function runOne(
 	}
 	writeFileSync(join(dir, "model.patch"), patch);
 	const graded = grade(t, img, patch, dir, clean);
+	// On Ctrl-C, docker start -a returns 0 with no report; stop here rather than write an unresolved row.
+	await yieldToSignals();
 	const result = parseResult(stdout);
 	writeFileSync(
 		join(dir, "record.json"),
