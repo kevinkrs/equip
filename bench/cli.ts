@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
 	type GoldRow,
@@ -30,21 +31,18 @@ const ACTUAL_TEST_ENV: Record<string, string> = {
 		"NODE_ENV=test NODE_OPTIONS='--experimental-vm-modules --trace-warnings' ",
 };
 
-const sh = async (cmd: string[], stdin?: string) => {
-	const p = Bun.spawn(cmd, {
-		stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
-		stdout: "pipe",
-		stderr: "pipe",
+const sh = (cmd: string[], input?: string) => {
+	const [bin, ...argv] = cmd;
+	const r = spawnSync(bin, argv, {
+		input,
+		encoding: "utf8",
+		maxBuffer: 1 << 28,
 	});
-	const [out, err, code] = await Promise.all([
-		new Response(p.stdout).text(),
-		new Response(p.stderr).text(),
-		p.exited,
-	]);
-	return { out, err, code };
+	if (r.error) throw r.error;
+	return { out: r.stdout, err: r.stderr, code: r.status ?? 1 };
 };
-const must = async (cmd: string[], stdin?: string) => {
-	const r = await sh(cmd, stdin);
+const must = (cmd: string[], input?: string) => {
+	const r = sh(cmd, input);
 	if (r.code)
 		throw new Error(
 			`${cmd.slice(0, 3).join(" ")} exited ${r.code}: ${r.err.slice(-2000)}`,
@@ -56,13 +54,13 @@ const platform = (t: Task) =>
 	t.source === "swe-rebench" ? ["--platform", "linux/amd64"] : [];
 
 /** Builds the Actual image or pulls the SWE-rebench one, unless it is already local. */
-const ensureImage = async (t: Task) => {
-	if (!(await sh(["docker", "image", "inspect", t.image])).code) return;
+const ensureImage = (t: Task) => {
+	if (!sh(["docker", "image", "inspect", t.image]).code) return;
 	console.error(`${t.id}: getting image ${t.image}`);
 	if (t.source === "swe-rebench")
-		await must(["docker", "pull", "-q", ...platform(t), t.image]);
+		must(["docker", "pull", "-q", ...platform(t), t.image]);
 	else
-		await must(
+		must(
 			[
 				"docker",
 				"build",
@@ -73,13 +71,13 @@ const ensureImage = async (t: Task) => {
 				`BASE_COMMIT=${t.base_commit}`,
 				"-",
 			],
-			await readFile(DOCKERFILE, "utf8"),
+			readFileSync(DOCKERFILE, "utf8"),
 		);
 };
 
 /** Applies a patch in a fresh offline container, then runs the task's test_cmd. */
-const runTests = async (t: Task, patch: string) => {
-	const { out, err, code } = await sh(
+const runTests = (t: Task, patch: string) => {
+	const { out, err, code } = sh(
 		[
 			"docker",
 			"run",
@@ -101,14 +99,14 @@ const runTests = async (t: Task, patch: string) => {
 };
 
 /** Seconds cover the two test containers only, not an image build or pull. */
-const gold = async (t: Task): Promise<GoldRow> => {
+const gold = (t: Task): GoldRow => {
 	let start = performance.now();
 	let check = { before: false, after: false };
 	try {
-		await ensureImage(t);
+		ensureImage(t);
 		start = performance.now();
-		const before = await runTests(t, t.test_patch);
-		const after = await runTests(t, t.gold_patch + t.test_patch);
+		const before = runTests(t, t.test_patch);
+		const after = runTests(t, t.gold_patch + t.test_patch);
 		check = goldCheck(t, before, after);
 	} catch (e) {
 		console.error(e instanceof Error ? e.message : e);
@@ -125,9 +123,9 @@ const gold = async (t: Task): Promise<GoldRow> => {
 	return row;
 };
 
-const write = async (t: Task) => {
+const write = (t: Task) => {
 	const file = `${TASKS_DIR}${t.id}.json`;
-	await writeFile(file, `${JSON.stringify(TaskSchema.parse(t), null, "\t")}\n`);
+	writeFileSync(file, `${JSON.stringify(TaskSchema.parse(t), null, "\t")}\n`);
 	console.log(
 		`Wrote ${file}: ${t.fail_to_pass.length} fail_to_pass, ${t.pass_to_pass.length} pass_to_pass`,
 	);
@@ -147,7 +145,7 @@ const importSweRebench = async (id: string) => {
 	const row = (await res.json()).rows?.[0]?.row;
 	if (!row)
 		throw new Error(`${id} not found in nebius/SWE-rebench-leaderboard`);
-	await write({
+	write({
 		id: row.instance_id,
 		source: "swe-rebench",
 		repo: row.repo,
@@ -163,18 +161,18 @@ const importSweRebench = async (id: string) => {
 	});
 };
 
-const gh = async (path: string, accept = "application/vnd.github+json") =>
+const gh = (path: string, accept = "application/vnd.github+json") =>
 	must(["gh", "api", "-H", `Accept: ${accept}`, path]);
 
-const importActual = async (pr: string) => {
+const importActual = (pr: string) => {
 	const id = `actual-${pr}`;
 	if (isExcluded(id))
 		throw new Error(`#${pr} is a ticket-ladder PR (bench/tasks/excluded.json)`);
 	const repo = "actualbudget/actual";
-	const meta = JSON.parse(await gh(`repos/${repo}/pulls/${pr}`));
+	const meta = JSON.parse(gh(`repos/${repo}/pulls/${pr}`));
 	if (!meta.merged_at) throw new Error(`#${pr} is not merged`);
 	const { source, test } = splitPatch(
-		await gh(`repos/${repo}/pulls/${pr}`, "application/vnd.github.diff"),
+		gh(`repos/${repo}/pulls/${pr}`, "application/vnd.github.diff"),
 	);
 	const testFiles = [...test.matchAll(/^diff --git a\/\S+ b\/(\S+)/gm)].map(
 		(m) => m[1],
@@ -188,7 +186,7 @@ const importActual = async (pr: string) => {
 	const files = testFiles.map((f) => f.slice(`packages/${pkg}/`.length));
 	// The linked issue is the closest thing to a ticket; without one, the PR text stands in.
 	const issues = JSON.parse(
-		await must([
+		must([
 			"gh",
 			"api",
 			"graphql",
@@ -216,13 +214,13 @@ const importActual = async (pr: string) => {
 		image: `orca-bench/actual:${meta.base.sha.slice(0, 12)}`,
 		scored: true,
 	};
-	await ensureImage(draft);
-	const before = await runTests(draft, test);
-	const after = await runTests(draft, source + test);
+	ensureImage(draft);
+	const before = runTests(draft, test);
+	const after = runTests(draft, source + test);
 	const picked = selectTests(before, after);
 	if (!picked.fail_to_pass.length)
 		throw new Error(`#${pr}: no test fails before and passes after`);
-	await write({ ...draft, ...picked });
+	write({ ...draft, ...picked });
 };
 
 const args = (() => {
@@ -247,7 +245,7 @@ try {
 		if (unknown.length) throw new Error(`Unknown tasks: ${unknown.join(", ")}`);
 		const rows: GoldRow[] = [];
 		for (const t of all.filter((t) => !want || want.includes(t.id)))
-			rows.push(await gold(t));
+			rows.push(gold(t));
 		const { text, ok } = goldTable(rows);
 		console.log(text);
 		if (!ok) process.exitCode = 1;
@@ -257,7 +255,7 @@ try {
 		/^\d+$/.test(rest[1] ?? "") &&
 		rest.length === 2
 	) {
-		await importActual(rest[1]);
+		importActual(rest[1]);
 	} else if (
 		command === "import" &&
 		rest[0] === "swe-rebench" &&
