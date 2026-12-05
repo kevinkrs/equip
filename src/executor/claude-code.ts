@@ -3,7 +3,7 @@ import { modelName } from "#/lib/model";
 import { AGENT_ID, type Agent, type Setup, Tier } from "#/lib/setup";
 
 const READ = ["Read", "Grep", "Glob"];
-const WRITE = [...READ, "Edit", "Write", "Bash"];
+export const WRITE = [...READ, "Edit", "Write", "Bash"];
 // Tools and turn budget per role. The orchestrator's definition narrows Agent to its own workers.
 const ROLES: Record<string, { tools: string[]; maxTurns: number }> = {
 	clarifier: { tools: READ, maxTurns: 10 },

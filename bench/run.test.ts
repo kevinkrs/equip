@@ -1,0 +1,263 @@
+import assert from "node:assert";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+	ARMS,
+	benchRun,
+	CSV_HEADER,
+	csvLine,
+	planArm,
+	prepare,
+	readCopied,
+	redact,
+	redactRunFiles,
+	takePatch,
+} from "./run";
+import type { Task } from "./task";
+
+test("credential values are redacted from run output, and the redaction is reported", () => {
+	const secret = "sk-ant-oat01-real";
+	assert.deepEqual(redact(`a ${secret} b ${secret}`, [secret]), {
+		text: "a [REDACTED] b [REDACTED]",
+		seen: true,
+	});
+	assert.deepEqual(redact("clean", [secret]), { text: "clean", seen: false });
+	assert.deepEqual(redact("clean", []), { text: "clean", seen: false });
+});
+
+test("the proxy log and every otel file, rotated ones too, are redacted in place, and the run notes it", () => {
+	const secret = "sk-ant-oat01-secret";
+	const dir = mkdtempSync(join(tmpdir(), "orca-redact-"));
+	const rotated = join(dir, "otel", "otel-2026-12-05T18-00-00.000.jsonl");
+	mkdirSync(join(dir, "otel"));
+	writeFileSync(join(dir, "proxy-access.log"), `GET http://x/${secret} 403\n`);
+	writeFileSync(join(dir, "otel", "otel.jsonl"), "clean\n");
+	writeFileSync(rotated, `{"body":"${secret}"}\n`);
+	assert.equal(redactRunFiles(dir, [secret]), true);
+	assert.equal(
+		readFileSync(join(dir, "proxy-access.log"), "utf8"),
+		"GET http://x/[REDACTED] 403\n",
+	);
+	assert.equal(readFileSync(rotated, "utf8"), '{"body":"[REDACTED]"}\n');
+	assert.equal(
+		readFileSync(join(dir, "otel", "otel.jsonl"), "utf8"),
+		"clean\n",
+	);
+	assert.equal(redactRunFiles(dir, [secret]), false);
+	const empty = mkdtempSync(join(tmpdir(), "orca-empty-"));
+	assert.equal(redactRunFiles(empty, [secret]), false);
+});
+
+test("a failing or throwing diff step gives a patch error, not a thrown run", () => {
+	const dir = mkdtempSync(join(tmpdir(), "orca-patch-"));
+	const ok = () => ({ code: 0, err: "" });
+	const write = (_inside: string, to: string) =>
+		writeFileSync(to, "diff --git a/x b/x\n");
+	assert.deepEqual(takePatch(ok, write, dir, "base"), {
+		patch: "diff --git a/x b/x\n",
+	});
+	const timedOut = () => {
+		throw new Error("spawnSync docker ETIMEDOUT");
+	};
+	assert.deepEqual(takePatch(timedOut, write, dir, "base"), {
+		error: "spawnSync docker ETIMEDOUT",
+	});
+	const fails = () => ({ code: 128, err: "fatal: bad object base\n" });
+	assert.deepEqual(takePatch(fails, write, dir, "base"), {
+		error: "fatal: bad object base",
+	});
+	const cpThrows = () => {
+		throw new Error("docker cp exited 1");
+	};
+	assert.deepEqual(takePatch(ok, cpThrows, dir, "base"), {
+		error: "docker cp exited 1",
+	});
+	assert.deepEqual(
+		takePatch(ok, () => {}, dir, "base"),
+		{
+			error: "the diff file was not a file",
+		},
+	);
+});
+
+test("a copied report counts only as a regular file, not a symlink, a directory or nothing", () => {
+	const d = mkdtempSync(join(tmpdir(), "orca-copied-"));
+	writeFileSync(join(d, "real.json"), "{}");
+	symlinkSync(join(d, "real.json"), join(d, "link.json"));
+	mkdirSync(join(d, "dir.json"));
+	assert.equal(readCopied(join(d, "real.json")), "{}");
+	assert.equal(readCopied(join(d, "link.json")), undefined);
+	assert.equal(readCopied(join(d, "dir.json")), undefined);
+	assert.equal(readCopied(join(d, "missing.json")), undefined);
+});
+
+const task: Task = {
+	id: "actual-1",
+	source: "actual",
+	repo: "actualbudget/actual",
+	base_commit: "abc",
+	problem_statement: "Fix the totals",
+	gold_patch: "",
+	test_patch: "",
+	fail_to_pass: ["x"],
+	pass_to_pass: [],
+	test_cmd: "true",
+	image: "orca-bench/actual:abc",
+	scored: true,
+};
+const run = {
+	task,
+	rep: 2,
+	runId: "r1",
+	cwd: "/repo",
+	armPrompt: "Plan first.",
+};
+const tmp = mkdtempSync(join(tmpdir(), "orca-run-"));
+const armB = join(tmp, "AGENTS.md");
+writeFileSync(armB, "Plan first.\n");
+const empty = join(tmp, "empty.md");
+writeFileSync(empty, " \n");
+
+test("arms pin their models, and only B appends a prompt", () => {
+	assert.deepEqual(
+		Object.fromEntries(Object.entries(ARMS).map(([k, a]) => [k, a.model])),
+		{
+			A: "claude-sonnet-5-5",
+			"A-light": "claude-haiku-5-5",
+			B: "claude-sonnet-5-5",
+			C: "claude-fable-5-2",
+		},
+	);
+	const b = planArm({ ...run, arm: "B" });
+	const file = b.argv[b.argv.indexOf("--append-system-prompt-file") + 1];
+	assert.equal(b.files[file], "Plan first.\n");
+	for (const arm of ["A", "A-light", "C"]) {
+		const p = planArm({ ...run, arm });
+		assert.ok(!p.argv.includes("--append-system-prompt-file"), arm);
+		assert.equal(p.argv[p.argv.indexOf("--model") + 1], ARMS[arm].model);
+	}
+});
+
+test("a run is refused for an unknown arm, arm B without its file, or an empty arm B file", () => {
+	const base = { arms: ["A"], tasks: [], reps: 1, timeout: 1 };
+	assert.throws(
+		() => prepare({ ...base, arms: ["A", "D"] }),
+		/Unknown arms: D/,
+	);
+	assert.throws(() => prepare({ ...base, arms: ["B"] }), /arm B needs/);
+	assert.throws(
+		() => prepare({ ...base, arms: ["B"], armBFile: empty }),
+		/is empty/,
+	);
+});
+
+test("a repeated arm runs once, and arm B's file is read once with its sha256", () => {
+	const p = prepare({
+		arms: ["B", "A", "B"],
+		tasks: [],
+		reps: 1,
+		timeout: 1,
+		armBFile: armB,
+		claudeBin: armB,
+	});
+	assert.deepEqual(p.arms, ["B", "A"]);
+	assert.deepEqual(p.armFile, {
+		text: "Plan first.\n",
+		// printf 'Plan first.\n' | shasum -a 256
+		sha256: "0fd853516fd636a538832a8c523c254fe7d9764be1d1cb683d0c2f3cc1fffbad",
+	});
+});
+
+test("the credential is checked before any image build, and a fake claude gets none", async () => {
+	const saved = process.env.BENCH_CREDENTIAL;
+	delete process.env.BENCH_CREDENTIAL;
+	try {
+		// The image doesn't exist: reaching agentImage would try a docker build.
+		await assert.rejects(
+			benchRun({
+				arms: ["A"],
+				tasks: [{ ...task, image: "orca-bench/none:missing" }],
+				reps: 1,
+				timeout: 1,
+			}),
+			/BENCH_CREDENTIAL is empty/,
+		);
+		const base = { arms: ["A"], tasks: [], reps: 1, timeout: 1 };
+		assert.deepEqual(prepare({ ...base, claudeBin: armB }).credential, {});
+		process.env.BENCH_CREDENTIAL = "sk-ant-oat01-fake";
+		assert.deepEqual(prepare(base).credential, {
+			CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-fake",
+		});
+		assert.match(
+			prepare(base).notice,
+			/CLAUDE_CODE_OAUTH_TOKEN from BENCH_CREDENTIAL.*exported.*beats \.env\.bench/,
+		);
+		process.env.BENCH_CREDENTIAL = "sk-ant-api03-fake";
+		assert.match(prepare(base).notice, /ANTHROPIC_API_KEY .*per token/);
+	} finally {
+		if (saved === undefined) delete process.env.BENCH_CREDENTIAL;
+		else process.env.BENCH_CREDENTIAL = saved;
+	}
+});
+
+test("a run plan sends the problem statement on stdin, caps turns, and tags telemetry by run, arm, task and rep", () => {
+	const p = planArm({ ...run, arm: "A-light" });
+	assert.equal(p.stdin, "Fix the totals");
+	assert.equal(p.cwd, "/repo");
+	assert.equal(p.argv[p.argv.indexOf("--max-turns") + 1], "100");
+	assert.equal(
+		p.env.OTEL_RESOURCE_ATTRIBUTES,
+		"bench.run_id=r1,bench.arm=A-light,bench.task=actual-1,bench.rep=2",
+	);
+	assert.match(p.env.CLAUDE_CONFIG_DIR, /^\/home\/agent\//);
+});
+
+test("a CSV row follows the header, with known_easy false unless the manifest says so", () => {
+	assert.equal(
+		CSV_HEADER,
+		"run_id,task,source,scored,known_easy,arm,rep,model,resolved,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,total_cost_usd,num_turns,wall_seconds,exit_code",
+	);
+	const row = {
+		run_id: "r1",
+		task,
+		arm: "A",
+		rep: 1,
+		resolved: true,
+		result: {
+			total_cost_usd: 0.5,
+			num_turns: 7,
+			modelUsage: {
+				"claude-sonnet-5-5": {
+					inputTokens: 10,
+					outputTokens: 20,
+					cacheReadInputTokens: 30,
+					cacheCreationInputTokens: 40,
+				},
+				"claude-haiku-5-5": {
+					inputTokens: 1,
+					outputTokens: 2,
+					cacheReadInputTokens: 3,
+					cacheCreationInputTokens: 4,
+				},
+			},
+		},
+		wall_seconds: 12.345,
+		exit_code: 0,
+	};
+	assert.equal(
+		csvLine(row),
+		"r1,actual-1,actual,true,false,A,1,claude-sonnet-5-5,true,11,22,33,44,0.5,7,12.3,0",
+	);
+	assert.equal(
+		csvLine({ ...row, task: { ...task, known_easy: true }, result: undefined }),
+		"r1,actual-1,actual,true,true,A,1,claude-sonnet-5-5,true,,,,,,,12.3,0",
+	);
+});

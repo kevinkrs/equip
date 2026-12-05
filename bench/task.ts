@@ -28,6 +28,8 @@ export const TaskSchema = z
 export type Task = z.infer<typeof TaskSchema>;
 
 export const TASKS_DIR = fileURLToPath(new URL("tasks/", import.meta.url));
+// Where an Actual test_cmd has vitest write its JSON report.
+export const VITEST_REPORT = "/tmp/vitest.json";
 export const DOCKERFILE = fileURLToPath(
 	new URL("images/actual/Dockerfile", import.meta.url),
 );
@@ -76,7 +78,7 @@ const isTestPath = (path: string) =>
 	/\.(test|spec)\.[cm]?[jt]sx?$|\.snap$/.test(path) ||
 	/(^|\/)(__tests__|__snapshots__|__mocks__)\//.test(path);
 
-const filesOf = (diff: string) =>
+export const filesOf = (diff: string) =>
 	diff
 		.split(/^(?=diff --git )/m)
 		.filter(Boolean)
