@@ -236,7 +236,10 @@ export function summary(
 			"",
 			...(p.env.changes.length
 				? [
-						file(".env", `${p.env.changes.join(", ")}, other lines unchanged`),
+						file(
+							".env",
+							`${p.env.changes.join(", ")}${p.env.exists ? ", other lines unchanged" : ""}`,
+						),
 						file(
 							"",
 							`file mode 600, ${p.gitignore ? "adds .env to .gitignore" : "already in .gitignore"}`,

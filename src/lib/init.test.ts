@@ -17,6 +17,7 @@ import { test } from "node:test";
 import {
 	type Answers,
 	envTracked,
+	isGitRepo,
 	planFiles,
 	summary,
 	upToDate,
@@ -59,7 +60,7 @@ test("a new config is planned in memory and written only by writeFiles", () => {
 			"    tiers             Anthropic preset",
 			"    tracing           off",
 			"",
-			"  .env                adds ANTHROPIC_API_KEY, other lines unchanged",
+			"  .env                adds ANTHROPIC_API_KEY",
 			"                      file mode 600, adds .env to .gitignore",
 			"",
 			"  .gitignore          adds .env, other lines unchanged",
@@ -270,5 +271,29 @@ test("the diff lists removed keys as (none)", () => {
 			tiers: "current",
 		}),
 		/ {4}tracing\.enabled {3}true → false\n {4}tracing\.exporter {2}file → \(none\)\n {4}tracing\.file {6}t\.jsonl → \(none\)$/,
+	);
+});
+
+test("isGitRepo is true inside a repository and false elsewhere", () => {
+	assert.equal(isGitRepo(gitRepo()), true);
+	const plain = realpathSync(mkdtempSync(join(tmpdir(), "init-plain-")));
+	assert.equal(isGitRepo(plain), false);
+	assert.equal(isGitRepo(join(plain, "missing")), false);
+});
+
+test("a local server without a key gets the OPENAI_API_KEY=local placeholder in a new .env", () => {
+	const root = gitRepo();
+	const p = planFiles(
+		root,
+		answers({ providers: ["openai-compatible"], localKey: true }),
+	);
+	assert.match(
+		summary(p, { tiers: "custom" }),
+		/\n {2}\.env {16}adds OPENAI_API_KEY=local \(a placeholder: the OpenAI client needs a key, your local server ignores it\)\n/,
+	);
+	writeFiles(p);
+	assert.equal(
+		readFileSync(join(root, ".env"), "utf8"),
+		"OPENAI_API_KEY=local\n",
 	);
 });
