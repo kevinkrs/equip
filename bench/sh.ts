@@ -42,3 +42,7 @@ export const docker = (
 	env?: Record<string, string>,
 	seconds?: number,
 ) => sh(["docker", ...args], input, env, seconds);
+
+// spawnSync blocks the event loop, so a SIGINT handler runs only at the next yield.
+export const yieldToSignals = () =>
+	new Promise<void>((done) => setImmediate(done));

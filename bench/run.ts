@@ -12,11 +12,11 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { planWorker, WRITE } from "#/executor/claude-code";
 import { agentImage, type Image, LIMITS, platform } from "./image";
 import { credentialEnv, NETWORK, PROXY, taskEnv, withSandbox } from "./sandbox";
-import { docker, must } from "./sh";
+import { docker, must, yieldToSignals } from "./sh";
 import {
 	filesOf,
 	parseJunit,
@@ -33,7 +33,6 @@ export const ARMS: Record<string, { model: string; appendPrompt: boolean }> = {
 	B: { model: "claude-sonnet-5-5", appendPrompt: true },
 	C: { model: "claude-fable-5-2", appendPrompt: false },
 };
-export const ARM_B_MECHANISM = "--append-system-prompt-file";
 // The caps, the same for every arm: turns, and wall-clock seconds per claude -p run.
 export const MAX_TURNS = 100;
 export const RUN_TIMEOUT = 1800;
@@ -41,7 +40,6 @@ export const RUNS_DIR = ".bench/runs";
 // In the run container: the settings and prompt files, and a fake claude when one is given.
 const IN = "/bench";
 const GRADE_TIMEOUT = 600;
-export class Interrupted extends Error {}
 const sha256 = (data: string | Buffer) =>
 	createHash("sha256").update(data).digest("hex");
 
@@ -158,7 +156,7 @@ export const csvLine = (r: Row) =>
 /** Replaces each credential value with [REDACTED]; seen tells whether one was there. */
 export const redact = (text: string, secrets: string[]) => {
 	let seen = false;
-	for (const s of secrets.filter(Boolean))
+	for (const s of secrets)
 		if (text.includes(s)) {
 			seen = true;
 			text = text.replaceAll(s, "[REDACTED]");
@@ -183,6 +181,7 @@ const stageDir = () => {
 	return d;
 };
 
+const JUNIT_REPORT = "/tmp/bench-junit.xml";
 // Per source: where the test report lands, how to ask for it, and how to read it.
 const REPORTS = {
 	actual: {
@@ -191,9 +190,9 @@ const REPORTS = {
 		parse: (text: string) => parseResults("actual", text),
 	},
 	"swe-rebench": {
-		path: "/tmp/bench-junit.xml",
+		path: JUNIT_REPORT,
 		cmd: (t: Task) =>
-			`${t.test_cmd} -o junit_family=xunit1 --junitxml=/tmp/bench-junit.xml`,
+			`${t.test_cmd} -o junit_family=xunit1 --junitxml=${JUNIT_REPORT}`,
 		parse: parseJunit,
 	},
 };
@@ -225,10 +224,7 @@ export function grade(
 	const stage = stageDir();
 	writeFileSync(join(stage, "model.patch"), patch);
 	writeFileSync(join(stage, "test.patch"), t.test_patch);
-	const reportFile = join(
-		dir,
-		`report${t.source === "actual" ? ".json" : ".xml"}`,
-	);
+	const reportFile = join(dir, basename(report.path));
 	try {
 		must([
 			"docker",
@@ -267,6 +263,16 @@ export function grade(
 		rmSync(stage, { recursive: true, force: true });
 	}
 }
+
+/** What every record.json starts with, a normal one or an error one. */
+const recordHeader = (runId: string, t: Task, arm: string, rep: number) => ({
+	run_id: runId,
+	task: t.id,
+	arm,
+	rep,
+	model: ARMS[arm].model,
+	timestamp: new Date().toISOString(),
+});
 
 type RunOptions = {
 	runId: string;
@@ -363,8 +369,7 @@ export async function runOne(
 		);
 		// Ctrl-C reaches docker too, which may exit 0. Yield first, so a pending SIGINT runs
 		// withSandbox's handler (teardown, exit 130) before any diff, grading or row.
-		await new Promise((done) => setImmediate(done));
-		if (r.signal) throw new Interrupted(`claude -p ended by ${r.signal}`);
+		await yieldToSignals();
 		wall_seconds = (performance.now() - start) / 1000;
 		exit_code = r.code;
 		stdout = clean(r.out);
@@ -423,19 +428,17 @@ export async function runOne(
 		join(dir, "record.json"),
 		`${JSON.stringify(
 			{
-				run_id: o.runId,
-				task: t.id,
-				arm,
-				rep,
-				model: ARMS[arm].model,
-				timestamp: new Date().toISOString(),
+				...recordHeader(o.runId, t, arm, rep),
 				images: img.images,
 				cli_version: img.cli_version,
 				claude_bin: o.claudeBin
 					? { fake: true, sha256: sha256(readFileSync(o.claudeBin)) }
 					: null,
 				arm_file: ARMS[arm].appendPrompt
-					? { sha256: o.armFile?.sha256, mechanism: ARM_B_MECHANISM }
+					? {
+							sha256: o.armFile?.sha256,
+							mechanism: p.argv.find((a) => a.startsWith("--append-system")),
+						}
 					: null,
 				argv,
 				env,
@@ -523,11 +526,6 @@ export async function benchRun(o: RunRequest) {
 							credential,
 						});
 					} catch (e) {
-						if (e instanceof Interrupted) {
-							// The pending SIGINT runs withSandbox's handler on this yield.
-							await new Promise((r) => setImmediate(r));
-							throw e;
-						}
 						// One broken run must not cost the rest of the matrix.
 						const error = e instanceof Error ? e.message : String(e);
 						const dir = join(runDir, t.id, arm, String(rep));
@@ -536,12 +534,7 @@ export async function benchRun(o: RunRequest) {
 							join(dir, "record.json"),
 							`${JSON.stringify(
 								{
-									run_id: runId,
-									task: t.id,
-									arm,
-									rep,
-									model: ARMS[arm].model,
-									timestamp: new Date().toISOString(),
+									...recordHeader(runId, t, arm, rep),
 									error: redact(error, Object.values(credential)).text,
 								},
 								null,
@@ -560,8 +553,7 @@ export async function benchRun(o: RunRequest) {
 					}
 					appendFileSync(csv, `${line}\n`);
 					console.error(line);
-					// spawnSync blocks the event loop; let a Ctrl-C reach withSandbox between runs.
-					await new Promise((r) => setImmediate(r));
+					await yieldToSignals();
 				}
 		// The collector's file exporter flushes every second.
 		await new Promise((r) => setTimeout(r, 3000));

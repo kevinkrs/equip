@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { ensureImage, LIMITS, platform } from "./image";
 import { benchRun, RUN_TIMEOUT } from "./run";
-import { must, sh } from "./sh";
+import { must, sh, yieldToSignals } from "./sh";
 import {
 	actualImage,
 	filesOf,
@@ -45,7 +45,6 @@ const DEFAULT_TIMEOUT = 600;
 // running container has finished and its finally has removed it. Only gold and import
 // register this: sandbox-check has its own handler that tears the sandbox down.
 const exitOnSigint = () => process.on("SIGINT", () => process.exit(130));
-const yieldToSignals = () => new Promise((r) => setImmediate(r));
 
 /**
  * Applies a patch in a fresh offline container, then runs the task's test_cmd, both under
@@ -255,13 +254,14 @@ try {
 	} else if (command === "run" && !rest.length) {
 		const v = args?.values ?? {};
 		const want = list(v.tasks);
-		if (!want?.length || !list(v.arms)?.length)
+		const arms = list(v.arms);
+		if (!want?.length || !arms?.length)
 			throw new Error("bench run needs --arms and --tasks");
 		const reps = positive(v.reps, 1, "--reps");
 		if (!Number.isInteger(reps)) throw new Error("--reps takes a whole number");
 		console.log(
 			await benchRun({
-				arms: list(v.arms) ?? [],
+				arms,
 				tasks: pickTasks(want),
 				reps,
 				timeout: positive(v.timeout, RUN_TIMEOUT, "--timeout"),
