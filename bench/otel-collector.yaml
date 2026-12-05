@@ -8,10 +8,10 @@ receivers:
 exporters:
   file:
     path: /out/otel.jsonl
-    # Rotated files are otel-<time>-size.jsonl next to it; max_backups 0 keeps all of them for the tokens gate.
+    # At most 600 MB: the live file plus 2 rotated otel-<time>-size.jsonl. A flood drops the earliest events, so the tokens gate fails visibly.
     rotation:
       max_megabytes: 200
-      max_backups: 0
+      max_backups: 2
 
 service:
   pipelines:
