@@ -101,3 +101,14 @@ test("at hardness 1 every driver sets the score", () => {
 		JSON.stringify(rows),
 	);
 });
+
+test("the lighter text follows the score, not an empty target list", () => {
+	assert.notStrictEqual(
+		lighterText({ score: 4, lighter: [] }),
+		"Hardness 1 is the lowest level.",
+	);
+	assert.strictEqual(
+		lighterText({ score: 1, lighter: [] }),
+		"Hardness 1 is the lowest level.",
+	);
+});
