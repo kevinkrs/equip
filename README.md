@@ -72,6 +72,7 @@ Every setting is an environment variable, documented in `.env.example`. The `TRI
 | `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Where the triage sends its trace, over OTLP HTTP/protobuf. Tracing is off while neither is set | off |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the OTLP backend, e.g. its API key, as `key=value` pairs | none |
 | `OTEL_SERVICE_NAME` | The service name on every span | `orca` |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | Milliseconds one export may take, retries included. The CLI waits for the export before it exits, so this caps the wait when the backend is down; the web app does not wait | `10000` |
 | `LANGSMITH_*` | The "Setup was too light" feedback: key, endpoint, workspace, agent and environment | none in code; `.env.example` suggests the EU endpoint, agent `test`, environment `local` |
 | `VITE_CONVEX_URL` | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
 

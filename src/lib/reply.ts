@@ -14,7 +14,8 @@ export const reply = createServerFn({ method: "POST" })
 		} catch {
 			// The failure is already stored and shown by the app.
 		} finally {
-			await flushTracing();
+			// Not awaited: a backend that is down would hold the reply for its retries. The server stays up and the batch timer exports.
+			void flushTracing();
 		}
 	});
 
