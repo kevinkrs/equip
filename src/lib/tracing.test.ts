@@ -64,10 +64,7 @@ const run = (m: ReturnType<typeof model>) =>
 let provider: TracerProvider | undefined;
 // The real startup, with the in-memory exporter in place of OTLP.
 const register = (env: Record<string, string> = {}) => {
-	provider = startTracing(
-		{ OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1", ...env },
-		exporter,
-	);
+	provider = startTracing(true, exporter, env);
 };
 const flush = () => provider?.forceFlush();
 const spans = () => exporter.getFinishedSpans();
@@ -86,8 +83,8 @@ beforeEach(() => {
 	config.harness = "model";
 });
 
-test("tracing is a no-op without an OTLP endpoint", async () => {
-	assert.equal(startTracing({}), undefined);
+test("tracing is a no-op when the config turns OTLP off", async () => {
+	assert.equal(startTracing(false), undefined);
 	const t = await run(model(answer));
 	assert.equal(t.triage.traceId, undefined);
 	assert.equal(spans().length, 0);

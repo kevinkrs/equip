@@ -63,7 +63,7 @@ The team settings live in `orca.config.json` at the repository root, committed; 
 - **The harness** (`ORCA_HARNESS`): the Deep Agents harness, or one plain model call.
 - **The models behind each tier** (`ORCA_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`), each as `provider:model-name`. Rules pick a tier, not a model, so a team can use any provider or a mix.
 - **Web search** during triage, available with the Deep Agents harness on an Anthropic model.
-- **Tracing:** OpenTelemetry to any OTLP backend (`OTEL_EXPORTER_OTLP_ENDPOINT`), a JSON-lines file, both or neither. `src/lib/tracing.ts` registers the exporter only when an endpoint is set; the CLI and the server flush it after each triage. Model and tool spans follow the OTel GenAI semantic conventions v0.1.0 and carry no message content.
+- **Tracing:** OpenTelemetry to any OTLP backend (`OTEL_EXPORTER_OTLP_ENDPOINT`), a JSON-lines file, both or neither. `src/lib/tracing.ts` registers the exporter only when `src/lib/config.ts` turns OTLP on: an endpoint is set, and `orca.config.json` does not turn tracing off or pick the file exporter; the CLI and the server flush it after each triage. Model and tool spans follow the OTel GenAI semantic conventions v0.1.0 and carry no message content.
 
 ### Two ways to run it (Built)
 
