@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { triage } from "./lib/agent";
@@ -6,13 +7,13 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 import { recordTriage } from "./lib/store";
 import { flushTracing } from "./lib/tracing";
 
-// Runs from inside the project a ticket lands in:
-//   bun <this repo>/src/cli.ts profile             build or refresh the project profile
-//   bun <this repo>/src/cli.ts triage [--] <link|text> [--out <file>]
-//                                                  triage a ticket against that project, optionally writing the setup to a file
-// Settings come from the .env in the working directory. With VITE_CONVEX_URL set, the result also shows in the web app.
+// Runs from inside the project a ticket lands in, as orca after bun link, or as bun <this repo>/src/cli.ts:
+//   orca profile                                 build or refresh the project profile
+//   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project, optionally writing the setup to a file
+// Settings come from the .env in the working directory, then orca.config.json at the project's root.
+// With VITE_CONVEX_URL set, the result also shows in the web app.
 const usage =
-	"Usage: cli.ts profile | cli.ts triage [--] <ticket link or text> [--out <file>]";
+	"Usage: orca profile | orca triage [--] <ticket link or text> [--out <file>]";
 const args = (() => {
 	try {
 		return parseArgs({
