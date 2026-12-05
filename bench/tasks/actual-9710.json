@@ -1,0 +1,33 @@
+{
+	"id": "actual-9710",
+	"source": "actual",
+	"repo": "actualbudget/actual",
+	"base_commit": "ad1608bc4fb284b1c4be2f004cd5e56d306e0e54",
+	"problem_statement": "A new user is saved without the role chosen for them\n\nOn a sync server with OpenID enabled, an admin opens the User Directory, clicks \"Add new user\", enters a username, sets Role to Admin and clicks Add. The new user appears with an empty Role column and has no admin rights until someone edits and saves them again. The same happens with the Basic role.\n\nExpected: a user added with a role is stored with that role, for both Admin and Basic.",
+	"gold_patch": "diff --git a/packages/sync-server/src/app-admin.ts b/packages/sync-server/src/app-admin.ts\nindex f00f3c68b1a..1fd6d2ab2e1 100644\n--- a/packages/sync-server/src/app-admin.ts\n+++ b/packages/sync-server/src/app-admin.ts\n@@ -96,14 +96,12 @@ app.post('/users', validateSessionMiddleware, async (req, res) => {\n   }\n \n   const userId = uuidv4();\n-  // `role` is checked above but has never been passed on, so a new user is\n-  // stored without a role.\n   UserService.insertUser(\n     userId,\n     userName,\n     displayName || null,\n     enabled ? 1 : 0,\n-    undefined,\n+    role,\n   );\n \n   res.status(200).send({ status: 'ok', data: { id: userId } });\ndiff --git a/upcoming-release-notes/fix-new-user-role-not-saved.md b/upcoming-release-notes/fix-new-user-role-not-saved.md\nnew file mode 100644\nindex 00000000000..4f5d5994f18\n--- /dev/null\n+++ b/upcoming-release-notes/fix-new-user-role-not-saved.md\n@@ -0,0 +1,6 @@\n+---\n+category: Bugfix\n+authors: [m-ers]\n+---\n+\n+Fix the selected role not being saved when adding a user in the user directory\n",
+	"test_patch": "diff --git a/packages/sync-server/src/app-admin.test.js b/packages/sync-server/src/app-admin.test.js\nindex 529afd5ee55..128105dd1d9 100644\n--- a/packages/sync-server/src/app-admin.test.js\n+++ b/packages/sync-server/src/app-admin.test.js\n@@ -193,6 +193,30 @@ describe('/admin', () => {\n         createdUserId = res.body.data.id;\n       });\n \n+      it.each([ADMIN_ROLE, BASIC_ROLE])(\n+        'should store the %s role of the new user',\n+        async role => {\n+          const res = await request(app)\n+            .post('/users')\n+            .send({\n+              userName: 'user1',\n+              displayName: 'User One',\n+              enabled: 1,\n+              role,\n+            })\n+            .set('x-actual-token', sessionToken);\n+\n+          expect(res.statusCode).toEqual(200);\n+          createdUserId = res.body.data.id;\n+\n+          const user = getAccountDb().first(\n+            'SELECT role FROM users WHERE id = ?',\n+            [createdUserId],\n+          );\n+          expect(user.role).toBe(role);\n+        },\n+      );\n+\n       it('should return 400 if the user already exists', async () => {\n         const newUser = {\n           userName: 'user1',\n",
+	"fail_to_pass": [
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > POST /users > should store the ADMIN role of the new user",
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > POST /users > should store the BASIC role of the new user"
+	],
+	"pass_to_pass": [
+		"packages/sync-server/src/app-admin.test.js::disabled-user session revocation > should return 401 when the token belongs to a disabled user",
+		"packages/sync-server/src/app-admin.test.js::disabled-user session revocation > should remove existing sessions when an admin disables the user",
+		"packages/sync-server/src/app-admin.test.js::disabled-user session revocation > should remove existing sessions when an admin deletes the user",
+		"packages/sync-server/src/app-admin.test.js::/admin > /owner-created > should return 200 and true if an owner user is created",
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > GET /users > should return 200 and a list of users",
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > POST /users > should return 200 and create a new user",
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > POST /users > should return 400 if the user already exists",
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > PATCH /users > should return 200 and update an existing user",
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > PATCH /users > should return 400 if the user does not exist",
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > POST /users/delete-all > should return 200 and delete all specified users",
+		"packages/sync-server/src/app-admin.test.js::/admin > /users > POST /users/delete-all > should return 400 if not all users are deleted",
+		"packages/sync-server/src/app-admin.test.js::/admin > /access > POST /access > should return 200 and grant access to a user",
+		"packages/sync-server/src/app-admin.test.js::/admin > /access > POST /access > should return 400 if the user already has access",
+		"packages/sync-server/src/app-admin.test.js::/admin > /access > DELETE /access > should return 200 and delete access for the specified user",
+		"packages/sync-server/src/app-admin.test.js::/admin > /access > DELETE /access > should return 400 if not all access deletions are successful"
+	],
+	"test_cmd": "cd packages/sync-server && NODE_ENV=test NODE_OPTIONS='--experimental-vm-modules --trace-warnings' yarn vitest run --reporter=json --outputFile=/tmp/vitest.json src/app-admin.test.js; cat /tmp/vitest.json",
+	"image": "orca-bench/actual:ad1608bc4fb2-ddb217c9d2d1",
+	"scored": true
+}

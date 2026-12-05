@@ -12,6 +12,7 @@
     "dev:convex": "CONVEX_AGENT_MODE=anonymous convex dev",
     "triage": "bun src/cli.ts",
     "schema": "bun src/schema.ts",
+    "bench": "bun bench/cli.ts",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "preview": "vite preview",

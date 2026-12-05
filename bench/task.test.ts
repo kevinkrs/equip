@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+	actualImage,
 	goldCheck,
 	goldTable,
 	isExcluded,
@@ -166,6 +167,13 @@ const r = (name: string, passed: boolean) => ({
 	passed,
 });
 
+test("selection refuses a before run with no results, since a crashed run would put every test in fail_to_pass", () => {
+	assert.throws(
+		() => selectTests([], [r("old", true), r("new", true)]),
+		/no results/,
+	);
+});
+
 test("fail_to_pass is every test that passes after but not before, a body-only edit included; pass_to_pass passes both", () => {
 	const before = [r("old", true), r("edited", false), r("broken", false)];
 	const after = [
@@ -188,7 +196,10 @@ test("a test with any non-passing result is not passed: a pytest teardown ERROR,
 		"PASSED tests/t.py::test_b",
 	].join("\n");
 	assert.deepStrictEqual(
-		selectTests([], parseResults("swe-rebench", log)).fail_to_pass,
+		selectTests(
+			[{ name: "tests/t.py::other", passed: false }],
+			parseResults("swe-rebench", log),
+		).fail_to_pass,
 		["tests/t.py::test_b"],
 	);
 	const dup = [r("same", true), r("same", false)];
@@ -290,4 +301,23 @@ test("the gold table shows each task's before and after check and its time, and 
 	);
 	assert.strictEqual(ok, false);
 	assert.strictEqual(goldTable([]).ok, true);
+});
+
+test("every committed manifest parses, and no Actual task is a ticket-ladder PR", () => {
+	const tasks = loadTasks();
+	assert.strictEqual(tasks.length, 9);
+	for (const t of tasks) {
+		assert.ok(!isExcluded(t.id), `${t.id} is on the exclusion list`);
+		// Only post-cutoff Actual tasks are scored; SWE-rebench is plumbing only.
+		assert.strictEqual(t.scored, t.source === "actual", t.id);
+	}
+	assert.ok(isExcluded("actual-9844"));
+	assert.ok(!isExcluded("actual-9852"));
+});
+
+test("every manifest pins its image: Actual by base commit and Dockerfile hash, SWE-rebench by digest", () => {
+	for (const t of loadTasks())
+		if (t.source === "actual")
+			assert.strictEqual(t.image, actualImage(t.base_commit), t.id);
+		else assert.match(t.image, /@sha256:[0-9a-f]{64}$/, t.id);
 });
