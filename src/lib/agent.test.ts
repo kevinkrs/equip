@@ -68,7 +68,7 @@ test("a chain of dependent packages goes to one agent, sized by the hardest", ()
 		"test:sonnet-5-5",
 		"review:opus-5-5",
 	]);
-	assert.equal(plan.setup.steps[0].agents[0].packages?.length, 3);
+	assert.equal(plan.setup.steps[0].agents[0].packages.length, 3);
 });
 
 test("independent packages run in parallel waves under an orchestrator", () => {
@@ -176,4 +176,31 @@ test("prose names the model without its provider", () => {
 	assert.doesNotMatch(plan.setup.summary, /anthropic:/);
 	for (const d of plan.decisions) assert.doesNotMatch(d.decision, /anthropic:/);
 	assert.match(plan.setup.summary, /claude-opus-5-5 review loop/);
+});
+
+test("every agent has a unique id, the rule that placed it, and package ids", () => {
+	const plan = applyRuleset(
+		a(3, 4, [
+			["a", "backend", 1],
+			["b", "frontend", 3],
+			["c", "backend", 1, ["a"]],
+		]),
+	);
+	const agents = plan.setup.steps.flatMap((s) => s.agents);
+	assert.deepEqual(
+		agents.map((x) => `${x.id} ${x.rule} ${x.packages.join(",")}`),
+		[
+			"orchestrate-1 O2-standard-orchestrator ",
+			"work-1 S1-light-worker a",
+			"work-2 S2-standard-worker b",
+			"work-3 S1-light-worker c",
+			"test-1 T2-new-tests ",
+			"review-1 V2-single-review ",
+		],
+	);
+	for (const x of agents)
+		assert.ok(
+			plan.decisions.some((d) => d.rule === x.rule),
+			x.id,
+		);
 });

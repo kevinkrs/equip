@@ -42,7 +42,10 @@ export function TriageCanvas({
 	selected: string;
 	onSelect: (id: string) => void;
 }) {
-	const graph = useMemo(() => buildGraph(t.setup.steps), [t]);
+	const graph = useMemo(
+		() => buildGraph(t.setup.steps, t.assessment.packages),
+		[t],
+	);
 	const ref = useRef<HTMLElement>(null);
 	const [view, setView] = useState<View>();
 	const navigated = useRef(false);

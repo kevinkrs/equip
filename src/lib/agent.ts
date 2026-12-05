@@ -72,14 +72,18 @@ type Package = Assessment["packages"][number];
 // Rules pick a tier; the configuration says which model that is, so a team on another provider, or a mix, only changes settings.
 export type Tier = "light" | "standard" | "strong" | "frontier";
 type Agent = {
+	id: string;
+	rule: string;
 	role: string;
 	tier: Tier;
 	model: string;
 	title?: string;
 	does: string;
 	because: string;
-	packages?: Package[];
+	packages: string[];
 };
+// An agent before it is numbered; only workers have packages.
+type Draft = Omit<Agent, "id" | "packages"> & { packages?: string[] };
 
 const tierFor = (complexity: number): Tier =>
 	complexity <= 2 ? "light" : complexity <= 4 ? "standard" : "strong";
@@ -131,9 +135,9 @@ export function applyRuleset(
 	) => {
 		if (!decisions.some((d) => d.rule === rule))
 			decisions.push({ rule, decision, because, lighterIf });
-		return because;
+		return { rule, because };
 	};
-	const steps: { stage: string; label: string; agents: Agent[] }[] = [];
+	const steps: { stage: string; label: string; agents: Draft[] }[] = [];
 
 	const waves = wavesOf(packages);
 	const widest = Math.max(...waves.map((w) => w.length));
@@ -170,7 +174,7 @@ export function applyRuleset(
 					role: "clarifier",
 					...on("standard"),
 					does: "asks the ticket author the open questions and waits for the answers",
-					because: decide(
+					...decide(
 						"C1-clarify-first",
 						"Clarify before anything is built",
 						`clarity is ${clarity.score}/5: ${clarity.reason}`,
@@ -196,7 +200,7 @@ export function applyRuleset(
 					role: "advisor",
 					...on("frontier"),
 					does: "sees the whole ticket, settles the architecture and critiques the plan before work starts",
-					because: decide(
+					...decide(
 						"A1-frontier-advisor",
 						`${modelName(models.frontier)} advises on the hard decisions`,
 						hard.join(", "),
@@ -211,7 +215,7 @@ export function applyRuleset(
 		title: string,
 		complexity: number,
 		pkgs: Package[],
-	): Agent => {
+	): Draft => {
 		const tier = tierFor(complexity);
 		const model = models[tier];
 		counts[model] = (counts[model] ?? 0) + 1;
@@ -223,14 +227,14 @@ export function applyRuleset(
 			does: pkgs
 				.map((p) => `${p.name} (${p.area.replace("_", " ")})`)
 				.join(", then "),
-			because: decide(
+			...decide(
 				workerRule(complexity),
 				`${modelName(model)} does work of complexity ${tier === "light" ? "1-2" : tier === "standard" ? "3-4" : "5"}`,
 				pkgs.length > 1
 					? `the hardest package is complexity ${complexity}/5`
 					: `complexity ${complexity}/5: ${pkgs[0].reason}`,
 			),
-			packages: pkgs,
+			packages: pkgs.map((p) => p.id),
 		};
 	};
 
@@ -249,7 +253,7 @@ export function applyRuleset(
 					role: "orchestrator",
 					...on(strong.length ? "strong" : "standard"),
 					does: "briefs the subagents wave by wave and merges their results",
-					because: strong.length
+					...(strong.length
 						? decide(
 								"O1-strong-orchestrator",
 								`${modelName(models.strong)} orchestrates`,
@@ -260,7 +264,7 @@ export function applyRuleset(
 								"O2-standard-orchestrator",
 								`${modelName(models.standard)} orchestrates`,
 								`risk is ${risk.score}/5 and at most ${widest} subagents run at once`,
-							),
+							)),
 				},
 			],
 		});
@@ -292,14 +296,14 @@ export function applyRuleset(
 
 	// Testing is never skipped; how much of it there is depends on what could break.
 	const exposed = sensitive.filter((x) => x !== "production_data");
-	const testers: Agent[] = [
+	const testers: Draft[] = [
 		risk.score <= 2 && hardest <= 2
 			? {
 					role: "tester",
 					...on("light"),
 					title: "Existing checks",
 					does: "runs typecheck, lint and the tests of the touched files",
-					because: decide(
+					...decide(
 						"T1-existing-checks",
 						"Run the existing checks only",
 						`risk is ${risk.score}/5 and the hardest package is ${hardest}/5`,
@@ -310,7 +314,7 @@ export function applyRuleset(
 					...on("standard"),
 					title: "New tests",
 					does: "writes tests for the new behaviour from the ticket, not from the code, and runs them with the existing suite",
-					because: decide(
+					...decide(
 						"T2-new-tests",
 						"Write tests for the new behaviour",
 						`risk is ${risk.score}/5 and the hardest package is ${hardest}/5`,
@@ -329,7 +333,7 @@ export function applyRuleset(
 			...on("standard"),
 			title: "End-to-end run",
 			does: "runs the user journeys through the touched flows in a browser, on desktop and mobile",
-			because: decide(
+			...decide(
 				"T3-end-to-end",
 				"Run the journeys end to end",
 				journey.join(", "),
@@ -338,14 +342,14 @@ export function applyRuleset(
 		});
 	steps.push({ stage: "test", label: "Test", agents: testers });
 
-	const reviewers: Agent[] = [
+	const reviewers: Draft[] = [
 		risk.score >= 4
 			? {
 					role: "reviewer",
 					...on("strong"),
 					title: "Review loop",
 					does: "reviews, sends findings back, reviews again until clean",
-					because: decide(
+					...decide(
 						"V1-review-loop",
 						`${modelName(models.strong)} reviews in a loop`,
 						`risk is ${risk.score}/5: ${risk.reason}`,
@@ -357,7 +361,7 @@ export function applyRuleset(
 					...on("strong"),
 					title: "One review",
 					does: "reviews the result once",
-					because: decide(
+					...decide(
 						"V2-single-review",
 						`${modelName(models.strong)} reviews once`,
 						`risk is ${risk.score}/5`,
@@ -370,7 +374,7 @@ export function applyRuleset(
 			...on("strong"),
 			title: "Security review",
 			does: "checks the change for security and data-handling flaws",
-			because: decide(
+			...decide(
 				"V3-security-review",
 				"A separate security review",
 				`a mistake could damage ${exposed.join(", ").replaceAll("_", " ")}`,
@@ -411,6 +415,16 @@ export function applyRuleset(
 	};
 	const score = Math.max(...Object.values(drivers));
 
+	// Ids number each stage's agents in order: work-1, work-2 and so on.
+	const seen: Record<string, number> = {};
+	const numbered = steps.map((s) => ({
+		...s,
+		agents: s.agents.map((a): Agent => {
+			seen[s.stage] = (seen[s.stage] ?? 0) + 1;
+			return { id: `${s.stage}-${seen[s.stage]}`, packages: [], ...a };
+		}),
+	}));
+
 	return {
 		hardness: {
 			score,
@@ -419,7 +433,7 @@ export function applyRuleset(
 			risk,
 			clarity,
 		},
-		setup: { pattern, summary, steps, counts, waves: waves.length },
+		setup: { pattern, summary, steps: numbered, counts, waves: waves.length },
 		decisions,
 	};
 }
@@ -539,6 +553,7 @@ export const triage = traceable(
 		const result = {
 			ticket: ticket.split("\n")[0],
 			project: profile.name,
+			assessment,
 			...plan,
 			// What the triage itself cost, so it can be weighed against what it saves.
 			triage: {
@@ -555,7 +570,7 @@ export const triage = traceable(
 		if (config.traceFile)
 			await appendFile(
 				config.traceFile,
-				`${JSON.stringify({ time: new Date().toISOString(), assessment, ...result })}\n`,
+				`${JSON.stringify({ time: new Date().toISOString(), ...result })}\n`,
 			);
 		return result;
 	},
