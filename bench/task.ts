@@ -107,6 +107,8 @@ const passedNames = (results: TestResult[]) => {
  * the gold patch but not before it; pass_to_pass passes both times.
  */
 export const selectTests = (before: TestResult[], after: TestResult[]) => {
+	if (!before.length)
+		throw new Error("the before run has no results: it crashed or was cut off");
 	const passedBefore = passedNames(before);
 	const passedAfter = [...passedNames(after)];
 	return {

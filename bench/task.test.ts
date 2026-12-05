@@ -167,6 +167,13 @@ const r = (name: string, passed: boolean) => ({
 	passed,
 });
 
+test("selection refuses a before run with no results, since a crashed run would put every test in fail_to_pass", () => {
+	assert.throws(
+		() => selectTests([], [r("old", true), r("new", true)]),
+		/no results/,
+	);
+});
+
 test("fail_to_pass is every test that passes after but not before, a body-only edit included; pass_to_pass passes both", () => {
 	const before = [r("old", true), r("edited", false), r("broken", false)];
 	const after = [
@@ -189,7 +196,10 @@ test("a test with any non-passing result is not passed: a pytest teardown ERROR,
 		"PASSED tests/t.py::test_b",
 	].join("\n");
 	assert.deepStrictEqual(
-		selectTests([], parseResults("swe-rebench", log)).fail_to_pass,
+		selectTests(
+			[{ name: "tests/t.py::other", passed: false }],
+			parseResults("swe-rebench", log),
+		).fail_to_pass,
 		["tests/t.py::test_b"],
 	);
 	const dup = [r("same", true), r("same", false)];
