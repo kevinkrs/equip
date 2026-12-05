@@ -44,7 +44,7 @@
         },
         "profileHash": {
           "type": "string",
-          "description": "sha256 of the stored project profile file, .triage/profile.json."
+          "description": "sha256 of the stored project profile file, .orca/profile.json."
         }
       },
       "required": [

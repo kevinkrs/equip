@@ -20,10 +20,10 @@ flowchart LR
 
 ### Triage (Built)
 
-A triage has four steps, each a span in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the directory the dev server runs from, or `TRIAGE_REPO`.
+A triage has four steps, each a span in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the directory the dev server runs from, or `ORCA_REPO`.
 
 1. **`fetch_asana_ticket`** turns a link into the ticket's name and description. The Asana tasks are mock data; plain text is passed through.
-2. **`load_project_profile`** reads the project profile from `.triage/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
+2. **`load_project_profile`** reads the project profile from `.orca/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
 3. **`assess_ticket`** asks a model to assess the ticket against the profile. It returns risk and clarity from 1 to 5 with a reason each, what a mistake could damage, and the work packages with their area, complexity, dependencies, estimated files, likely paths and developer hours.
 4. **`apply_ruleset`** turns the assessment into the setup. The model never chooses the setup; fixed rules in `src/lib/agent.ts` do, and every decision records its rule, its reason and what would make the setup lighter.
 
@@ -57,11 +57,11 @@ A full-screen canvas with the chain of agents, floating windows for the input an
 
 ### Configuration (Built)
 
-Every setting is an environment variable, documented in `.env.example`. The `TRIAGE_*` settings are validated in `src/lib/config.ts`; the provider, OpenTelemetry and Convex settings are read by the SDKs, the CLI and the app as they are.
+Every setting is an environment variable, documented in `.env.example`. The `ORCA_*` settings are validated in `src/lib/config.ts`; the provider, OpenTelemetry and Convex settings are read by the SDKs, the CLI and the app as they are.
 
-- **The triage model** (`TRIAGE_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
-- **The harness** (`TRIAGE_HARNESS`): the Deep Agents harness, or one plain model call.
-- **The models behind each tier** (`TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`), each as `provider:model-name`. Rules pick a tier, not a model, so a team can use any provider or a mix.
+- **The triage model** (`ORCA_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
+- **The harness** (`ORCA_HARNESS`): the Deep Agents harness, or one plain model call.
+- **The models behind each tier** (`ORCA_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`), each as `provider:model-name`. Rules pick a tier, not a model, so a team can use any provider or a mix.
 - **Web search** during triage, available with the Deep Agents harness on an Anthropic model.
 - **Tracing:** OpenTelemetry to any OTLP backend (`OTEL_EXPORTER_OTLP_ENDPOINT`), a JSON-lines file, both or neither. `src/lib/tracing.ts` registers the exporter only when an endpoint is set; the CLI and the server flush it after each triage. Model and tool spans follow the OTel GenAI semantic conventions v0.1.0 and carry no message content.
 

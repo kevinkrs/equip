@@ -3,11 +3,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
+import { NAME } from "./name";
 
 // The project profile: built once by scanning the repository, stored in it, and read by the triage and the executor.
 // It is a plain scan, no model call, so it costs nothing and comes out the same every time.
 export const PROFILE_VERSION = 1;
-export const PROFILE_PATH = join(".triage", "profile.json");
+// The per-project folder Orca writes into the repository.
+export const ORCA_DIR = `.${NAME}`;
+export const PROFILE_PATH = join(ORCA_DIR, "profile.json");
 
 const MANIFESTS = [
 	"package.json",
@@ -40,7 +43,7 @@ const SKIP = new Set([
 	"build",
 	".venv",
 	"vendor",
-	".triage",
+	ORCA_DIR,
 ]);
 const MAX_AREAS = 40;
 
@@ -179,7 +182,7 @@ const sha256 = (bytes: string | Buffer) =>
 	createHash("sha256").update(bytes).digest("hex");
 
 // The stored profile is reused; it is built and written into the repository the first time.
-// hash is the sha256 of the file's bytes, so it matches sha256sum of .triage/profile.json in any layout.
+// hash is the sha256 of the file's bytes, so it matches sha256sum of .orca/profile.json in any layout.
 export async function loadProfile(
 	root: string,
 ): Promise<{ profile: Profile; hash: string }> {
@@ -196,7 +199,7 @@ export async function loadProfile(
 
 async function storeProfile(root: string, profile: Profile) {
 	const json = `${JSON.stringify(profile, null, 2)}\n`;
-	await mkdir(join(root, ".triage"), { recursive: true });
+	await mkdir(join(root, ORCA_DIR), { recursive: true });
 	await writeFile(join(root, PROFILE_PATH), json);
 	return json;
 }

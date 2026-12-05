@@ -78,7 +78,7 @@ test("the profile is stored in the repository and reused", async () => {
 	const { profile: second } = await loadProfile(root);
 	assert.equal(second.files, first.files);
 	assert.ok(buildProfile(root).files > first.files);
-	assert.ok(PROFILE_PATH.startsWith(".triage"));
+	assert.ok(PROFILE_PATH.startsWith(".orca"));
 });
 
 test("the profile hash is the sha256 of the written profile file", async () => {
