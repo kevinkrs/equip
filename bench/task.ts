@@ -14,6 +14,9 @@ export const TaskSchema = z.object({
 	test_cmd: z.string(),
 	image: z.string(),
 	scored: z.boolean(),
+}).refine((t) => t.source !== "actual" || /^actual-[1-9]\d*$/.test(t.id), {
+	path: ["id"],
+	message: "an Actual task id is actual-<PR number>",
 });
 export type Task = z.infer<typeof TaskSchema>;
 

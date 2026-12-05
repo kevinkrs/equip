@@ -32,7 +32,15 @@ test("a manifest with every field parses, and one missing a field or with an unk
 	assert.throws(() => TaskSchema.parse({ ...task, fail_to_pass: [] }), /fail_to_pass/);
 });
 
-const fileDiff = (path: string, body = "@@ -1 +1 @@\n-a\n+b\n") =>
+test("an Actual task id must be actual-<PR number>, so the exclusion check can't be bypassed", () => {
+	for (const id of ["9844", "actual-09844", "actual-9844b", "actual-0"])
+		assert.throws(() => TaskSchema.parse({ ...task, id }), /id/, id);
+	assert.doesNotThrow(() =>
+		TaskSchema.parse({ ...task, id: "tox-dev__tox-1", source: "swe-rebench" }),
+	);
+});
+
+const fileDiff =(path: string, body = "@@ -1 +1 @@\n-a\n+b\n") =>
 	`diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n${body}`;
 
 test("a PR diff splits into source and test patches by file path", () => {
