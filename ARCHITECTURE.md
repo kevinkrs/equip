@@ -109,5 +109,4 @@ The research supports the ideas behind the rules. It does not support any specif
 - **The triage sees the project profile, not the code.** Files and paths per package are estimates from the profile; the triage does not open files.
 - **Parallel subagents are not capped.** The research suggests 3 to 5 at once.
 - **Local models on the plain harness are not reliable yet.** A local Qwen model completed a triage through the Deep Agents harness. On the plain harness its answer failed validation in the one run tried, and the cause is not yet diagnosed.
-- **The OTLP service name is `unknown_service:bun`.** `OTEL_SERVICE_NAME` is not read: the trace SDK reads it only through `@opentelemetry/resources`, which is not a direct dependency.
 - **The "Setup was too light" feedback is keyed by the OTel trace id,** not by a LangSmith run id (a UUID), so LangSmith most likely rejects it. Not yet checked against LangSmith.

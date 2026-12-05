@@ -71,6 +71,7 @@ Every setting is an environment variable, documented in `.env.example`. The `TRI
 | `TRIAGE_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER` | Which model each tier of the proposed setup stands for, as `provider:model-name` | `anthropic:claude-haiku-5-5`, `anthropic:claude-sonnet-5-5`, `anthropic:claude-opus-5-5`, `anthropic:claude-fable-5-2` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Where the triage sends its trace, over OTLP HTTP/protobuf. Tracing is off while neither is set | off |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the OTLP backend, e.g. its API key, as `key=value` pairs | none |
+| `OTEL_SERVICE_NAME` | The service name on every span | `orca` |
 | `LANGSMITH_*` | The "Setup was too light" feedback: key, endpoint, workspace, agent and environment | none in code; `.env.example` suggests the EU endpoint, agent `test`, environment `local` |
 | `VITE_CONVEX_URL` | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
 

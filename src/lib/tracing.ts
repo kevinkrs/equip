@@ -12,19 +12,28 @@ import {
 } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
-import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
+import { resourceFromAttributes } from "@opentelemetry/resources";
+import {
+	BatchSpanProcessor,
+	type SpanExporter,
+	TracerProvider,
+} from "@opentelemetry/sdk-trace";
 
 // Tracing is on only with an OTLP endpoint. The exporter reads the endpoint and OTEL_EXPORTER_OTLP_HEADERS itself.
-export function startTracing(env: Record<string, string | undefined>) {
+export function startTracing(
+	env: Record<string, string | undefined>,
+	exporter: SpanExporter = new OTLPTraceExporter(),
+) {
 	if (
 		!env.OTEL_EXPORTER_OTLP_ENDPOINT &&
 		!env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
 	)
 		return undefined;
 	const provider = new TracerProvider({
-		spanProcessors: [
-			new BatchSpanProcessor({ exporter: new OTLPTraceExporter() }),
-		],
+		resource: resourceFromAttributes({
+			"service.name": env.OTEL_SERVICE_NAME || "orca",
+		}),
+		spanProcessors: [new BatchSpanProcessor({ exporter })],
 	});
 	context.setGlobalContextManager(
 		new AsyncLocalStorageContextManager().enable(),
@@ -43,11 +52,12 @@ export const flushTracing = () =>
 
 const tracer = () => trace.getTracer("orca");
 
+// Only the error's class reaches the backend: a message or stack can quote the ticket.
 function fail(s: Span, e: unknown) {
-	const error = e instanceof Error ? e : new Error(String(e));
-	s.recordException(error);
-	s.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
-	return error;
+	const name = e instanceof Error ? e.name : typeof e;
+	s.recordException({ name });
+	s.setAttribute("error.type", name);
+	s.setStatus({ code: SpanStatusCode.ERROR });
 }
 
 // Runs fn inside an active span, so spans opened within it become its children.
@@ -79,7 +89,7 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
 		if (!s) return;
 		this.spans.delete(runId);
 		s.setAttributes(attributes);
-		if (error) s.setAttribute("error.type", fail(s, error).name);
+		if (error) fail(s, error);
 		s.end();
 	}
 

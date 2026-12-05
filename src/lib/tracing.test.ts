@@ -152,13 +152,33 @@ test("a tool run is an execute_tool span under the active span", async () => {
 	});
 });
 
-test("a failed model call marks its span and triage as errors", async () => {
+test("a failed model call marks its span and triage as errors, without the message", async () => {
 	register();
-	await assert.rejects(run(model(new TypeError("model down"))), /model down/);
+	const secret = "Jane Doe's ticket text";
+	await assert.rejects(run(model(new TypeError(secret))), /Jane Doe/);
 	for (const name of ["chat claude-test", "triage"]) {
 		const s = named(name);
 		assert.equal(s.status.code, SpanStatusCode.ERROR);
 		assert.equal(s.events[0]?.name, "exception");
+		assert.equal(s.attributes["error.type"], "TypeError");
+		assert.doesNotMatch(JSON.stringify([s.status, s.events]), /Jane Doe/);
 	}
-	assert.equal(named("chat claude-test").attributes["error.type"], "TypeError");
+});
+
+test("spans carry the service name, orca unless OTEL_SERVICE_NAME is set", async () => {
+	for (const [env, name] of [
+		[{}, "orca"],
+		[{ OTEL_SERVICE_NAME: "orca-ci" }, "orca-ci"],
+	] as const) {
+		trace.disable();
+		context.disable();
+		exporter.reset();
+		const provider = startTracing(
+			{ OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:1", ...env },
+			exporter,
+		);
+		await span("step", async () => {});
+		await provider?.forceFlush();
+		assert.equal(named("step").resource.attributes["service.name"], name);
+	}
 });
