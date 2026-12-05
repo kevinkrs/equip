@@ -1,10 +1,40 @@
 import assert from "node:assert";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ARMS, benchRun, CSV_HEADER, csvLine, planArm, prepare } from "./run";
+import {
+	ARMS,
+	benchRun,
+	CSV_HEADER,
+	csvLine,
+	planArm,
+	prepare,
+	readCopied,
+	redact,
+} from "./run";
 import type { Task } from "./task";
+
+test("credential values are redacted from run output, and the redaction is reported", () => {
+	const secret = "sk-ant-oat01-real";
+	assert.deepEqual(redact(`a ${secret} b ${secret}`, [secret]), {
+		text: "a [REDACTED] b [REDACTED]",
+		seen: true,
+	});
+	assert.deepEqual(redact("clean", [secret]), { text: "clean", seen: false });
+	assert.deepEqual(redact("clean", []), { text: "clean", seen: false });
+});
+
+test("a copied report counts only as a regular file, not a symlink, a directory or nothing", () => {
+	const d = mkdtempSync(join(tmpdir(), "orca-copied-"));
+	writeFileSync(join(d, "real.json"), "{}");
+	symlinkSync(join(d, "real.json"), join(d, "link.json"));
+	mkdirSync(join(d, "dir.json"));
+	assert.equal(readCopied(join(d, "real.json")), "{}");
+	assert.equal(readCopied(join(d, "link.json")), undefined);
+	assert.equal(readCopied(join(d, "dir.json")), undefined);
+	assert.equal(readCopied(join(d, "missing.json")), undefined);
+});
 
 const task: Task = {
 	id: "actual-1",

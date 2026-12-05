@@ -4,6 +4,7 @@ import {
 	chmodSync,
 	copyFileSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -153,6 +154,26 @@ export const CSV_HEADER = COLUMNS.map(([c]) => c).join(",");
 export const csvLine = (r: Row) =>
 	COLUMNS.map(([, cell]) => cell(r) ?? "").join(",");
 
+/** Replaces each credential value with [REDACTED]; seen tells whether one was there. */
+export const redact = (text: string, secrets: string[]) => {
+	let seen = false;
+	for (const s of secrets.filter(Boolean))
+		if (text.includes(s)) {
+			seen = true;
+			text = text.replaceAll(s, "[REDACTED]");
+		}
+	return { text, seen };
+};
+
+/** A path docker cp'd out of a container, read only when it is a regular file: a symlink or a directory is no file. */
+export const readCopied = (path: string) => {
+	try {
+		return lstatSync(path).isFile() ? readFileSync(path, "utf8") : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 /** A fresh 0755 host dir to docker cp into a container; the agent user must be able to read it. */
 const stageDir = () => {
@@ -181,7 +202,13 @@ const REPORTS = {
  * reset to base and test_patch on top, then test_cmd. Outcomes come only from the report
  * file copied out, never from the console, which the agent's code can write to.
  */
-export function grade(t: Task, img: Image, patch: string, dir: string) {
+export function grade(
+	t: Task,
+	img: Image,
+	patch: string,
+	dir: string,
+	clean: (text: string) => string,
+) {
 	const report = REPORTS[t.source];
 	const script = [
 		"git config --global --add safe.directory '*'",
@@ -219,15 +246,14 @@ export function grade(t: Task, img: Image, patch: string, dir: string) {
 		]);
 		must(["docker", "cp", stage, `${name}:/grade`]);
 		const r = docker(["start", "-a", name]);
-		writeFileSync(join(dir, "test.log"), `${r.out}\n${r.err}`);
-		const copied = !docker(["cp", `${name}:${report.path}`, reportFile]).code;
-		const results = report.parse(
-			copied ? readFileSync(reportFile, "utf8") : "",
-		);
+		writeFileSync(join(dir, "test.log"), clean(`${r.out}\n${r.err}`));
+		docker(["cp", `${name}:${report.path}`, reportFile]);
+		const text = readCopied(reportFile);
+		const results = report.parse(text ?? "");
 		return {
 			exit_code: r.code,
 			model_patch_applied: r.code !== 97,
-			report: copied,
+			report: text !== undefined,
 			resolved: r.code !== 97 && r.code !== 98 && resolved(t, results),
 		};
 	} finally {
@@ -278,6 +304,12 @@ export function runOne(
 	const env = { ...taskEnv(), ...p.env };
 	const argv = [bin, ...p.argv];
 	const name = `orca-bench-run-${randomBytes(4).toString("hex")}`;
+	let credential_seen = false;
+	const clean = (text: string) => {
+		const r = redact(text, Object.values(o.credential));
+		credential_seen ||= r.seen;
+		return r.text;
+	};
 	let exit_code: number;
 	let wall_seconds: number;
 	let stdout: string;
@@ -324,9 +356,9 @@ export function runOne(
 		);
 		wall_seconds = (performance.now() - start) / 1000;
 		exit_code = r.code;
-		stdout = r.out;
-		writeFileSync(join(dir, "result.json"), r.out);
-		writeFileSync(join(dir, "claude.stderr.log"), r.err);
+		stdout = clean(r.out);
+		writeFileSync(join(dir, "result.json"), stdout);
+		writeFileSync(join(dir, "claude.stderr.log"), clean(r.err));
 		const git = (args: string[]) =>
 			docker(["exec", "-u", "agent", "-w", p.cwd, name, "git", ...args]);
 		const add = git(["add", "-A"]);
@@ -341,13 +373,13 @@ export function runOne(
 					t.base_commit,
 				]);
 		if (diff.code) patchError = diff.err.trim().slice(-1000);
-		else patch = diff.out;
+		else patch = clean(diff.out);
 	} finally {
 		docker(["rm", "-f", name]);
 		rmSync(stage, { recursive: true, force: true });
 	}
 	writeFileSync(join(dir, "model.patch"), patch);
-	const graded = grade(t, img, patch, dir);
+	const graded = grade(t, img, patch, dir, clean);
 	const result = parseResult(stdout);
 	writeFileSync(
 		join(dir, "record.json"),
@@ -375,7 +407,8 @@ export function runOne(
 				exit_code,
 				wall_seconds,
 				session_id: result?.session_id,
-				patch_error: patchError,
+				patch_error: patchError && clean(patchError),
+				credential_seen,
 				grading: graded,
 			},
 			null,
