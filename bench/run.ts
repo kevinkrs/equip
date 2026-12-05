@@ -422,7 +422,16 @@ export async function runOne(
 		rmSync(stage, { recursive: true, force: true });
 	}
 	writeFileSync(join(dir, "model.patch"), patch);
-	const graded = grade(t, img, patch, dir, clean);
+	// A paid run keeps its record and row even when grading breaks.
+	let graded: ReturnType<typeof grade> | { error: string; resolved: false };
+	try {
+		graded = grade(t, img, patch, dir, clean);
+	} catch (e) {
+		graded = {
+			error: clean(e instanceof Error ? e.message : String(e)),
+			resolved: false,
+		};
+	}
 	// On Ctrl-C, docker start -a returns 0 with no report; stop here rather than write an unresolved row.
 	await yieldToSignals();
 	const result = parseResult(stdout);
