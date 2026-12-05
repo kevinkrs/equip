@@ -291,3 +291,12 @@ test("the gold table shows each task's before and after check and its time, and 
 	assert.strictEqual(ok, false);
 	assert.strictEqual(goldTable([]).ok, true);
 });
+
+test("every committed manifest parses, and no Actual task is a ticket-ladder PR", () => {
+	const tasks = loadTasks();
+	assert.ok(tasks.length >= 8, `${tasks.length} manifests`);
+	for (const t of tasks)
+		assert.ok(!isExcluded(t.id), `${t.id} is on the exclusion list`);
+	assert.ok(isExcluded("actual-9844"));
+	assert.ok(!isExcluded("actual-9852"));
+});
