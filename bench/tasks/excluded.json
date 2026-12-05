@@ -1,0 +1,4 @@
+{
+	"why": "Actual PRs named in benchmark/seed-repo.md are ticket-ladder candidates and must never be pilot tasks",
+	"actual_prs": [9844, 9811, 9792, 9766, 9777, 9840, 9807]
+}

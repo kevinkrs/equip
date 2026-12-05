@@ -1,0 +1,293 @@
+import assert from "node:assert";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	goldCheck,
+	goldTable,
+	isExcluded,
+	loadTasks,
+	parseResults,
+	selectTests,
+	splitPatch,
+	TaskSchema,
+} from "./task";
+
+const task = {
+	id: "actual-1",
+	source: "actual",
+	repo: "actualbudget/actual",
+	base_commit: "abc",
+	problem_statement: "Fix it",
+	gold_patch: "diff --git a/x b/x\n",
+	test_patch: "diff --git a/x.test.ts b/x.test.ts\n",
+	fail_to_pass: ["x.test.ts::adds"],
+	pass_to_pass: [],
+	test_cmd: "yarn vitest run x.test.ts",
+	image: "orca-bench/actual:abc",
+	scored: true,
+};
+
+test("a manifest with every field parses, and one missing a field or with an unknown source is refused", () => {
+	assert.deepStrictEqual(TaskSchema.parse(task), task);
+	const { test_cmd: _, ...noCmd } = task;
+	assert.throws(() => TaskSchema.parse(noCmd), /test_cmd/);
+	assert.throws(
+		() => TaskSchema.parse({ ...task, source: "github" }),
+		/source/,
+	);
+	assert.throws(
+		() => TaskSchema.parse({ ...task, fail_to_pass: [] }),
+		/fail_to_pass/,
+	);
+});
+
+test("an Actual task id must be actual-<PR number>, so the exclusion check can't be bypassed", () => {
+	for (const id of ["9844", "actual-09844", "actual-9844b", "actual-0"])
+		assert.throws(() => TaskSchema.parse({ ...task, id }), /id/, id);
+	assert.doesNotThrow(() =>
+		TaskSchema.parse({ ...task, id: "tox-dev__tox-1", source: "swe-rebench" }),
+	);
+});
+
+test("loadTasks refuses a ticket-ladder PR, and an actualbudget/actual task that isn't an Actual source", () => {
+	assert.ok(isExcluded("actual-9844"));
+	assert.ok(!isExcluded("actual-9852"));
+	const refuse = (manifest: object, error: RegExp) => {
+		const dir = mkdtempSync(join(tmpdir(), "bench-tasks-"));
+		try {
+			writeFileSync(join(dir, "t.json"), JSON.stringify(manifest));
+			assert.throws(() => loadTasks(dir), error);
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
+	};
+	refuse({ ...task, id: "actual-9844" }, /actual-9844.*ticket-ladder/);
+	refuse(
+		{ ...task, id: "actualbudget__actual-9844", source: "swe-rebench" },
+		/actualbudget\/actual/,
+	);
+});
+
+test("the task module loads from a checkout path with a space", async () => {
+	const here = fileURLToPath(new URL(".", import.meta.url));
+	// Under the repo's gitignored .bench/, so the copy still resolves zod from node_modules.
+	const root = join(here, "..", ".bench", "path with space");
+	try {
+		mkdirSync(join(root, "tasks"), { recursive: true });
+		cpSync(join(here, "task.ts"), join(root, "task.ts"));
+		cpSync(
+			join(here, "tasks", "excluded.json"),
+			join(root, "tasks", "excluded.json"),
+		);
+		const copy = await import(join(root, "task.ts"));
+		assert.deepStrictEqual(copy.loadTasks(), []);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+const fileDiff = (path: string, body = "@@ -1 +1 @@\n-a\n+b\n") =>
+	`diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n${body}`;
+
+test("a PR diff splits into source and test patches by file path", () => {
+	const src = fileDiff("packages/loot-core/src/server/api.ts");
+	const notes = fileDiff("upcoming-release-notes/fix.md");
+	const ts = fileDiff("packages/loot-core/src/server/api.test.ts");
+	const js = fileDiff("packages/sync-server/src/app-admin.test.js");
+	assert.deepStrictEqual(splitPatch(src + ts + notes + js), {
+		source: src + notes,
+		test: ts + js,
+	});
+	assert.deepStrictEqual(splitPatch(""), { source: "", test: "" });
+});
+
+test("snapshots and mocks go into the test patch", () => {
+	const src = fileDiff("src/a.ts");
+	const snap = fileDiff("src/__snapshots__/a.test.ts.snap");
+	const mock = fileDiff("src/__mocks__/fs.ts");
+	const loose = fileDiff("src/a.snap");
+	assert.deepStrictEqual(splitPatch(src + snap + mock + loose), {
+		source: src,
+		test: snap + mock + loose,
+	});
+});
+
+test("pytest -rA summary lines give each test's outcome, xfail counting as a pass", () => {
+	const log = [
+		"tests/t.py::test_a PASSED",
+		"=== short test summary info ===",
+		"PASSED tests/t.py::test_a",
+		"FAILED tests/t.py::test_b - AssertionError: x",
+		"XFAIL tests/t.py::test_c",
+		"ERROR tests/t.py::test_d",
+		"=== 1 failed ===",
+	].join("\n");
+	assert.deepStrictEqual(parseResults("swe-rebench", log), [
+		{ name: "tests/t.py::test_a", passed: true },
+		{ name: "tests/t.py::test_b", passed: false },
+		{ name: "tests/t.py::test_c", passed: true },
+		{ name: "tests/t.py::test_d", passed: false },
+	]);
+});
+
+test("vitest JSON gives names relative to the repo", () => {
+	const json = {
+		numTotalTests: 2,
+		testResults: [
+			{
+				name: "/repo/packages/p/src/a.test.ts",
+				assertionResults: [
+					{
+						ancestorTitles: ["api", "names"],
+						title: "finds $x",
+						status: "passed",
+					},
+					{ ancestorTitles: [], title: "fails", status: "failed" },
+				],
+			},
+		],
+	};
+	const log = `yarn noise\n${JSON.stringify(json)}\n`;
+	assert.deepStrictEqual(parseResults("actual", log), [
+		{ name: "packages/p/src/a.test.ts::api > names > finds $x", passed: true },
+		{ name: "packages/p/src/a.test.ts::fails", passed: false },
+	]);
+	assert.deepStrictEqual(
+		parseResults("actual", "no json, the run crashed"),
+		[],
+	);
+});
+
+const r = (name: string, passed: boolean) => ({
+	name: `a.test.ts::${name}`,
+	passed,
+});
+
+test("fail_to_pass is every test that passes after but not before, a body-only edit included; pass_to_pass passes both", () => {
+	const before = [r("old", true), r("edited", false), r("broken", false)];
+	const after = [
+		r("old", true),
+		r("edited", true),
+		r("new", true),
+		r("new but flaky", false),
+		r("broken", false),
+	];
+	assert.deepStrictEqual(selectTests(before, after), {
+		fail_to_pass: ["a.test.ts::edited", "a.test.ts::new"],
+		pass_to_pass: ["a.test.ts::old"],
+	});
+});
+
+test("a test with any non-passing result is not passed: a pytest teardown ERROR, or a duplicate vitest name", () => {
+	const log = [
+		"PASSED tests/t.py::test_a",
+		"ERROR tests/t.py::test_a - teardown failed",
+		"PASSED tests/t.py::test_b",
+	].join("\n");
+	assert.deepStrictEqual(
+		selectTests([], parseResults("swe-rebench", log)).fail_to_pass,
+		["tests/t.py::test_b"],
+	);
+	const dup = [r("same", true), r("same", false)];
+	assert.deepStrictEqual(selectTests(dup, dup).pass_to_pass, []);
+	assert.deepStrictEqual(
+		goldCheck(
+			{ fail_to_pass: ["a.test.ts::same"], pass_to_pass: [] },
+			[r("same", false)],
+			dup,
+		).after,
+		false,
+	);
+});
+
+test("a fail_to_pass test missing from the before run is not a valid fail, even with no pass_to_pass", () => {
+	const t = { fail_to_pass: ["a.test.ts::new"], pass_to_pass: [] };
+	const after = [r("new", true)];
+	assert.strictEqual(goldCheck(t, [], after).before, false);
+	assert.strictEqual(goldCheck(t, [r("other", false)], after).before, false);
+	assert.strictEqual(goldCheck(t, [r("new", false)], after).before, true);
+});
+
+test("a collection or import error in the before run fails that file's fail_to_pass tests", () => {
+	const after = [{ name: "tests/t.py::test_a[x]", passed: true }];
+	const pytest = parseResults(
+		"swe-rebench",
+		"ERROR tests/t.py - ImportError: cannot import name 'x'",
+	);
+	const t = { fail_to_pass: ["tests/t.py::test_a[x]"], pass_to_pass: [] };
+	assert.strictEqual(goldCheck(t, pytest, after).before, true);
+	const vitest = JSON.stringify({
+		numTotalTests: 0,
+		testResults: [
+			{ name: "/repo/p/a.test.ts", status: "failed", assertionResults: [] },
+		],
+	});
+	const v = { fail_to_pass: ["p/a.test.ts::adds"], pass_to_pass: [] };
+	const vAfter = [{ name: "p/a.test.ts::adds", passed: true }];
+	assert.strictEqual(
+		goldCheck(v, parseResults("actual", vitest), vAfter).before,
+		true,
+	);
+	// An error in another file does not count.
+	const other = parseResults("swe-rebench", "ERROR tests/other.py - boom");
+	assert.strictEqual(goldCheck(t, other, after).before, false);
+});
+
+test("the gold check needs fail_to_pass failing and pass_to_pass passing before, and all passing after", () => {
+	const t = {
+		fail_to_pass: ["a.test.ts::new"],
+		pass_to_pass: ["a.test.ts::old"],
+	};
+	const good = {
+		before: [r("old", true), r("new", false)],
+		after: [r("old", true), r("new", true)],
+	};
+	assert.deepStrictEqual(goldCheck(t, good.before, good.after), {
+		before: true,
+		after: true,
+	});
+	// A crashed run reports no tests: that is not a valid "before" fail.
+	assert.deepStrictEqual(goldCheck(t, [], good.after), {
+		before: false,
+		after: true,
+	});
+	assert.deepStrictEqual(
+		goldCheck(t, [r("old", true), r("new", true)], [r("old", true)]),
+		{
+			before: false,
+			after: false,
+		},
+	);
+});
+
+test("the gold table shows each task's before and after check and its time, and fails if any task fails", () => {
+	const { text, ok } = goldTable([
+		{
+			id: "actual-9852",
+			source: "actual",
+			before: true,
+			after: true,
+			seconds: 12.34,
+		},
+		{
+			id: "tox-dev__tox-3931",
+			source: "swe-rebench",
+			before: false,
+			after: true,
+			seconds: 80,
+		},
+	]);
+	assert.strictEqual(
+		text,
+		[
+			"task               source       before  after  seconds  gold",
+			"actual-9852        actual       ok      ok     12.3     pass",
+			"tox-dev__tox-3931  swe-rebench  WRONG   ok     80.0     FAIL",
+		].join("\n"),
+	);
+	assert.strictEqual(ok, false);
+	assert.strictEqual(goldTable([]).ok, true);
+});
