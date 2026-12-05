@@ -297,7 +297,7 @@ button.control-primary:hover:not(:disabled) {
 .lighter-box h4 {
   margin-bottom: 6px;
   font-weight: 700;
-  color: var(--light);
+  color: var(--text);
 }
 .lighter-box ul {
   margin-top: 4px;
@@ -335,9 +335,10 @@ button.control-primary:hover:not(:disabled) {
   background: var(--panel-raised);
   border-color: var(--line-strong);
 }
+/* 0.75 keeps the muted text above 4.5:1 on the page background (5.4:1). */
 .row[data-dim],
 .agent[data-dim] .row {
-  opacity: 0.5;
+  opacity: 0.75;
 }
 .row-title {
   font-weight: 600;
@@ -348,7 +349,7 @@ button.control-primary:hover:not(:disabled) {
   color: var(--muted);
 }
 .row-sub.lighter b {
-  color: var(--light);
+  color: var(--text);
 }
 .agent {
   margin-bottom: 6px;

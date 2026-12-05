@@ -8,12 +8,6 @@ const sentence = (s: string) => cap(s) + (/[.!?]$/.test(s) ? "" : ".");
 const tokens = (n: number) =>
 	n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 
-const PATTERN = {
-	solo: "solo setup",
-	pipeline: "pipeline setup",
-	parallel: "parallel setup",
-};
-
 // Rules are listed under the stage of the first agent they placed; the pattern rule places none.
 export function rulesByStage(t: Pick<Triage, "setup" | "decisions">) {
 	const stageOf = new Map<string, string>();
@@ -46,7 +40,41 @@ export function lighterText(hardness: {
 }
 
 // A selection is an agent id (work-2) or a rule (rule:S3-strong-worker); the URL hash carries it.
-export const ruleKey = (rule: string) => `rule:${rule}`;
+// A key that names neither, such as an old canvas link, selects nothing.
+const RULE = "rule:";
+export function resolveSelection(
+	t: Pick<Triage, "setup" | "decisions">,
+	key?: string,
+) {
+	const agents = t.setup.steps.flatMap((s) => s.agents);
+	const agent = agents.find((a) => a.id === key);
+	const named = key?.startsWith(RULE) ? key.slice(RULE.length) : undefined;
+	const rule =
+		agent?.rule ??
+		(t.decisions.some((d) => d.rule === named) ? named : undefined);
+	// Narrow screens hide the other agents only when the selection placed at least one.
+	return { agent, rule, narrow: agents.some((a) => a.rule === rule) };
+}
+
+// At hardness 1 there is no lighter level, and every driver sits at 1.
+export function driverRows(t: Pick<Triage, "assessment" | "hardness">) {
+	const { assessment, hardness } = t;
+	const atScore = new Set<string>(hardness.lighter.map((l) => l.driver));
+	const hardest = assessment.packages.reduce((a, b) =>
+		b.complexity > a.complexity ? b : a,
+	);
+	return [
+		["risk", `${assessment.risk.score}/5`, assessment.risk.reason],
+		["clarity", `${assessment.clarity.score}/5`, assessment.clarity.reason],
+		["hardest package", `${hardest.complexity}/5`, hardest.name],
+		["work packages", String(assessment.packages.length), undefined],
+	].map(([driver, value, why]) => ({
+		driver: driver as string,
+		value: value as string,
+		why,
+		sets: hardness.score === 1 || atScore.has(driver as string),
+	}));
+}
 
 export function ResultView({
 	t,
@@ -66,46 +94,20 @@ export function ResultView({
 		addEventListener("keydown", clear);
 		return () => removeEventListener("keydown", clear);
 	}, [selected, onSelect]);
-	const agents = setup.steps.flatMap((s) => s.agents);
-	const agent = agents.find((a) => a.id === selected);
-	const rule = selected?.startsWith("rule:") ? selected.slice(5) : agent?.rule;
+	const { agent, rule, narrow } = resolveSelection(t, selected);
 	const byId = new Map(assessment.packages.map((p) => [p.id, p]));
-
+	// Opened on an agent (a link, or a node picked in the graph): bring its row into view and give it focus.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs once, when the view opens
+	useEffect(() => {
+		const row = agent && document.getElementById(`agent-${agent.id}`);
+		row?.scrollIntoView({ block: "center" });
+		row?.focus({ preventScroll: true });
+	}, []);
+	const agents = setup.steps.flatMap((s) => s.agents);
 	const groups = rulesByStage(t);
 
-	const hardest = assessment.packages.reduce((a, b) =>
-		b.complexity > a.complexity ? b : a,
-	);
-	const atScore = new Set<string>(hardness.lighter.map((l) => l.driver));
-	const drivers = [
-		{
-			driver: "risk",
-			name: "Risk",
-			value: `${assessment.risk.score}/5`,
-			why: assessment.risk.reason,
-		},
-		{
-			driver: "clarity",
-			name: "Clarity",
-			value: `${assessment.clarity.score}/5`,
-			why: assessment.clarity.reason,
-		},
-		{
-			driver: "hardest package",
-			name: "Hardest package",
-			value: `${hardest.complexity}/5`,
-			why: hardest.name,
-		},
-		{
-			driver: "work packages",
-			name: "Work packages",
-			value: String(assessment.packages.length),
-			why: undefined,
-		},
-	];
-
 	return (
-		<div className="result" data-selected={selected ? "" : undefined}>
+		<div className="result" data-selected={narrow ? "" : undefined}>
 			<section className="verdict" aria-labelledby="verdict-title">
 				<div className="verdict-score">
 					<p className="score">
@@ -120,7 +122,7 @@ export function ResultView({
 				</div>
 				<div className="verdict-what">
 					<p className="verdict-label">
-						{cap(hardness.label)} · {PATTERN[setup.pattern]}
+						{cap(hardness.label)} · {setup.pattern} setup
 					</p>
 					<h2 id="verdict-title">{t.ticket.title}</h2>
 					<p className="text-[var(--muted)]">{sentence(setup.summary)}</p>
@@ -138,14 +140,11 @@ export function ResultView({
 						Why it is hard: <span>the worst driver sets it</span>
 					</h3>
 					<dl className="drivers">
-						{drivers.map((d) => (
-							<div
-								key={d.driver}
-								data-top={atScore.has(d.driver) ? "" : undefined}
-							>
+						{driverRows(t).map((d) => (
+							<div key={d.driver} data-top={d.sets ? "" : undefined}>
 								<dt>
-									{d.name}
-									{atScore.has(d.driver) && (
+									{cap(d.driver)}
+									{d.sets && (
 										<span className="sets">sets {hardness.score}/5</span>
 									)}
 								</dt>
@@ -191,7 +190,9 @@ export function ResultView({
 										className="row"
 										aria-pressed={on}
 										data-dim={rule && !on ? "" : undefined}
-										onClick={() => onSelect(on ? undefined : ruleKey(d.rule))}
+										onClick={() =>
+											onSelect(on ? undefined : `${RULE}${d.rule}`)
+										}
 									>
 										<span className="rule">{d.rule}</span>
 										<span className="row-title">{cap(d.decision)}</span>
@@ -226,10 +227,8 @@ export function ResultView({
 									key={a.id}
 									a={a}
 									on={a.id === agent?.id}
-									hit={a.rule === rule}
-									dim={Boolean(rule) && a.rule !== rule}
-									packages={a.packages.flatMap((id) => byId.get(id) ?? [])}
-									names={byId}
+									rule={rule}
+									byId={byId}
 									onSelect={onSelect}
 								/>
 							))}
@@ -244,28 +243,27 @@ export function ResultView({
 function AgentRow({
 	a,
 	on,
-	hit,
-	dim,
-	packages,
-	names,
+	rule,
+	byId,
 	onSelect,
 }: {
 	a: Agent;
 	on: boolean;
-	hit: boolean;
-	dim: boolean;
-	packages: Triage["assessment"]["packages"];
-	names: Map<string, { name: string }>;
+	rule?: string;
+	byId: Map<string, Triage["assessment"]["packages"][number]>;
 	onSelect: (key?: string) => void;
 }) {
+	const hit = a.rule === rule;
+	const packages = a.packages.flatMap((id) => byId.get(id) ?? []);
 	return (
 		<div
 			className="agent"
 			data-tier={a.tier}
 			data-hit={hit ? "" : undefined}
-			data-dim={dim ? "" : undefined}
+			data-dim={rule && !hit ? "" : undefined}
 		>
 			<button
+				id={`agent-${a.id}`}
 				type="button"
 				className="row agent-row"
 				aria-pressed={on}
@@ -293,6 +291,9 @@ function AgentRow({
 									{p.area.replace("_", " ")}, complexity {p.complexity}/5
 								</span>
 							</p>
+							{p.reason && (
+								<p className="text-[var(--muted)]">{sentence(p.reason)}</p>
+							)}
 							<p className="text-[var(--muted)] tabular-nums">
 								About {p.files} file{p.files === 1 ? "" : "s"}, about{" "}
 								{p.humanHours} h for a developer
@@ -300,7 +301,7 @@ function AgentRow({
 							</p>
 							<p className="text-[var(--muted)]">
 								{p.dependsOn.length
-									? `Depends on: ${p.dependsOn.map((d) => names.get(d)?.name ?? d).join(", ")}`
+									? `Depends on: ${p.dependsOn.map((d) => byId.get(d)?.name ?? d).join(", ")}`
 									: "Depends on nothing, can start right away"}
 							</p>
 						</div>

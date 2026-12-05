@@ -2,7 +2,12 @@ import assert from "node:assert";
 import { test } from "node:test";
 import { applyRuleset } from "../lib/agent";
 import type { Assessment } from "../lib/setup";
-import { lighterText, rulesByStage } from "./ResultView";
+import {
+	driverRows,
+	lighterText,
+	resolveSelection,
+	rulesByStage,
+} from "./ResultView";
 
 const pkg = (id: string, complexity: number, dependsOn: string[] = []) => ({
 	id,
@@ -56,4 +61,43 @@ test("hardness 1 has nothing lighter", () => {
 		packages: [pkg("a", 1)],
 	});
 	assert.strictEqual(lighterText(hardness), "Hardness 1 is the lowest level.");
+});
+
+test("a stale or unknown hash key selects nothing and narrows nothing", () => {
+	const p = plan(5, [pkg("a", 5), pkg("b", 3)]);
+	for (const key of ["ticket", "2-0", "rule:no-such-rule", undefined])
+		assert.deepStrictEqual(resolveSelection(p, key), {
+			agent: undefined,
+			rule: undefined,
+			narrow: false,
+		});
+});
+
+test("the pattern rule is selectable but narrows no agents, an agent narrows to its rule", () => {
+	const p = plan(5, [pkg("a", 5), pkg("b", 3)]);
+	const pattern = resolveSelection(p, "rule:P3-parallel");
+	assert.strictEqual(pattern.rule, "P3-parallel");
+	assert.strictEqual(pattern.narrow, false);
+	const worker = resolveSelection(p, "work-1");
+	assert.strictEqual(worker.agent?.id, "work-1");
+	assert.strictEqual(worker.rule, worker.agent?.rule);
+	assert.strictEqual(worker.narrow, true);
+});
+
+test("at hardness 1 every driver sets the score", () => {
+	const assessment = {
+		risk: { score: 1, reason: "r" },
+		clarity: { score: 5, reason: "c" },
+		sensitive: [],
+		packages: [pkg("a", 1)],
+	};
+	const { hardness } = applyRuleset(assessment);
+	const rows = driverRows({
+		assessment,
+		hardness: hardness as Parameters<typeof driverRows>[0]["hardness"],
+	});
+	assert.ok(
+		rows.every((r) => r.sets),
+		JSON.stringify(rows),
+	);
 });

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { ChevronDown, Network, ScrollText } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { buildGraph, TICKET, type Triage } from "../components/graph";
@@ -16,6 +16,15 @@ export const Route = createFileRoute("/")({ component: Home });
 const nameOf = (input: string) => {
 	const gid = taskGid(input.trim());
 	return (gid && MOCK_TASKS[gid]?.name) || input;
+};
+
+// A hand-edited or cut link must not take the page down.
+const decodeHash = (s: string) => {
+	try {
+		return decodeURIComponent(s);
+	} catch {
+		return undefined;
+	}
 };
 
 type Ticket = { id: string; name: string; triage?: Triage; failure?: string };
@@ -33,7 +42,7 @@ function Home() {
 			typeof window === "undefined" ? [] : location.hash.slice(1).split("/");
 		return {
 			run: run || undefined,
-			key: key ? decodeURIComponent(key) : undefined,
+			key: key ? decodeHash(key) : undefined,
 		};
 	});
 	// The reasoning is the default view; the graph of the chain is one click away.
@@ -78,6 +87,11 @@ function Home() {
 				? ticket.name
 				: undefined;
 	const t = assessing === undefined ? ticket?.triage : undefined;
+	// Another ticket, including a new result from the CLI, opens on its reasoning even when the graph was open.
+	const ticketId = ticket?.id;
+	useEffect(() => {
+		if (ticketId) setGraph(false);
+	}, [ticketId]);
 	const busy = pending !== undefined;
 
 	const send = async (data: string) => {
