@@ -41,7 +41,7 @@ export function lighterText(hardness: {
 		.join(", and ")}.`;
 }
 
-// A selection is an agent id (work-2) or a rule (rule:S3-strong-worker); the URL hash carries it.
+// A selection is an agent id (work-2) or a rule (rule:S2-standard-worker); the URL hash carries it.
 // A key that names neither, such as an old canvas link, selects nothing.
 const RULE = "rule:";
 export function resolveSelection(

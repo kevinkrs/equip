@@ -27,15 +27,14 @@ A triage has four steps, each a span in the trace. It runs from inside the repos
 3. **`assess_ticket`** asks a model to assess the ticket against the profile. It returns risk and clarity from 1 to 5 with a reason each, what a mistake could damage, and the work packages with their area, complexity, dependencies, estimated files, likely paths and developer hours.
 4. **`apply_ruleset`** turns the assessment into the setup. The model never chooses the setup; fixed rules in `src/lib/agent.ts` do, and every decision records its rule, its reason and what would make the setup lighter.
 
-The rules produce one of three patterns:
+The rules produce one of two patterns:
 
 | Pattern | When | Shape |
 |---|---|---|
 | Solo | One work package | One agent |
-| Pipeline | Packages depend on each other | One agent works through them in order |
-| Parallel | Some packages are independent | An orchestrator runs subagents in waves |
+| Pipeline | Two or more packages | One agent works through them in dependency order |
 
-Around the work, the rules add stages only where they are needed: a clarify step for unclear tickets, an advisor for hard decisions, a test stage that is never skipped, and a review whose depth follows the risk.
+The worker is on the light tier when risk and every package's complexity are 2 or lower, and on the standard tier otherwise. It runs typecheck, lint and the tests of the touched files itself, and adds tests for new behaviour. Around the work, the rules add stages only where they are needed: a clarify step for unclear tickets, and a review at risk 4 or higher (one standard-tier review at risk 4, a strong-tier review loop at risk 5). Money, auth or personal data add a security check to that review, not another agent.
 
 ### Output (Built)
 
@@ -77,7 +76,7 @@ The team settings live in `orca.config.json` at the repository root, committed; 
 
 ## Scientific foundation
 
-The rules rest on published research and vendor measurements, collected in `docs/research/triage-foundations.md` with a verdict per rule and the full source list. That research reviewed ruleset version 3; version 5 adopted its main suggestions: split only independent work, clarify unclear tickets first, and use the strongest model as an advisor that sees the whole ticket.
+The rules rest on published research and vendor measurements, collected in `docs/research/triage-foundations.md` with a verdict per rule and the full source list. That research reviewed ruleset version 3; version 5 adopted its main suggestions: split only independent work, clarify unclear tickets first, and use the strongest model as an advisor that sees the whole ticket. Version 6 drops the advisor, the orchestrator, parallel work and the separate tester, because in benchmark pilot 2 a single standard-tier agent solved all 9 tasks without them; the table below still lists the evidence for those rules.
 
 The research supports the ideas behind the rules. It does not support any specific threshold (risk 4+, complexity 3 to 4, 3+ subagents at once). Those are unmeasured guesses.
 
@@ -95,7 +94,6 @@ The research supports the ideas behind the rules. It does not support any specif
 **What the research says is missing:**
 - **Better difficulty signals.** How long a human would need ([METR](https://arxiv.org/abs/2503.14499)) and how many files a change touches ([SWE-Bench Pro](https://arxiv.org/abs/2509.16941)) predict agent success best. The assessment estimates both per work package, but the rules do not use them yet.
 - **Escalation on failure.** Routing research uses cascades that escalate to a stronger model when a check fails. The ruleset fixes the model up front.
-- **A cap on parallel subagents.** The suggested cap is 3 to 5 at once.
 
 **How far to trust it:**
 - The figures were read through a fetch tool that summarises pages, so each quote should be checked at its source before it is cited publicly.
@@ -105,7 +103,6 @@ The research supports the ideas behind the rules. It does not support any specif
 ## Known limits
 
 - **The rule thresholds are guesses.** The research in `docs/research/triage-foundations.md` supports the ideas behind the rules, and no source supports the specific cut-offs.
-- **The assessment varies between runs.** The same ticket has come out as a pipeline in one run and as parallel waves in the next, because the model splits the work differently.
+- **The assessment varies between runs.** The model can split the same ticket into different work packages from one run to the next.
 - **The triage sees the project profile, not the code.** Files and paths per package are estimates from the profile; the triage does not open files.
-- **Parallel subagents are not capped.** The research suggests 3 to 5 at once.
 - **Local models on the plain harness are not reliable yet.** A local Qwen model completed a triage through the Deep Agents harness. On the plain harness its answer failed validation in the one run tried, and the cause is not yet diagnosed.

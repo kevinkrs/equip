@@ -5,7 +5,7 @@ import { applyRuleset } from "./agent";
 import { parseSetup, SETUP_SCHEMA, setupJsonSchema } from "./setup";
 
 const assessment = {
-	risk: { score: 2, reason: "r" },
+	risk: { score: 4, reason: "r" },
 	clarity: { score: 4, reason: "c" },
 	sensitive: ["money" as const],
 	packages: [
@@ -25,7 +25,7 @@ const assessment = {
 const plan = applyRuleset(assessment);
 const setup = {
 	schema: SETUP_SCHEMA,
-	ruleset: "5",
+	ruleset: "6",
 	ticket: { source: "text", title: "Fix pay", text: "Fix pay\n\nDetails" },
 	project: { name: "shop", profileHash: "ab12" },
 	assessment,

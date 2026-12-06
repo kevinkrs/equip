@@ -22,16 +22,7 @@ type Package = Assessment["packages"][number];
 // An agent before it is numbered; only workers have packages.
 type Draft = Omit<Agent, "id" | "packages"> & { packages?: string[] };
 
-const tierFor = (complexity: number): Tier =>
-	complexity <= 2 ? "light" : complexity <= 4 ? "standard" : "strong";
-const workerRule = (complexity: number) =>
-	complexity <= 2
-		? "S1-light-worker"
-		: complexity <= 4
-			? "S2-standard-worker"
-			: "S3-strong-worker";
-
-// Packages whose dependencies are done form a wave; the packages of one wave can run at the same time.
+// Packages whose dependencies are done form a wave; the worker does the waves in order.
 function wavesOf(packages: Package[]): Package[][] {
 	const ids = new Set(packages.map((p) => p.id));
 	const done = new Set<string>();
@@ -52,7 +43,7 @@ function wavesOf(packages: Package[]): Package[][] {
 
 // The model only assesses. The setup comes from these rules, so it can never deviate from them,
 // and every decision records the rule, its reason and what would make the setup lighter.
-export const RULESET_VERSION = "5";
+export const RULESET_VERSION = "6";
 export function applyRuleset(
 	{ risk, clarity, sensitive, packages }: Assessment,
 	models: Record<Tier, string> = config.models,
@@ -77,29 +68,20 @@ export function applyRuleset(
 	const steps: { stage: string; label: string; agents: Draft[] }[] = [];
 
 	const waves = wavesOf(packages);
-	const widest = Math.max(...waves.map((w) => w.length));
 	const hardest = Math.max(...packages.map((p) => p.complexity));
-	const areas = new Set(packages.map((p) => p.area)).size;
-	const pattern: "solo" | "pipeline" | "parallel" =
-		packages.length === 1 ? "solo" : widest === 1 ? "pipeline" : "parallel";
+	const pattern: "solo" | "pipeline" =
+		packages.length === 1 ? "solo" : "pipeline";
 	if (pattern === "solo")
 		decide(
 			"P1-solo",
 			"One agent does the work",
 			"the ticket is one work package",
 		);
-	if (pattern === "pipeline")
+	else
 		decide(
 			"P2-pipeline",
 			"One agent works through the packages in order",
-			"each package depends on the one before, so nothing can run in parallel and one agent keeps the context",
-		);
-	if (pattern === "parallel")
-		decide(
-			"P3-parallel",
-			"An orchestrator runs subagents in parallel",
-			`up to ${widest} packages do not depend on each other and can run at the same time`,
-			"packages that depend on each other are done by one agent in order",
+			"one agent keeps the context across the packages",
 		);
 
 	if (clarity.score <= 2)
@@ -121,223 +103,83 @@ export function applyRuleset(
 			],
 		});
 
-	const hard = [
-		risk.score >= 4 && `risk is ${risk.score}/5`,
-		hardest === 5 && "a package has complexity 5/5",
-		areas >= 3 &&
-			hardest >= 4 &&
-			`the work spans ${areas} areas with a complexity-${hardest} package`,
-	].filter(Boolean);
-	if (hard.length)
-		steps.push({
-			stage: "advise",
-			label: "Advise",
-			agents: [
-				{
-					role: "advisor",
-					...on("frontier"),
-					does: "sees the whole ticket, settles the architecture and critiques the plan before work starts",
-					...decide(
-						"A1-frontier-advisor",
-						`${modelName(models.frontier)} advises on the hard decisions`,
-						hard.join(", "),
-						"risk 3 or lower, no complexity-5 package, and no complexity-4 work across 3 or more areas",
-					),
-				},
-			],
-		});
-
-	const counts: Record<string, number> = {};
-	const worker = (
-		title: string,
-		complexity: number,
-		pkgs: Package[],
-	): Draft => {
-		const tier = tierFor(complexity);
-		const model = models[tier];
-		counts[model] = (counts[model] ?? 0) + 1;
-		return {
-			role: "worker",
-			tier,
-			model,
-			title,
-			does: pkgs
-				.map((p) => `${p.name} (${p.area.replace("_", " ")})`)
-				.join(", then "),
-			...decide(
-				workerRule(complexity),
-				`${modelName(model)} does work of complexity ${tier === "light" ? "1-2" : tier === "standard" ? "3-4" : "5"}`,
-				pkgs.length > 1
-					? `the hardest package is complexity ${complexity}/5`
-					: `complexity ${complexity}/5: ${pkgs[0].reason}`,
-			),
-			packages: pkgs.map((p) => p.id),
-		};
-	};
-
-	if (pattern === "parallel") {
-		const parallelWaves = waves.filter((w) => w.length > 1).length;
-		const strong = [
-			risk.score >= 4 && `risk is ${risk.score}/5`,
-			widest >= 3 && `${widest} subagents run at once`,
-			parallelWaves >= 2 && `${parallelWaves} waves run in parallel`,
-		].filter(Boolean);
-		steps.push({
-			stage: "orchestrate",
-			label: "Orchestrate",
-			agents: [
-				{
-					role: "orchestrator",
-					...on(strong.length ? "strong" : "standard"),
-					does: "briefs the subagents wave by wave and merges their results",
-					...(strong.length
-						? decide(
-								"O1-strong-orchestrator",
-								`${modelName(models.strong)} orchestrates`,
-								strong.join(", "),
-								"risk 3 or lower with at most 2 subagents at once in a single wave",
-							)
-						: decide(
-								"O2-standard-orchestrator",
-								`${modelName(models.standard)} orchestrates`,
-								`risk is ${risk.score}/5 and at most ${widest} subagents run at once`,
-							)),
-				},
-			],
-		});
-		waves.forEach((wave, i) => {
-			steps.push({
-				stage: "work",
-				label:
-					waves.length > 1
-						? `Work, wave ${i + 1} of ${waves.length}`
-						: "Work, in parallel",
-				agents: wave.map((p) => worker(p.name, p.complexity, [p])),
-			});
-		});
-	} else {
-		steps.push({
-			stage: "work",
-			label: "Work",
-			agents: [
-				worker(
+	// The worker runs the checks and writes the tests itself; there is no separate tester.
+	const light = risk.score <= 2 && hardest <= 2;
+	const work = on(light ? "light" : "standard");
+	const ordered = waves.flat();
+	const because = `risk is ${risk.score}/5 and ${packages.length > 1 ? `the hardest package is ${hardest}/5` : `complexity ${hardest}/5: ${packages[0].reason}`}`;
+	steps.push({
+		stage: "work",
+		label: "Work",
+		agents: [
+			{
+				role: "worker",
+				...work,
+				title:
 					packages.length > 1
 						? `${packages.length} packages in order`
 						: packages[0].name,
-					hardest,
-					waves.flat(),
-				),
+				does: `${ordered.map((p) => `${p.name} (${p.area.replace("_", " ")})`).join(", then ")}, then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour`,
+				...(light
+					? decide(
+							"S1-light-worker",
+							`${modelName(work.model)} does the work`,
+							because,
+						)
+					: decide(
+							"S2-standard-worker",
+							`${modelName(work.model)} does the work`,
+							because,
+							"risk 2 or lower with every package at complexity 2 or lower uses the light tier",
+						)),
+				packages: ordered.map((p) => p.id),
+			},
+		],
+	});
+
+	// Sensitive data does not add an agent: the reviewer of a risky ticket also checks it.
+	const exposed = sensitive.filter((x) => x !== "production_data");
+	const security = exposed.length
+		? `, with a security and data-handling check because a mistake could damage ${exposed.join(", ").replaceAll("_", " ")}`
+		: "";
+	if (risk.score >= 4)
+		steps.push({
+			stage: "review",
+			label: "Review",
+			agents: [
+				risk.score >= 5
+					? {
+							role: "reviewer",
+							...on("strong"),
+							title: "Review loop",
+							does: `reviews, sends findings back, reviews again until clean${security}`,
+							...decide(
+								"V1-review-loop",
+								`${modelName(models.strong)} reviews in a loop`,
+								`risk is ${risk.score}/5: ${risk.reason}`,
+								"risk 4 needs one review only",
+							),
+						}
+					: {
+							role: "reviewer",
+							...on("standard"),
+							title: "One review",
+							does: `reviews the result once${security}`,
+							...decide(
+								"V2-single-review",
+								`${modelName(models.standard)} reviews once`,
+								`risk is ${risk.score}/5: ${risk.reason}`,
+								"risk 3 or lower needs no review",
+							),
+						},
 			],
 		});
-	}
 
-	// Testing is never skipped; how much of it there is depends on what could break.
-	const exposed = sensitive.filter((x) => x !== "production_data");
-	const testers: Draft[] = [
-		risk.score <= 2 && hardest <= 2
-			? {
-					role: "tester",
-					...on("light"),
-					title: "Existing checks",
-					does: "runs typecheck, lint and the tests of the touched files",
-					...decide(
-						"T1-existing-checks",
-						"Run the existing checks only",
-						`risk is ${risk.score}/5 and the hardest package is ${hardest}/5`,
-					),
-				}
-			: {
-					role: "tester",
-					...on("standard"),
-					title: "New tests",
-					does: "writes tests for the new behaviour from the ticket, not from the code, and runs them with the existing suite",
-					...decide(
-						"T2-new-tests",
-						"Write tests for the new behaviour",
-						`risk is ${risk.score}/5 and the hardest package is ${hardest}/5`,
-						"risk 2 or lower with no package above complexity 2 needs the existing checks only",
-					),
-				},
-	];
-	const journey = [
-		risk.score >= 4 && `risk is ${risk.score}/5`,
-		exposed.length > 0 &&
-			`a mistake could damage ${exposed.join(", ").replaceAll("_", " ")}`,
-	].filter(Boolean);
-	if (journey.length)
-		testers.push({
-			role: "end-to-end tester",
-			...on("standard"),
-			title: "End-to-end run",
-			does: "runs the user journeys through the touched flows in a browser, on desktop and mobile",
-			...decide(
-				"T3-end-to-end",
-				"Run the journeys end to end",
-				journey.join(", "),
-				"risk 3 or lower and no money, auth or personal data involved",
-			),
-		});
-	steps.push({ stage: "test", label: "Test", agents: testers });
-
-	const reviewers: Draft[] = [
-		risk.score >= 4
-			? {
-					role: "reviewer",
-					...on("strong"),
-					title: "Review loop",
-					does: "reviews, sends findings back, reviews again until clean",
-					...decide(
-						"V1-review-loop",
-						`${modelName(models.strong)} reviews in a loop`,
-						`risk is ${risk.score}/5: ${risk.reason}`,
-						"risk 3 or lower needs one review only",
-					),
-				}
-			: {
-					role: "reviewer",
-					...on("strong"),
-					title: "One review",
-					does: "reviews the result once",
-					...decide(
-						"V2-single-review",
-						`${modelName(models.strong)} reviews once`,
-						`risk is ${risk.score}/5`,
-					),
-				},
-	];
-	if (exposed.length)
-		reviewers.push({
-			role: "security reviewer",
-			...on("strong"),
-			title: "Security review",
-			does: "checks the change for security and data-handling flaws",
-			...decide(
-				"V3-security-review",
-				"A separate security review",
-				`a mistake could damage ${exposed.join(", ").replaceAll("_", " ")}`,
-				"work that touches no money, auth or personal data",
-			),
-		});
-	steps.push({ stage: "review", label: "Review", agents: reviewers });
-
-	const has = (stage: string) =>
-		steps.find((s) => s.stage === stage)?.agents[0];
-	const orchestrator = has("orchestrate");
-	const workers = Object.entries(counts)
-		.filter(([, n]) => n > 0)
-		.map(([m, n]) => `${n} ${modelName(m)}`)
-		.join(" + ");
 	const summary = [
-		has("clarify") && "clarify first",
-		has("advise") && `${modelName(models.frontier)} advisor`,
-		orchestrator && `${modelName(orchestrator.model)} orchestrator`,
-		pattern === "parallel"
-			? `${workers} subagents in ${waves.length} wave${waves.length > 1 ? "s" : ""}`
-			: `${workers} worker`,
-		testers.length > 1
-			? "tests + end-to-end run"
-			: testers[0].title?.toLowerCase(),
-		`${risk.score >= 4 ? `${modelName(models.strong)} review loop` : `one ${modelName(models.strong)} review`}${exposed.length ? " + security review" : ""}`,
+		steps.some((s) => s.stage === "clarify") && "clarify first",
+		`1 ${modelName(work.model)} worker`,
+		risk.score >= 4 &&
+			`${risk.score >= 5 ? `${modelName(models.strong)} review loop` : `one ${modelName(models.standard)} review`}${exposed.length ? " with a security check" : ""}`,
 	]
 		.filter(Boolean)
 		.join(", ");
@@ -539,11 +381,9 @@ export const triage = (
 			setup: setup.summary,
 			rules: plan.decisions.map((d) => d.rule),
 			clarify_first: model("clarify") !== "none",
-			advisor: model("advise"),
-			orchestrator: model("orchestrate"),
-			reviewers: setup.steps.at(-1)?.agents.length,
+			reviewers:
+				setup.steps.find((s) => s.stage === "review")?.agents.length ?? 0,
 			waves: setup.waves,
-			testers: setup.steps.find((s) => s.stage === "test")?.agents.length,
 			...workers,
 			risk: assessment.risk.score,
 			clarity: assessment.clarity.score,

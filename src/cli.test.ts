@@ -224,7 +224,7 @@ const runFixture = () => {
 		{ mode: 0o755 },
 	);
 	const setup = join(tools, "setup.json");
-	writeFileSync(setup, JSON.stringify(setupOf([pkg("pay", 2)])));
+	writeFileSync(setup, JSON.stringify(setupOf([pkg("pay", 2)], { risk: 4 })));
 	const records = mkdtempSync(join(tmpdir(), "cli-run-records-"));
 	const orca = (env: Record<string, string>, ...args: string[]) =>
 		run(
@@ -257,7 +257,7 @@ test("orca run prints the run summary and exits 0 when every stage is ok", () =>
 	assert.equal(summary.status, "ok");
 	assert.deepEqual(
 		summary.rows.map((x: { agent: string }) => x.agent),
-		["work-1", "test-1", "review-1"],
+		["work-1", "review-1"],
 	);
 	assert.ok(existsSync(join(f.records, "r1", "run.json")));
 });

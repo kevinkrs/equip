@@ -45,24 +45,33 @@ const stages = (plan: ReturnType<typeof applyRuleset>) =>
 const rules = (plan: ReturnType<typeof applyRuleset>) =>
 	plan.decisions.map((d) => d.rule);
 
-test("a trivial ticket is one haiku worker and one review", () => {
+const worker = (plan: ReturnType<typeof applyRuleset>) =>
+	plan.setup.steps.find((s) => s.stage === "work")?.agents[0];
+
+test("a trivial ticket is one haiku worker that runs the checks, with no review", () => {
 	const plan = applyRuleset(a(1, 5, [["typo", "frontend", 1]]));
 	assert.equal(plan.setup.pattern, "solo");
-	assert.deepEqual(stages(plan), [
-		"work:haiku-5-5",
-		"test:haiku-5-5",
-		"review:opus-5-5",
-	]);
+	assert.deepEqual(stages(plan), ["work:haiku-5-5"]);
 	assert.deepEqual([plan.hardness.score, plan.hardness.label], [1, "trivial"]);
-	assert.deepEqual(rules(plan), [
-		"P1-solo",
-		"S1-light-worker",
-		"T1-existing-checks",
-		"V2-single-review",
-	]);
+	assert.deepEqual(rules(plan), ["P1-solo", "S1-light-worker"]);
+	assert.equal(
+		worker(plan)?.does,
+		"typo (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+	);
+	assert.equal(plan.setup.summary, "1 claude-haiku-5-5 worker");
 });
 
-test("a chain of dependent packages goes to one agent, sized by the hardest", () => {
+test("risk 3 with a complexity-3 package is one sonnet worker and nothing else", () => {
+	const plan = applyRuleset(a(3, 3, [["x", "backend", 3]]));
+	assert.deepEqual(stages(plan), ["work:sonnet-5-5"]);
+	assert.deepEqual(rules(plan), ["P1-solo", "S2-standard-worker"]);
+	assert.deepEqual(
+		plan.decisions[1].lighterIf,
+		"risk 2 or lower with every package at complexity 2 or lower uses the light tier",
+	);
+});
+
+test("risk 2 with a complexity-3 package needs the standard tier", () => {
 	const plan = applyRuleset(
 		a(2, 4, [
 			["db", "data", 2],
@@ -71,60 +80,27 @@ test("a chain of dependent packages goes to one agent, sized by the hardest", ()
 		]),
 	);
 	assert.equal(plan.setup.pattern, "pipeline");
-	assert.deepEqual(stages(plan), [
-		"work:sonnet-5-5",
-		"test:sonnet-5-5",
-		"review:opus-5-5",
-	]);
-	assert.equal(plan.setup.steps[0].agents[0].packages.length, 3);
+	assert.deepEqual(stages(plan), ["work:sonnet-5-5"]);
+	assert.deepEqual(worker(plan)?.packages, ["db", "api", "ui"]);
+	assert.equal(
+		worker(plan)?.because,
+		"risk is 2/5 and the hardest package is 3/5",
+	);
 });
 
-test("independent packages run in parallel waves under an orchestrator", () => {
-	const plan = applyRuleset(
-		a(
-			5,
-			2,
-			[
-				["stripe", "third_party", 4],
-				["state", "backend", 5, ["stripe"]],
-				["ui", "frontend", 3, ["stripe"]],
-				["admin", "frontend", 2],
-			],
-			["money", "production_data"],
-		),
-	);
-	assert.equal(plan.setup.pattern, "parallel");
-	assert.deepEqual(stages(plan), [
-		"clarify:sonnet-5-5",
-		"advise:fable-5-2",
-		"orchestrate:opus-5-5",
-		"work:sonnet-5-5+haiku-5-5",
-		"work:opus-5-5+sonnet-5-5",
-		"test:sonnet-5-5+sonnet-5-5",
-		"review:opus-5-5+opus-5-5",
-	]);
-	assert.equal(plan.hardness.label, "very hard");
-	assert.match(
-		plan.setup.summary,
-		/2 waves, tests \+ end-to-end run, claude-opus-5-5 review loop \+ security review$/,
-	);
-	const security = plan.decisions.find((d) => d.rule === "V3-security-review");
-	assert.equal(security?.because, "a mistake could damage money");
-});
-
-test("two easy parallel packages only need a sonnet orchestrator", () => {
+test("independent packages go to one worker in dependency order", () => {
 	const plan = applyRuleset(
 		a(2, 4, [
+			["ui", "frontend", 2, ["csv"]],
 			["button", "frontend", 2],
-			["csv", "backend", 2],
+			["csv", "backend", 1],
 		]),
 	);
-	assert.deepEqual(stages(plan), [
-		"orchestrate:sonnet-5-5",
-		"work:haiku-5-5+haiku-5-5",
-		"test:haiku-5-5",
-		"review:opus-5-5",
-	]);
+	assert.equal(plan.setup.pattern, "pipeline");
+	assert.deepEqual(stages(plan), ["work:haiku-5-5"]);
+	assert.deepEqual(worker(plan)?.packages, ["button", "csv", "ui"]);
+	assert.equal(worker(plan)?.title, "3 packages in order");
+	assert.deepEqual(rules(plan), ["P2-pipeline", "S1-light-worker"]);
 });
 
 test("a dependency cycle still produces a plan", () => {
@@ -137,22 +113,60 @@ test("a dependency cycle still produces a plan", () => {
 	assert.equal(plan.setup.waves, 1);
 });
 
-test("fable advises only on hard decisions", () => {
-	const advised = (x: Assessment) =>
-		applyRuleset(x).setup.steps.some((s) => s.stage === "advise");
-	assert.equal(advised(a(4, 5, [["x", "backend", 1]])), true);
-	assert.equal(advised(a(1, 5, [["x", "backend", 5]])), true);
+test("risk 4 adds one sonnet review", () => {
+	const plan = applyRuleset(a(4, 5, [["x", "backend", 1]]));
+	assert.deepEqual(stages(plan), ["work:sonnet-5-5", "review:sonnet-5-5"]);
+	assert.deepEqual(rules(plan), [
+		"P1-solo",
+		"S2-standard-worker",
+		"V2-single-review",
+	]);
 	assert.equal(
-		advised(
-			a(1, 5, [
-				["x", "backend", 4],
-				["y", "frontend", 1],
-				["z", "data", 1],
-			]),
-		),
-		true,
+		plan.setup.summary,
+		"1 claude-sonnet-5-5 worker, one claude-sonnet-5-5 review",
 	);
-	assert.equal(advised(a(3, 3, [["x", "backend", 4]])), false);
+});
+
+test("money on a risk-4 ticket adds a security check to the one reviewer", () => {
+	const plan = applyRuleset(
+		a(4, 5, [["pay", "backend", 2]], ["money", "production_data"]),
+	);
+	const review = plan.setup.steps.find((s) => s.stage === "review");
+	assert.equal(review?.agents.length, 1);
+	assert.equal(
+		review?.agents[0].does,
+		"reviews the result once, with a security and data-handling check because a mistake could damage money",
+	);
+	assert.match(
+		plan.setup.summary,
+		/one claude-sonnet-5-5 review with a security check$/,
+	);
+});
+
+test("risk 5 gets an opus review loop, and clarity 2 a clarifier first", () => {
+	const plan = applyRuleset(
+		a(5, 2, [
+			["stripe", "third_party", 4],
+			["state", "backend", 5, ["stripe"]],
+			["admin", "frontend", 2],
+		]),
+	);
+	assert.deepEqual(stages(plan), [
+		"clarify:sonnet-5-5",
+		"work:sonnet-5-5",
+		"review:opus-5-5",
+	]);
+	assert.deepEqual(rules(plan), [
+		"P2-pipeline",
+		"C1-clarify-first",
+		"S2-standard-worker",
+		"V1-review-loop",
+	]);
+	assert.equal(plan.hardness.label, "very hard");
+	assert.equal(
+		plan.setup.summary,
+		"clarify first, 1 claude-sonnet-5-5 worker, claude-opus-5-5 review loop",
+	);
 });
 
 test("another provider's models replace single tiers", () => {
@@ -162,15 +176,8 @@ test("another provider's models replace single tiers", () => {
 		strong: "openai:gpt-5",
 		frontier: "anthropic:claude-fable-5-2",
 	});
-	assert.deepEqual(stages(plan), [
-		"work:google-genai:gemini-flash",
-		"test:google-genai:gemini-flash",
-		"review:openai:gpt-5",
-	]);
-	assert.match(
-		plan.setup.summary,
-		/^1 gemini-flash worker, .*one gpt-5 review$/,
-	);
+	assert.deepEqual(stages(plan), ["work:google-genai:gemini-flash"]);
+	assert.equal(plan.setup.summary, "1 gemini-flash worker");
 	assert.equal(plan.setup.steps[0].agents[0].tier, "light");
 });
 
@@ -188,7 +195,7 @@ test("prose names the model without its provider", () => {
 
 test("every agent has a unique id, the rule that placed it, and package ids", () => {
 	const plan = applyRuleset(
-		a(3, 4, [
+		a(4, 4, [
 			["a", "backend", 1],
 			["b", "frontend", 3],
 			["c", "backend", 1, ["a"]],
@@ -197,14 +204,7 @@ test("every agent has a unique id, the rule that placed it, and package ids", ()
 	const agents = plan.setup.steps.flatMap((s) => s.agents);
 	assert.deepEqual(
 		agents.map((x) => `${x.id} ${x.rule} ${x.packages.join(",")}`),
-		[
-			"orchestrate-1 O2-standard-orchestrator ",
-			"work-1 S1-light-worker a",
-			"work-2 S2-standard-worker b",
-			"work-3 S1-light-worker c",
-			"test-1 T2-new-tests ",
-			"review-1 V2-single-review ",
-		],
+		["work-1 S2-standard-worker a,b,c", "review-1 V2-single-review "],
 	);
 	for (const x of agents)
 		assert.ok(
@@ -239,7 +239,7 @@ test("tied drivers are all listed, and lighterIf collects the decisions' hints",
 	]);
 	assert.deepEqual(plan.lighterIf, [
 		"acceptance criteria in the ticket (clarity 3+) remove this step",
-		"risk 2 or lower with no package above complexity 2 needs the existing checks only",
+		"risk 2 or lower with every package at complexity 2 or lower uses the light tier",
 	]);
 });
 
