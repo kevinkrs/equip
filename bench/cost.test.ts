@@ -110,11 +110,11 @@ test("collector usage is summed per cell: bench attributes, the orca run id, and
 				},
 				[event("claude-sonnet-5-5", [100, 10, 1000, 200])],
 			),
-			logs({ "orca.run_id": "cell-d", "orca.agent_id": "work-1" }, [
+			logs({ "orca.run_id": "r1-t1-D-1", "orca.agent_id": "work-1" }, [
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 			]),
-			traces("orca-triage-cell-d", [
+			traces("orca-triage-r1-t1-D-1", [
 				chat("claude-fable-5-2", [1000, 100, 600, 300]),
 				{ name: "triage", attributes: [] },
 			]),
@@ -131,14 +131,14 @@ test("collector usage is summed per cell: bench attributes, the orca run id, and
 	assert.equal(a.cost_usd, (100 * 2 + 10 * 10 + 1000 * 0.1 + 200 * 2.5) / 1e6);
 	assert.deepEqual(a.unpriced, []);
 
-	const claude = collectorUsage(files, ["orca:cell-d"]);
+	const claude = collectorUsage(files, ["orca:r1-t1-D-1"]);
 	assert.deepEqual(claude.tokens, {
 		input: 100,
 		output: 10,
 		cache_read: 0,
 		cache_write: 0,
 	});
-	const triage = collectorUsage(files, ["svc:orca-triage-cell-d"]);
+	const triage = collectorUsage(files, ["svc:orca-triage-r1-t1-D-1"]);
 	// Uncached input is the total less the cache reads and writes: 1000 - 600 - 300.
 	assert.deepEqual(triage.tokens, {
 		input: 100,
@@ -203,7 +203,7 @@ test("results.csv takes tokens and cost from the collector, and a run record off
 	record("A", {});
 	const d = record("D", {
 		orca: {
-			run_id: "cell-d",
+			run_id: "r1-t1-D-1",
 			in_container: {
 				claude_cost_usd: 0.00001,
 				triage_input_tokens: 1000,
@@ -224,11 +224,11 @@ test("results.csv takes tokens and cost from the collector, and a run record off
 				},
 				[event("claude-sonnet-5-5", [100, 10, 1000, 200])],
 			),
-			logs({ "orca.run_id": "cell-d" }, [
+			logs({ "orca.run_id": "r1-t1-D-1" }, [
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 			]),
-			traces("orca-triage-cell-d", [
+			traces("orca-triage-r1-t1-D-1", [
 				chat("claude-fable-5-2", [1000, 100, 600, 300]),
 			]),
 		].join("\n"),
@@ -266,7 +266,7 @@ test("gate 2 skips arm D rows and their events, and says so", () => {
 			},
 		],
 		{
-			"otel.jsonl": logs({ "orca.run_id": "cell-d" }, [
+			"otel.jsonl": logs({ "orca.run_id": "r1-t1-D-1" }, [
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 			]),
 		},
@@ -357,4 +357,15 @@ test("a timed-out D cell is not cross-checked on its claude cost", () => {
 	);
 	assert.equal(record("D").collector.cross_check.status, "none");
 	assert.deepEqual(flagged, []);
+});
+
+test("a D cell that threw is off, and its collector usage is still found by its cell id", () => {
+	const { record, flagged } = priced(
+		["r1,t1,actual,true,false,D,1,orca,false,,,,,,,,-1,"],
+		{ D: { error: "boom" } },
+		[D_CLAUDE],
+	);
+	assert.equal(record("D").collector.cross_check.status, "off");
+	assert.equal(record("D").collector.requests, 1);
+	assert.deepEqual(flagged, ["t1/D/1"]);
 });

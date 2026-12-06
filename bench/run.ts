@@ -91,6 +91,14 @@ export const execArgs = (o: {
 	...o.argv,
 ];
 
+/** An arm D cell's orca run id, also its triage's service name suffix: a valid --run-id. */
+export const orcaCellId = (
+	runId: string,
+	task: string,
+	arm: string,
+	rep: number | string,
+) => `${runId}-${task}-${arm}-${rep}`.replace(/[^A-Za-z0-9_-]/g, "-");
+
 /**
  * Arm D's steps in the container: orca triage (skipped when the --setup seam gives the setup),
  * then orca run. The run id names the cell, so its claude processes' telemetry carries it as
@@ -104,10 +112,7 @@ export function planOrca(o: {
 	seam: boolean;
 	fake: boolean;
 }) {
-	const id = `${o.runId}-${o.task.id}-${o.arm}-${o.rep}`.replace(
-		/[^A-Za-z0-9_-]/g,
-		"-",
-	);
+	const id = orcaCellId(o.runId, o.task.id, o.arm, o.rep);
 	const setup = `${ORCA_DIR}/setup.json`;
 	const run = [
 		ORCA_BIN,
@@ -1121,7 +1126,9 @@ export function applyCollector(runDir: string) {
 			};
 			let usage: ReturnType<typeof collectorUsage>;
 			if (ARMS[arm]?.orca) {
-				const id = record?.orca?.run_id;
+				const id = orcaCellId(run_id, task, arm, rep);
+				// No orca section: the cell threw before its record, so nothing vouches for its usage.
+				if (!record?.orca) details.push("no run record");
 				const claude = collectorUsage(files, [`orca:${id}`]);
 				const triage = collectorUsage(files, [`svc:orca-triage-${id}`]);
 				const ic = record?.orca?.in_container ?? {};
