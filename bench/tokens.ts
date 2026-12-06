@@ -33,7 +33,7 @@ type Record_ = {
 };
 // timeout's own exit, and its SIGKILL after -k: claude never printed its -p JSON. The wall
 // time tells them from an OOM kill (also 137) or agent code exiting 124 early.
-const timedOut = (r: Record_) =>
+export const timedOut = (r: Record_) =>
 	[124, 137].includes(r.exit_code ?? -1) &&
 	(r.wall_seconds ?? 0) >= (r.timeout_seconds ?? Number.POSITIVE_INFINITY);
 const attrs = (list: Attribute[] = []) =>

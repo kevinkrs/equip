@@ -33,6 +33,7 @@ import {
 	type Task,
 	VITEST_REPORT,
 } from "./task";
+import { timedOut } from "./tokens";
 
 /**
  * A Claude Code arm is a model plus an optional appended prompt; nothing else differs. C is in
@@ -1124,7 +1125,11 @@ export function applyCollector(runDir: string) {
 				const claude = collectorUsage(files, [`orca:${id}`]);
 				const triage = collectorUsage(files, [`svc:orca-triage-${id}`]);
 				const ic = record?.orca?.in_container ?? {};
-				if (claude.cost_usd_no_classifier !== undefined)
+				// A killed claude never wrote its result, so its record undercounts.
+				if (
+					claude.cost_usd_no_classifier !== undefined &&
+					!(record && timedOut(record))
+				)
 					compare(
 						"claude cost",
 						claude.cost_usd_no_classifier,

@@ -336,3 +336,25 @@ test("a triaged D cell with no triage spans in the collector is off", () => {
 		/triage input tokens: collector 0 vs run record 1000/,
 	);
 });
+
+test("a timed-out D cell is not cross-checked on its claude cost", () => {
+	const { record, flagged } = priced(
+		[D_ROW.replace(",20.0,0,", ",600.0,124,")],
+		{
+			D: {
+				exit_code: 124,
+				wall_seconds: 600,
+				timeout_seconds: 600,
+				orca: {
+					run_id: "r1-t1-D-1",
+					setup: { seam: true },
+					// The killed process never wrote its result, so its cost is missing from the record.
+					in_container: { claude_cost_usd: 0.000001 },
+				},
+			},
+		},
+		[D_CLAUDE],
+	);
+	assert.equal(record("D").collector.cross_check.status, "none");
+	assert.deepEqual(flagged, []);
+});
