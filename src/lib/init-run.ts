@@ -98,21 +98,15 @@ export type SampleTriage = (
 	triage: { inputTokens: number; outputTokens: number; seconds: number };
 }>;
 
-// The settings module prints its notices when it loads; init has printed them already.
-export async function quietly<T>(load: () => Promise<T>) {
-	const error = console.error;
-	console.error = () => {};
-	try {
-		return await load();
-	} finally {
-		console.error = error;
-	}
-}
-
 // Runs the real triage once; the keys typed in this run are not in the environment yet.
 const sampleTriage: SampleTriage = async (root, model, env) => {
 	Object.assign(process.env, env);
-	const { triage } = await quietly(() => import("./agent"));
+	// The settings module prints its notices when it loads; init has printed them already.
+	const error = console.error;
+	console.error = () => {};
+	const { triage } = await import("./agent").finally(() => {
+		console.error = error;
+	});
 	const { flushTracing } = await import("./tracing");
 	try {
 		return await triage(SAMPLE, root, model);
