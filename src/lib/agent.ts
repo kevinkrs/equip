@@ -61,8 +61,7 @@ export function applyRuleset(
 		because: string,
 		lighterIf?: string,
 	) => {
-		if (!decisions.some((d) => d.rule === rule))
-			decisions.push({ rule, decision, because, lighterIf });
+		decisions.push({ rule, decision, because, lighterIf });
 		return { rule, because };
 	};
 	const steps: { stage: string; label: string; agents: Draft[] }[] = [];
@@ -120,18 +119,14 @@ export function applyRuleset(
 						? `${packages.length} packages in order`
 						: packages[0].name,
 				does: `${ordered.map((p) => `${p.name} (${p.area.replace("_", " ")})`).join(", then ")}, then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour`,
-				...(light
-					? decide(
-							"S1-light-worker",
-							`${modelName(work.model)} does the work`,
-							because,
-						)
-					: decide(
-							"S2-standard-worker",
-							`${modelName(work.model)} does the work`,
-							because,
-							"risk 2 or lower with every package at complexity 2 or lower uses the light tier",
-						)),
+				...decide(
+					light ? "S1-light-worker" : "S2-standard-worker",
+					`${modelName(work.model)} does the work`,
+					because,
+					light
+						? undefined
+						: "risk 2 or lower with every package at complexity 2 or lower uses the light tier",
+				),
 				packages: ordered.map((p) => p.id),
 			},
 		],
