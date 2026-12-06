@@ -1294,3 +1294,19 @@ test("interactive: a local triage model warns even with a hosted provider chosen
 		/^warning {2}llama3\.2:latest is a local model with no tier\./m,
 	);
 });
+
+test("interactive: after a failed triage model, the default is the first option that passes", async () => {
+	const only = createServer((_req, res) => {
+		res.writeHead(200, { "content-type": "application/json" });
+		res.end(JSON.stringify({ data: [{ id: "claude-opus-5-5" }] }));
+	});
+	await new Promise<void>((done) => only.listen(0, "127.0.0.1", done));
+	const r = await tty(["1", "", "", ""], {
+		env: {
+			ANTHROPIC_API_KEY: KEY,
+			ANTHROPIC_BASE_URL: `http://127.0.0.1:${(only.address() as AddressInfo).port}`,
+		},
+	});
+	only.close();
+	assert.match(r.out, /\nChoose 1-4 \[1\]: \nChoose 1-4 \[2\]: /, r.err);
+});

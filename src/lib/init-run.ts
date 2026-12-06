@@ -727,11 +727,14 @@ export async function runInit(
 
 		// A model id must be in its provider's list; a provider outside the list is refused later by readConfig.
 		// Interactive, a failing id is asked again until it passes.
+		const check = (id: string) => {
+			const p = id.startsWith("anthropic:") ? "anthropic" : "openai";
+			return { p, r: lists[p] && checkModel(lists[p], id) } as const;
+		};
 		const settle = async (id: string, again: () => Promise<string>) => {
 			const failed = failures();
 			for (;;) {
-				const p = id.startsWith("anthropic:") ? "anthropic" : "openai";
-				const r = lists[p] && checkModel(lists[p], id);
+				const { p, r } = check(id);
 				if (!r || r.ok) return id;
 				failed(failure(r, p));
 				id = await again();
@@ -800,7 +803,7 @@ export async function runInit(
 				`  ${options.length + 1}  ${hosted.length ? "another model id" : "a model id"}`,
 			);
 		};
-		// A number, or a model id typed in full or by a unique prefix. After a failed id, its default is the first option.
+		// A number, or a model id typed in full or by a unique prefix. After a failed id, its default is the first option that passes.
 		let def = picked;
 		const chooseModel = async () => {
 			const n = options.length + 1;
@@ -840,7 +843,7 @@ export async function runInit(
 			first = await chooseModel();
 		}
 		const triageModel = await settle(first as string, async () => {
-			def = options[0]?.id;
+			def = options.find((x) => check(x.id).r?.ok !== false)?.id;
 			if (!listedOnce) showOptions();
 			listedOnce = true;
 			return chooseModel();
