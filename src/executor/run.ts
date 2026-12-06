@@ -19,6 +19,8 @@ export type Row = {
 	exit: number | null;
 	cost_usd: number | null;
 	num_turns: number | null;
+	// Why a process failed: the spawn error, the signal, the end of stderr.
+	error: string | null;
 };
 export type RunSummary = {
 	status: "running" | "ok" | "failed";
@@ -135,6 +137,7 @@ export function runStages(o: {
 					exit: null,
 					cost_usd: null,
 					num_turns: null,
+					error: null,
 				};
 				summary.rows.push(row);
 				if (p.after.some((id) => bad.has(id))) {
@@ -158,7 +161,9 @@ export function runStages(o: {
 					},
 				});
 				const out = r.stdout ?? "";
+				const err = r.stderr ?? "";
 				write(join(runDir, "stages", `${p.agent}.json`), out);
+				write(join(runDir, "stages", `${p.agent}.err`), err);
 				let json: Record<string, unknown> | null = null;
 				try {
 					const parsed = JSON.parse(out);
@@ -174,7 +179,18 @@ export function runStages(o: {
 					json.subtype === "success" &&
 					json.is_error !== true;
 				row.status = r.status === 0 && success ? "ok" : "failed";
-				if (row.status === "failed") bad.add(p.agent);
+				if (row.status === "failed") {
+					bad.add(p.agent);
+					row.error =
+						[
+							r.error?.message,
+							r.signal && `killed by ${r.signal}`,
+							err.slice(-2000).trim(),
+						]
+							.filter(Boolean)
+							.join("\n") ||
+						(r.status ? `exit ${r.status}` : "no successful -p result");
+				}
 				if (typeof json?.result === "string")
 					write(join(runDir, "summaries", `${p.agent}.md`), `${json.result}\n`);
 				git("add", "-A", ...paths);

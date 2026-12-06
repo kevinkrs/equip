@@ -96,6 +96,7 @@ test("a run executes its stages in order and records each process", () => {
 			exit: 0,
 			cost_usd: 0.5,
 			num_turns: 2,
+			error: null,
 		})),
 	);
 	const setup = f.read(f.runDir, "setup.json");
@@ -345,4 +346,18 @@ test("only a success result counts as ok: max turns or an empty object fail", ()
 			["work-3", "skipped", null],
 		],
 	);
+});
+
+test("a failed process records why: spawn error, signal or stderr", () => {
+	const missing = fixture();
+	const summary = missing.run({ claudeBin: join(missing.log, "no-claude") });
+	assert.equal(summary.rows[0].status, "failed");
+	assert.match(summary.rows[0].error ?? "", /ENOENT/);
+
+	const f = fixture();
+	f.as("work-1", "echo boom >&2; exit 2\n");
+	const [row] = f.run().rows;
+	assert.deepStrictEqual([row.status, row.exit], ["failed", 2]);
+	assert.match(row.error ?? "", /boom/);
+	assert.equal(f.read(f.runDir, "stages", "work-1.err"), "boom\n");
 });
