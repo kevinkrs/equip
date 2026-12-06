@@ -490,3 +490,12 @@ test("a record root inside the repo or relative is refused before anything is wr
 	assert.ok(!existsSync(join(f.repo, "records")));
 	assert.ok(!existsSync(f.runDir));
 });
+
+test("a run.json that can't be written doesn't hide the error that ended the run", () => {
+	const f = fixture();
+	f.as(
+		"work-1",
+		`rm -rf .git\nrm -f ${f.runDir}/run.json\nmkdir ${f.runDir}/run.json\n`,
+	);
+	assert.throws(() => f.run(), /git/);
+});

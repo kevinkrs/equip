@@ -267,7 +267,10 @@ export function runStages(o: {
 		} catch (e) {
 			summary.status = "failed";
 			summary.error = e instanceof Error ? e.message : String(e);
-			record();
+			// The error that ended the run matters more than a record that can't be written.
+			try {
+				record();
+			} catch {}
 			throw e;
 		}
 	} finally {
