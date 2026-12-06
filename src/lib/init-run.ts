@@ -341,12 +341,14 @@ export async function runInit(
 		const bad = (what: string) => new Exit(2, `${what}\n${USAGE}`);
 		for (const p of f.provider ?? [])
 			if (!CHOICES.includes(p as Choice))
-				throw bad("Unknown provider (see the usage below).");
+				throw bad("--provider takes anthropic, openai or openai-compatible.");
 		if (f.tracing && !["off", "otlp", "file"].includes(f.tracing))
-			throw bad("Unknown tracing (see the usage below).");
+			throw bad("--tracing takes off, otlp or file.");
 		for (const t of f.tier ?? [])
 			if (!TIERS.some((n) => t.startsWith(`${n}=`) && t.length > n.length + 1))
-				throw bad("A tier reads light|standard|strong|frontier=ID.");
+				throw bad(
+					"--tier takes <tier>=<model-id>, where <tier> is light, standard, strong or frontier.",
+				);
 
 		// Where: the git root, unless --dir.
 		const root = f.dir ? resolve(o.cwd, f.dir) : repoRoot(env, o.cwd);

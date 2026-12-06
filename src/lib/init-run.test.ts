@@ -187,7 +187,10 @@ test("a key flag is refused with the reason, and an unknown flag exits 2", async
 	assert.match(k.err, /Usage: orca init/);
 	const u = await init(["--yes", "--provider", "gemini"]);
 	assert.equal(u.code, 2);
-	assert.match(u.err, /^Unknown provider \(see the usage below\)\.\nUsage:/);
+	assert.match(
+		u.err,
+		/^--provider takes anthropic, openai or openai-compatible\.\nUsage:/,
+	);
 });
 
 test("--skip-checks warns, calls no server, and marks values as not checked", async () => {
