@@ -28,7 +28,7 @@ echo "$agent" >>"$log/order"
 [[ -f $log/$agent.sh ]] && . "$log/$agent.sh"
 echo "new from $agent" >"$agent.txt"
 echo "edit by $agent" >>README.md
-printf '{"type":"result","is_error":false,"num_turns":2,"result":"done by %s","total_cost_usd":0.5}\\n' "$agent"
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"done by %s","total_cost_usd":0.5}\\n' "$agent"
 `;
 
 const fixture = (packages = [pkg("pay", 2)], drop: string[] = []) => {
@@ -327,4 +327,22 @@ test("a setup changed during the last stage fails the run", () => {
 	f.as("review-1", 'echo " " >>.orca/runs/r1/setup.json\n');
 	assert.throws(() => f.run(), /setup\.json changed/);
 	assert.equal(JSON.parse(f.read(f.runDir, "run.json")).status, "failed");
+});
+
+test("only a success result counts as ok: max turns or an empty object fail", () => {
+	const f = threeWorkers();
+	f.as(
+		"work-1",
+		'printf \'{"type":"result","subtype":"error_max_turns","is_error":false,"num_turns":40}\\n\'; exit 0\n',
+	);
+	f.as("work-2", "echo '{}'; exit 0\n");
+	const summary = f.run();
+	assert.deepStrictEqual(
+		summary.rows.map((r) => [r.agent, r.status, r.num_turns]),
+		[
+			["work-1", "failed", 40],
+			["work-2", "failed", null],
+			["work-3", "skipped", null],
+		],
+	);
 });

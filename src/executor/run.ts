@@ -168,8 +168,12 @@ export function runStages(o: {
 				row.exit = r.status;
 				row.cost_usd = num(json?.total_cost_usd);
 				row.num_turns = num(json?.num_turns);
-				row.status =
-					r.status === 0 && json && json.is_error !== true ? "ok" : "failed";
+				// A max-turns stop exits 0 with subtype error_max_turns, so the exit code alone is not enough.
+				const success =
+					json?.type === "result" &&
+					json.subtype === "success" &&
+					json.is_error !== true;
+				row.status = r.status === 0 && success ? "ok" : "failed";
 				if (row.status === "failed") bad.add(p.agent);
 				if (typeof json?.result === "string")
 					write(join(runDir, "summaries", `${p.agent}.md`), `${json.result}\n`);
