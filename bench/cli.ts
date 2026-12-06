@@ -165,6 +165,7 @@ const importActual = async (pr: string) => {
 	if (!meta.merged_at) throw new Error(`#${pr} is not merged`);
 	const { source, test } = splitPatch(
 		gh(`repos/${repo}/pulls/${pr}`, "application/vnd.github.diff"),
+		pr,
 	);
 	const testFiles = filesOf(test).map((f) => f.path);
 	const pkgs = new Set(testFiles.map((f) => f.split("/")[1]));

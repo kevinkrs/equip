@@ -118,6 +118,43 @@ test("snapshots and mocks go into the test patch", () => {
 	});
 });
 
+const binaryDiff = (path: string, body: string) =>
+	`diff --git a/${path} b/${path}\nindex 1..2 100644\n${body}`;
+
+test("binary e2e snapshots are dropped from both patches", () => {
+	const src = fileDiff("packages/desktop-client/src/a.ts");
+	const dir = "packages/desktop-client/e2e/a.test.ts-snapshots";
+	const gitBinary = binaryDiff(
+		`${dir}/a.png`,
+		"GIT binary patch\nliteral 5\nabcde\n",
+	);
+	const differ = binaryDiff(
+		`${dir}/b.png`,
+		`Binary files a/${dir}/b.png and b/${dir}/b.png differ\n`,
+	);
+	assert.deepStrictEqual(splitPatch(src + gitBinary + differ), {
+		source: src,
+		test: "",
+	});
+});
+
+test("binary docs images are dropped from both patches", () => {
+	const src = fileDiff("packages/desktop-client/src/a.ts");
+	const webp = binaryDiff(
+		"packages/docs/static/img/a@2x.webp",
+		"GIT binary patch\nliteral 5\nabcde\n",
+	);
+	assert.deepStrictEqual(splitPatch(src + webp), { source: src, test: "" });
+});
+
+test("any other binary file fails the split with its path", () => {
+	const path = "packages/loot-core/src/mocks/files/data.xlsx";
+	const xlsx = binaryDiff(path, "GIT binary patch\nliteral 5\nabcde\n");
+	assert.throws(() => splitPatch(fileDiff("src/a.ts") + xlsx, "9481"), {
+		message: `#9481: binary file ${path} can't be imported from the PR diff`,
+	});
+});
+
 test("pytest -rA summary lines give each test's outcome, xfail counting as a pass", () => {
 	const log = [
 		"tests/t.py::test_a PASSED",
@@ -307,7 +344,7 @@ test("the gold table shows each task's before and after check and its time, and 
 
 test("every committed manifest parses, and no Actual task is a ticket-ladder PR", () => {
 	const tasks = loadTasks();
-	assert.strictEqual(tasks.length, 9);
+	assert.strictEqual(tasks.length, 16);
 	for (const t of tasks) {
 		assert.ok(!isExcluded(t.id), `${t.id} is on the exclusion list`);
 		// Only post-cutoff Actual tasks are scored; SWE-rebench is plumbing only.
