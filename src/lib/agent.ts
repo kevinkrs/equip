@@ -1,8 +1,10 @@
 import { appendFile } from "node:fs/promises";
+import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
 import { tools as anthropicTools, ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { createDeepAgent } from "deepagents";
-import { initChatModel, toolStrategy } from "langchain";
+import { initChatModel, providerStrategy, toolStrategy } from "langchain";
+import { z } from "zod";
 import { taskGid, taskUrl, ticketText } from "./asana";
 import { modelName } from "./model";
 import { loadProfile, profileText } from "./profile";
@@ -443,12 +445,14 @@ async function assess(
 	const content = `Project profile:\n${profile}\n\nTicket:\n${ticket}`;
 	const call = { callbacks: [new OtelCallbackHandler()] };
 	const chat = await chatModel(model);
+	// Current Anthropic models reject a forced tool call (tool_choice any or tool) with a 400, so
+	// Anthropic gets native structured output; every other provider keeps the forced tool call.
+	const native = chat instanceof ChatAnthropic;
 	if (config.harness === "model") {
 		const out = await chat
-			// Tool calling is the one structured-output method every provider and local server offers.
 			.withStructuredOutput(Assessment, {
 				includeRaw: true,
-				method: "functionCalling",
+				method: native ? "jsonSchema" : "functionCalling",
 			})
 			.invoke(
 				[
@@ -470,7 +474,15 @@ async function assess(
 			? [anthropicTools.webSearch_20250305(config.webSearch)]
 			: [],
 		systemPrompt: SYSTEM,
-		responseFormat: toolStrategy(Assessment),
+		// The strict schema form Anthropic accepts, numeric bounds moved into descriptions, as
+		// ChatAnthropic's own jsonSchema method sends it.
+		responseFormat: native
+			? providerStrategy(
+					transformJSONSchema(z.toJSONSchema(Assessment)) as Parameters<
+						typeof providerStrategy
+					>[0],
+				)
+			: toolStrategy(Assessment),
 	}).invoke({ messages: [{ role: "user", content }] }, call);
 	return {
 		assessment: Assessment.parse(result.structuredResponse),
