@@ -182,7 +182,7 @@ test("results.csv takes tokens and cost from the collector, and a run record off
 	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
 	const header = CSV_HEADER;
 	writeFileSync(
-		join(runDir, "results.partial.csv"),
+		join(runDir, "results.csv"),
 		[
 			header,
 			// In-container cost 0.0009 matches the collector's for A.
@@ -200,7 +200,10 @@ test("results.csv takes tokens and cost from the collector, and a run record off
 		);
 		return join(d, "record.json");
 	};
-	record("A", {});
+	writeFileSync(
+		join(record("A", {}), "..", "result.json"),
+		JSON.stringify({ type: "result", total_cost_usd: 0.0009 }),
+	);
 	const d = record("D", {
 		orca: {
 			run_id: "r1-t1-D-1",
@@ -287,7 +290,7 @@ const priced = (
 ) => {
 	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
 	writeFileSync(
-		join(runDir, "results.partial.csv"),
+		join(runDir, "results.csv"),
 		`${[CSV_HEADER, ...rows].join("\n")}\n`,
 	);
 	for (const [arm, r] of Object.entries(records)) {
@@ -368,4 +371,52 @@ test("a D cell that threw is off, and its collector usage is still found by its 
 	assert.equal(record("D").collector.cross_check.status, "off");
 	assert.equal(record("D").collector.requests, 1);
 	assert.deepEqual(flagged, ["t1/D/1"]);
+});
+
+test("an interrupted run keeps its results.csv, and bench tokens re-prices it in place from the collector", () => {
+	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
+	// As benchRun leaves it after Ctrl-C: rows with the in-container numbers, no final step.
+	writeFileSync(
+		join(runDir, "results.csv"),
+		`${CSV_HEADER}\nr1,t1,actual,true,false,A,1,claude-sonnet-5-5,true,1,1,1,1,0.0009,3,10.0,0,\n`,
+	);
+	const cell = join(runDir, "t1", "A", "1");
+	mkdirSync(cell, { recursive: true });
+	writeFileSync(
+		join(cell, "record.json"),
+		JSON.stringify({
+			run_id: "r1",
+			task: "t1",
+			arm: "A",
+			rep: 1,
+			session_id: "s1",
+		}),
+	);
+	writeFileSync(
+		join(cell, "result.json"),
+		JSON.stringify({
+			type: "result",
+			session_id: "s1",
+			total_cost_usd: 0.0009,
+		}),
+	);
+	mkdirSync(join(runDir, "otel"));
+	writeFileSync(
+		join(runDir, "otel", "otel.jsonl"),
+		logs(
+			{
+				"bench.run_id": "r1",
+				"bench.task": "t1",
+				"bench.arm": "A",
+				"bench.rep": "1",
+			},
+			[event("claude-sonnet-5-5", [100, 10, 1000, 200])],
+		),
+	);
+	const want = `${CSV_HEADER}\nr1,t1,actual,true,false,A,1,claude-sonnet-5-5,true,100,10,1000,200,0.0009,3,10.0,0,ok\n`;
+	benchTokens(runDir);
+	assert.equal(readFileSync(join(runDir, "results.csv"), "utf8"), want);
+	// Again: the own cost comes from result.json, not the column it overwrote.
+	benchTokens(runDir);
+	assert.equal(readFileSync(join(runDir, "results.csv"), "utf8"), want);
 });

@@ -227,8 +227,8 @@ type Row = {
 	// ok, off (the run record and the collector differ by more than 2%) or none (nothing to compare).
 	cross_check?: string;
 };
-// results.csv: each column once, in order. While the matrix runs, results.partial.csv holds the
-// in-container tokens and cost; applyCollector replaces them with the collector's.
+// results.csv: each column once, in order. Written row by row with the in-container tokens and
+// cost; applyCollector then replaces them with the collector's.
 const COLUMNS: [string, (r: Row) => unknown][] = [
 	["run_id", (r) => r.run_id],
 	["task", (r) => r.task.id],
@@ -1029,7 +1029,7 @@ export async function benchRun(o: RunRequest) {
 			)
 		: undefined;
 	mkdirSync(runDir, { recursive: true });
-	const csv = join(runDir, "results.partial.csv");
+	const csv = join(runDir, "results.csv");
 	writeFileSync(csv, `${CSV_HEADER}\n`);
 	// withSandbox's Ctrl-C handler exits the process; "exit" listeners still run, synchronously.
 	const redactOnExit = () => redactRunFiles(runDir, Object.values(credential));
@@ -1099,7 +1099,7 @@ export async function benchRun(o: RunRequest) {
 }
 
 /**
- * Rewrites results.csv from results.partial.csv with every arm's tokens and cost taken from the
+ * Rewrites results.csv in place with every arm's tokens and cost taken from the
  * collector: a Claude Code arm's events by its bench attributes, an arm D's claude events by its
  * orca run id and its triage spans by their service name, priced per request (cost.ts). The
  * in-container numbers are a cross-check: a difference over 2% marks the row off and is noted
@@ -1115,7 +1115,7 @@ export function applyCollector(runDir: string) {
 	const header = CSV_HEADER.split(",");
 	const col = (c: string) => header.indexOf(c);
 	const flagged: string[] = [];
-	const lines = readFileSync(join(runDir, "results.partial.csv"), "utf8")
+	const lines = readFileSync(join(runDir, "results.csv"), "utf8")
 		.trim()
 		.split("\n")
 		.slice(1)
@@ -1188,9 +1188,10 @@ export function applyCollector(runDir: string) {
 				usage = collectorUsage(files, [
 					`bench:${run_id}/${task}/${arm}/${rep}`,
 				]);
-				const own = cells[col("total_cost_usd")];
-				if (own !== "" && usage.cost_usd_no_classifier !== undefined)
-					compare("cost", usage.cost_usd_no_classifier, Number(own));
+				const result = readCopied(join(runDir, task, arm, rep, "result.json"));
+				const own = result && parseResult(result)?.total_cost_usd;
+				if (usage.cost_usd_no_classifier !== undefined)
+					compare("cost", usage.cost_usd_no_classifier, own);
 			}
 			for (const m of usage.unpriced) details.push(`no price for model ${m}`);
 			const status = details.length ? "off" : checked ? "ok" : "none";

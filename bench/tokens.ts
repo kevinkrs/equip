@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseResult, type Result } from "#/executor/claude-code";
-import { ARMS, TOKEN_TYPES, type Usage, usageOf } from "./run";
+import { ARMS, applyCollector, TOKEN_TYPES, type Usage, usageOf } from "./run";
 
 // modelUsage leaves out the permission classifier (auto mode, never on under dontAsk).
 // The auto_mode* query_source names are read from the 2.1.337 binary; the docs do not list them.
@@ -185,6 +185,8 @@ export function checkTokens(
 
 /** bench tokens: every run under a run dir, against the collector's files, rotated ones included. */
 export function benchTokens(runDir: string) {
+	// Re-prices the run first, so an interrupted one gets its collector columns too.
+	if (existsSync(join(runDir, "results.csv"))) applyCollector(runDir);
 	const runs = (readdirSync(runDir, { recursive: true }) as string[])
 		.filter((f) => f.endsWith("record.json"))
 		.sort()
