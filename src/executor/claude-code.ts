@@ -1,4 +1,12 @@
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import {
+	basename,
+	dirname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+} from "node:path";
 import { modelName } from "#/lib/model";
 import { AGENT_ID, type Agent, type Setup, Tier } from "#/lib/setup";
 
@@ -161,10 +169,18 @@ export function planWorker(w: Worker): Process {
 }
 
 /** Throws unless dir is absolute and outside repo; name labels the error. */
+// The real path of p, or of its nearest existing parent joined with the rest, so a symlinked repo path can't hide overlap.
+const real = (p: string): string => {
+	const abs = resolve(p);
+	if (existsSync(abs)) return realpathSync(abs);
+	const parent = dirname(abs);
+	return parent === abs ? abs : join(real(parent), basename(abs));
+};
+
 export function mustBeOutside(repo: string, dir: string, name: string) {
 	if (!isAbsolute(dir))
 		throw new Error(`${name} ${dir} must be an absolute path`);
-	const inRepo = relative(resolve(repo), dir);
+	const inRepo = relative(real(repo), real(dir));
 	if (!inRepo.startsWith("..") && !isAbsolute(inRepo))
 		throw new Error(`${name} ${dir} must be outside the repo`);
 }

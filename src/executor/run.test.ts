@@ -7,6 +7,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -489,6 +490,17 @@ test("a record root inside the repo or relative is refused before anything is wr
 	);
 	assert.ok(!existsSync(join(f.repo, "records")));
 	assert.ok(!existsSync(f.runDir));
+});
+
+test("a record root inside the repo is refused when the repo path goes through a symlink", () => {
+	const f = fixture();
+	const link = join(mkdtempSync(join(tmpdir(), "orca-run-link-")), "repo");
+	symlinkSync(f.repo, link);
+	assert.throws(
+		() => f.run({ repo: link, recordRoot: join(f.repo, "records") }),
+		/recordRoot .* must be outside the repo/,
+	);
+	assert.ok(!existsSync(join(f.repo, "records")));
 });
 
 test("a run.json that can't be written doesn't hide the error that ended the run", () => {
