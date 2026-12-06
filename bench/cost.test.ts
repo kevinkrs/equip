@@ -45,12 +45,12 @@ const logs = (resource: Record<string, string>, events: object[]) =>
 		],
 	});
 // An Orca triage chat span: input_tokens is the total, cache reads and writes included.
-const traces = (service: string, spans: object[]) =>
+const traces = (service: string, spans: object[], scope = "orca") =>
 	JSON.stringify({
 		resourceSpans: [
 			{
 				resource: { attributes: attrs({ "service.name": str(service) }) },
-				scopeSpans: [{ spans }],
+				scopeSpans: [{ scope: { name: scope }, spans }],
 			},
 		],
 	});
@@ -176,6 +176,32 @@ test("collector usage is summed per cell: bench attributes, the orca run id, and
 	);
 	assert.equal(classifier.cost_usd, 0.004);
 	assert.equal(classifier.cost_usd_no_classifier, 0.002);
+});
+
+test("a triage call is counted once: the Anthropic SDK's own span of the same call is skipped", () => {
+	// As in the first paid D cell: the SDK traces the call too, with cache_write instead of cache_creation.
+	const sdk = {
+		name: "anthropic.messages.create",
+		attributes: attrs({
+			"gen_ai.request.model": str("claude-fable-5-2"),
+			"gen_ai.usage.input_tokens": int(5907),
+			"gen_ai.usage.output_tokens": int(713),
+			"gen_ai.usage.cache_read.input_tokens": int(0),
+			"gen_ai.usage.cache_write.input_tokens": int(5903),
+		}),
+	};
+	const files = {
+		"otel.jsonl": [
+			traces("orca-triage-c", [sdk], "com.anthropic.sdk.typescript"),
+			traces("orca-triage-c", [chat("claude-fable-5-2", [5907, 713, 0, 5903])]),
+		].join("\n"),
+	};
+	assert.deepEqual(collectorUsage(files, ["svc:orca-triage-c"]).tokens, {
+		input: 4,
+		output: 713,
+		cache_read: 0,
+		cache_write: 5903,
+	});
 });
 
 test("results.csv takes tokens and cost from the collector, and a run record off by more than 2% is flagged", () => {
