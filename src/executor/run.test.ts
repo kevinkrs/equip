@@ -123,6 +123,8 @@ test("a run executes its stages in order and records each process", () => {
 		JSON.parse(f.read(f.runDir, "stages", "test-1.json")).result,
 		"done by test-1",
 	);
+	// A quiet process leaves no stderr file.
+	assert.ok(!existsSync(join(f.runDir, "stages", "test-1.err")));
 	assert.match(f.read(f.log, "work-1.stdin"), /^# Ticket: Fix pay/);
 });
 

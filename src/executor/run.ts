@@ -219,7 +219,7 @@ export function runStages(o: {
 				const out = r.stdout ?? "";
 				const err = r.stderr ?? "";
 				write(join(runDir, "stages", `${p.agent}.json`), out);
-				write(join(runDir, "stages", `${p.agent}.err`), err);
+				if (err) write(join(runDir, "stages", `${p.agent}.err`), err);
 				const json = parseResult(out);
 				const num = (v: unknown) => (typeof v === "number" ? v : null);
 				row.exit = r.status;
