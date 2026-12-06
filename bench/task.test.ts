@@ -138,6 +138,15 @@ test("binary e2e snapshots are dropped from both patches", () => {
 	});
 });
 
+test("binary docs images are dropped from both patches", () => {
+	const src = fileDiff("packages/desktop-client/src/a.ts");
+	const webp = binaryDiff(
+		"packages/docs/static/img/a@2x.webp",
+		"GIT binary patch\nliteral 5\nabcde\n",
+	);
+	assert.deepStrictEqual(splitPatch(src + webp), { source: src, test: "" });
+});
+
 test("any other binary file fails the split with its path", () => {
 	const path = "packages/loot-core/src/mocks/files/data.xlsx";
 	const xlsx = binaryDiff(path, "GIT binary patch\nliteral 5\nabcde\n");

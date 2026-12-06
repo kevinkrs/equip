@@ -80,8 +80,9 @@ const isTestPath = (path: string) =>
 
 const isBinary = (text: string) =>
 	/^(GIT binary patch|Binary files .* differ)$/m.test(text);
-const isE2eSnapshot = (path: string) =>
-	path.includes("/e2e/") && path.includes("-snapshots/");
+const isUnusedBinary = (path: string) =>
+	(path.includes("/e2e/") && path.includes("-snapshots/")) ||
+	path.startsWith("packages/docs/");
 
 export const filesOf = (diff: string) =>
 	diff
@@ -91,8 +92,8 @@ export const filesOf = (diff: string) =>
 			path: text.match(/^diff --git a\/\S+ b\/(\S+)/)?.[1] ?? "",
 			text,
 		}))
-		// gh's PR diff has no full binary index, so a binary section can't apply; e2e snapshots never run here.
-		.filter((f) => !(isBinary(f.text) && isE2eSnapshot(f.path)));
+		// gh's PR diff has no full binary index, so a binary section can't apply; e2e snapshots and docs images are never read by unit tests.
+		.filter((f) => !(isBinary(f.text) && isUnusedBinary(f.path)));
 
 /** Splits a unified git diff into the source part (gold patch) and the test part. */
 export const splitPatch = (diff: string, pr?: string) => {
