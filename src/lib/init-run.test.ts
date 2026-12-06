@@ -1325,7 +1325,7 @@ test("loading the settings for the sample triage doesn't print the notices init 
 	assert.deepEqual(printed, []);
 });
 
-test("interactive: the sample triage uses the shell key over a typed one, as later runs do", async () => {
+test("interactive: the sample triage uses a typed key, and init warns that the shell key overrides it later", async () => {
 	const seenEnv: Record<string, string>[] = [];
 	const fake: SampleTriage = async (_root, _model, e) => {
 		seenEnv.push(e);
@@ -1335,5 +1335,79 @@ test("interactive: the sample triage uses the shell key over a typed one, as lat
 		sampleTriage: fake,
 	});
 	assert.equal(r.code, 0, r.err);
-	assert.equal(seenEnv[0]?.ANTHROPIC_API_KEY, KEY);
+	assert.equal(seenEnv[0]?.ANTHROPIC_API_KEY, "sk-typed-abcd1234");
+	assert.match(
+		r.err,
+		/^warning {2}ANTHROPIC_API_KEY in your shell overrides fixture\.env\./m,
+	);
+});
+
+const sampleSpy = () => {
+	const seen: Record<string, string>[] = [];
+	const fake: SampleTriage = async (_root, _model, e) => {
+		seen.push(e);
+		return { triage: { inputTokens: 1, outputTokens: 1, seconds: 1 } };
+	};
+	return { seen, fake };
+};
+
+test("interactive: a declined shell key isn't sent by the sample to the chosen server", async () => {
+	const s = sampleSpy();
+	const r = await init(["--skip-checks"], {
+		isTTY: true,
+		env: { OPENAI_API_KEY: "sk-real" },
+		lines: [
+			"3",
+			"http://vllm.lan/v1",
+			"n",
+			"",
+			"1",
+			"llama3",
+			"",
+			"",
+			"",
+			"",
+			"",
+			"",
+			"y",
+		],
+		sampleTriage: s.fake,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.equal(s.seen[0]?.OPENAI_API_KEY, "local");
+	assert.equal(s.seen[0]?.OPENAI_BASE_URL, "http://vllm.lan/v1");
+});
+
+test("interactive: a typed base URL wins over the shell's in the sample, with a warning", async () => {
+	const s = sampleSpy();
+	const r = await tty(["3", local, "lm-secret", ...Array(7).fill(""), "y"], {
+		env: { OPENAI_BASE_URL: "https://gateway.corp/v1" },
+		sampleTriage: s.fake,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.equal(s.seen[0]?.OPENAI_BASE_URL, local, r.out);
+	assert.equal(s.seen[0]?.OPENAI_API_KEY, "lm-secret");
+	assert.match(
+		r.err,
+		/^warning {2}OPENAI_BASE_URL in your shell overrides fixture\.env\./m,
+	);
+});
+
+test("interactive: a rejected env-file key replaced by a typed one is used by the sample, with no shell warning", async () => {
+	const s = sampleSpy();
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeFileSync(join(root, E), "ANTHROPIC_API_KEY=bad\n", { mode: 0o600 });
+	const r = await tty(["1", "", "sk-typed-new1234", "", "", "", "", "y"], {
+		root,
+		// Bun loads the cwd's .env into the environment, so the file's value is there too.
+		env: {
+			ANTHROPIC_API_KEY: "bad",
+			ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL,
+		},
+		sampleTriage: s.fake,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.equal(s.seen[0]?.ANTHROPIC_API_KEY, "sk-typed-new1234");
+	assert.doesNotMatch(r.err, /in your shell overrides/);
 });

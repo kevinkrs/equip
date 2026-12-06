@@ -385,7 +385,11 @@ export async function runInit(
 		const fileEnv = existsSync(envPath)
 			? parseEnv(readFileSync(envPath, "utf8"))
 			: {};
-		env = { ...fileEnv, ...env };
+		// The shell's own values: Bun loads the cwd's .env into the environment too, so a value equal to the file's is the file's.
+		const shell = Object.fromEntries(
+			Object.entries(env).filter(([k, v]) => v && v !== fileEnv[k]),
+		) as Record<string, string>;
+		env = { ...fileEnv, ...shell };
 
 		// Notes on the environment alone come before any other output; those about the config wait for the new one.
 		let early: string[] = [];
@@ -722,12 +726,16 @@ export async function runInit(
 				}
 				if (typed) {
 					set[keyVar] = key;
-					if (o.env[keyVar])
+					if (shell[keyVar])
 						warn(
 							`warning  ${keyVar} in your shell overrides ${envName}. Unset it, or the old key keeps being used.`,
 						);
 				}
 				if (local) {
+					if (shell.OPENAI_BASE_URL && shell.OPENAI_BASE_URL !== baseUrl)
+						warn(
+							`warning  OPENAI_BASE_URL in your shell overrides ${envName}. Unset it, or the old URL keeps being used.`,
+						);
 					compatBase = baseUrl;
 					if (baseUrl !== envBase) set.OPENAI_BASE_URL = baseUrl as string;
 					localKey = !key;
@@ -1059,14 +1067,16 @@ export async function runInit(
 						root,
 						answers.triageModel,
 						// The triage loads neither the root's env file nor --dir's config by itself.
-						// The shell wins over the file, as in every later run; an empty shell value counts as unset.
+						// The user's choices in this run win over the shell, which wins over the file.
 						{
 							...fileEnv,
+							...Object.fromEntries(
+								Object.entries(shell).filter(
+									([k]) => !(k in set) && !(localKey && k === "OPENAI_API_KEY"),
+								),
+							),
 							...set,
 							...(localKey && { OPENAI_API_KEY: "local" }),
-							...(Object.fromEntries(
-								Object.entries(o.env).filter(([, v]) => v),
-							) as Record<string, string>),
 							ORCA_REPO: root,
 						},
 					);
