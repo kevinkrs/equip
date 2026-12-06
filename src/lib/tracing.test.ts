@@ -137,6 +137,31 @@ test("the chat span carries the GenAI attributes and no message content", async 
 	});
 });
 
+test("the chat span splits out cache reads and writes when the provider reports them", async () => {
+	register();
+	await run(
+		model(
+			new AIMessageChunk({
+				content: "",
+				tool_calls: [{ name: "extract", args: assessment, id: "call-1" }],
+				// LangChain's input_tokens is the total, cache reads and writes included.
+				usage_metadata: {
+					input_tokens: 1120,
+					output_tokens: 30,
+					total_tokens: 1150,
+					input_token_details: { cache_read: 900, cache_creation: 100 },
+				},
+				response_metadata: { model_name: "claude-test-20261201" },
+			}),
+		),
+	);
+	await flush();
+	const a = named("chat claude-test").attributes;
+	assert.equal(a["gen_ai.usage.input_tokens"], 1120);
+	assert.equal(a["gen_ai.usage.cache_read.input_tokens"], 900);
+	assert.equal(a["gen_ai.usage.cache_creation.input_tokens"], 100);
+});
+
 test("a tool run is an execute_tool span under the active span", async () => {
 	register();
 	const lookup = tool(async ({ q }) => `found ${q}`, {
