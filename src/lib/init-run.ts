@@ -709,7 +709,7 @@ export async function runInit(
 					set[keyVar] = key;
 					if (o.env[keyVar])
 						warn(
-							`warning  ${keyVar} in your shell overrides .env. Unset it, or the old key keeps being used.`,
+							`warning  ${keyVar} in your shell overrides ${envName}. Unset it, or the old key keeps being used.`,
 						);
 				}
 				if (local) {
@@ -945,7 +945,9 @@ export async function runInit(
 					);
 					const e = endpointSet
 						? ""
-						: await ask("OTLP endpoint (personal, saved to .env) [none]:");
+						: await ask(
+								`OTLP endpoint (personal, saved to ${envName}) [none]:`,
+							);
 					if (e) set.OTEL_EXPORTER_OTLP_ENDPOINT = e;
 				}
 			}
@@ -1001,7 +1003,7 @@ export async function runInit(
 			interactive &&
 			!(changed
 				? await yn(
-						`Update ${CONFIG_FILE}${plan.env ? " and .env" : ""}? [y/N]`,
+						`Update ${CONFIG_FILE}${plan.env ? ` and ${envName}` : ""}? [y/N]`,
 						false,
 					)
 				: await yn("Write these files? [Y/n]:", true))

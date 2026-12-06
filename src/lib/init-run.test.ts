@@ -423,15 +423,15 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"    tiers             Anthropic preset",
 			"    tracing           off",
 			"",
-			"  .env                adds OPENAI_BASE_URL, adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
-			"                      file mode 600, adds .env to .gitignore",
+			"  fixture.env         adds OPENAI_BASE_URL, adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
+			"                      file mode 600, adds fixture.env to .gitignore",
 			"",
-			"  .gitignore          adds .env, other lines unchanged",
+			"  .gitignore          adds fixture.env, other lines unchanged",
 			"",
 			"Write these files? [Y/n]: ",
 			"ok  Wrote .gitignore",
 			"ok  Wrote orca.config.json",
-			"ok  Wrote .env (mode 600)",
+			"ok  Wrote fixture.env (mode 600)",
 			"Building the repo profile (no model call)…",
 			`ok  Wrote ${join(r.root, ".orca/profile.json")}: ${r.root.split("/").at(-1)}, 0 files, 0 areas, 0 test files.`,
 			"",
@@ -458,12 +458,12 @@ test("interactive: a typed key is checked, echoed by its last 4 characters only,
 		r.out,
 		/Anthropic API key \(input hidden\): \nok {2}Key …1234 works with Anthropic \(4 models available\)\./,
 	);
-	assert.match(r.out, / {2}\.env {16}adds ANTHROPIC_API_KEY\n/);
+	assert.match(r.out, / {2}fixture\.env {9}adds ANTHROPIC_API_KEY\n/);
 	assert.equal(
-		readFileSync(join(r.root, ".env"), "utf8"),
+		readFileSync(join(r.root, E), "utf8"),
 		"ANTHROPIC_API_KEY=sk-typed-abcd1234\n",
 	);
-	assert.equal(statSync(join(r.root, ".env")).mode & 0o777, 0o600);
+	assert.equal(statSync(join(r.root, E)).mode & 0o777, 0o600);
 });
 
 test("interactive: a rejected key asks again with Design's copy, and the third failure names Ctrl+C", async () => {
@@ -570,7 +570,7 @@ test("interactive: tracing with an OTLP endpoint saves the endpoint to .env", as
 	assert.equal(r.code, 0, r.err);
 	assert.deepEqual(config(r.root).tracing, { enabled: true, exporter: "otlp" });
 	assert.equal(
-		readFileSync(join(r.root, ".env"), "utf8"),
+		readFileSync(join(r.root, E), "utf8"),
 		"OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:6006\n",
 	);
 });
@@ -1150,7 +1150,7 @@ test("interactive: a typed key that a shell key overrides warns, and a short key
 	assert.match(r.out, /\nok {2}Key works with Anthropic/);
 	assert.match(
 		r.err,
-		/^warning {2}ANTHROPIC_API_KEY in your shell overrides \.env\. Unset it, or the old key keeps being used\.$/m,
+		/^warning {2}ANTHROPIC_API_KEY in your shell overrides fixture\.env\. Unset it, or the old key keeps being used\.$/m,
 	);
 });
 
