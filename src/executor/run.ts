@@ -116,17 +116,17 @@ export function runStages(o: {
 		try {
 			write(setupCopy, text);
 			write(join(runDir, "setup.sha256"), `${setupHash}\n`);
+			const checkSetup = (when: string) => {
+				if (sha256(readFileSync(setupCopy, "utf8")) !== setupHash)
+					throw new Error(`${setupCopy} changed during the run; ${when}`);
+			};
 			const bad = new Set<string>();
 			let stage: string | undefined;
 			for (const p of plan) {
 				if (p.stage !== stage) {
 					if (bad.size) break;
 					stage = p.stage;
-					if (sha256(readFileSync(setupCopy, "utf8")) !== setupHash) {
-						throw new Error(
-							`${setupCopy} changed during the run; stopped before the ${stage} stage`,
-						);
-					}
+					checkSetup(`stopped before the ${stage} stage`);
 				}
 				const row: Row = {
 					stage: p.stage,
@@ -187,6 +187,7 @@ export function runStages(o: {
 				);
 				record();
 			}
+			checkSetup(`found after the ${stage} stage`);
 			summary.status = bad.size ? "failed" : "ok";
 			record();
 			return summary;

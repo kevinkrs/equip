@@ -321,3 +321,10 @@ test("edits to committed .orca files outside the run records show in the diff", 
 	assert.match(diff, /\.orca\/profile\.json[\s\S]*\+\{"x":1\}/);
 	assert.ok(!diff.includes(".orca/runs"));
 });
+
+test("a setup changed during the last stage fails the run", () => {
+	const f = fixture();
+	f.as("review-1", 'echo " " >>.orca/runs/r1/setup.json\n');
+	assert.throws(() => f.run(), /setup\.json changed/);
+	assert.equal(JSON.parse(f.read(f.runDir, "run.json")).status, "failed");
+});
