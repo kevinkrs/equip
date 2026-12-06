@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, test } from "node:test";
-import { runInit, type SampleTriage } from "./init-run";
+import { quietly, runInit, type SampleTriage } from "./init-run";
 import { writeProfile } from "./profile";
 
 // The sandbox the tests may run in refuses any file named .env, so they use another name.
@@ -1309,4 +1309,18 @@ test("interactive: after a failed triage model, the default is the first option 
 	});
 	only.close();
 	assert.match(r.out, /\nChoose 1-4 \[1\]: \nChoose 1-4 \[2\]: /, r.err);
+});
+
+test("loading the settings for the sample triage doesn't print the notices init already printed", async () => {
+	const printed: unknown[] = [];
+	const error = console.error;
+	console.error = (...a: unknown[]) => printed.push(a);
+	process.env.TRIAGE_OLD = "1";
+	try {
+		await quietly(() => import(`./settings?${Date.now()}`));
+	} finally {
+		console.error = error;
+		delete process.env.TRIAGE_OLD;
+	}
+	assert.deepEqual(printed, []);
 });
