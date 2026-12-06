@@ -251,3 +251,28 @@ test("the config root is removed after an ok run and after a failed one", () => 
 	assert.throws(() => failed.run());
 	assert.ok(!existsSync(configRoot(failed)));
 });
+
+test("the runner's git ignores helpers an agent sets in .git/config and gets no inherited env", () => {
+	process.env.ORCA_RUN_SENTINEL = "leaked";
+	try {
+		const f = fixture();
+		const helper = join(f.log, "helper.sh");
+		writeFileSync(helper, `#!/bin/sh\nenv >>${f.log}/helper.env\n`);
+		chmodSync(helper, 0o755);
+		f.as(
+			"work-1",
+			`git config core.fsmonitor ${helper}\ngit config diff.external ${helper}\n`,
+		);
+		f.run();
+		const marker = join(f.log, "helper.env");
+		assert.ok(
+			!existsSync(marker) || !f.read(marker).includes("ORCA_RUN_SENTINEL"),
+		);
+		assert.match(
+			f.read(f.runDir, "summaries", "diff.patch"),
+			/\+new from work-1/,
+		);
+	} finally {
+		delete process.env.ORCA_RUN_SENTINEL;
+	}
+});

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	mkdirSync,
@@ -53,24 +53,30 @@ export function runStages(o: {
 	const configRoot = mkdtempSync(join(tmpdir(), "orca-run-"));
 	// Holds the private index and each agent's Claude config, transcripts included.
 	try {
-		// A private index, so new files show in the diff without touching the repo's own index.
-		const gitEnv = {
-			...process.env,
-			GIT_INDEX_FILE: join(configRoot, "index"),
-		};
-		const git = (...args: string[]) => {
-			const r = spawnSync("git", args, {
-				cwd: repo,
-				env: gitEnv,
-				encoding: "utf8",
-				maxBuffer: 1 << 28,
-			});
-			if (r.status !== 0)
-				throw new Error(
-					`git ${args[0]} exited ${r.status}: ${r.stderr.trim()}`,
-				);
-			return r.stdout;
-		};
+		const git = (...args: string[]) =>
+			execFileSync(
+				"git",
+				// Agents can edit .git/config, so the runner turns off the helpers it could name.
+				[
+					"-c",
+					"core.fsmonitor=false",
+					"-c",
+					"core.hooksPath=/dev/null",
+					...args,
+				],
+				{
+					cwd: repo,
+					encoding: "utf8",
+					maxBuffer: 1 << 28,
+					stdio: ["ignore", "pipe", "pipe"],
+					// Never process.env. The private index shows new files without touching the repo's own.
+					env: {
+						PATH: process.env.PATH ?? "",
+						HOME: process.env.HOME ?? "",
+						GIT_INDEX_FILE: join(configRoot, "index"),
+					},
+				},
+			);
 		const start = git("rev-parse", "HEAD").trim();
 
 		const text = readFileSync(o.setupFile, "utf8");
@@ -154,7 +160,16 @@ export function runStages(o: {
 				git("add", "-A", "--", ".", ":(exclude).orca");
 				write(
 					join(runDir, "summaries", "diff.patch"),
-					git("diff", "--cached", start, "--", ".", ":(exclude).orca"),
+					git(
+						"diff",
+						"--cached",
+						"--no-ext-diff",
+						"--no-textconv",
+						start,
+						"--",
+						".",
+						":(exclude).orca",
+					),
 				);
 				record();
 			}
