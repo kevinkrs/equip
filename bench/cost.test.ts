@@ -1,6 +1,11 @@
 import assert from "node:assert";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { collectorUsage, priceRequest } from "./cost";
+import { applyCollector, CSV_HEADER } from "./run";
+import { benchTokens, checkTokens } from "./tokens";
 
 const str = (stringValue: string) => ({ stringValue });
 const int = (n: number) => ({ intValue: String(n) });
@@ -154,4 +159,104 @@ test("collector usage is summed per cell: bench attributes, the orca run id, and
 	);
 	assert.deepEqual(odd.unpriced, ["mystery-1"]);
 	assert.equal(odd.cost_usd, undefined);
+});
+
+test("results.csv takes tokens and cost from the collector, and a run record off by more than 2% is flagged", () => {
+	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
+	const header = CSV_HEADER;
+	writeFileSync(
+		join(runDir, "results.partial.csv"),
+		[
+			header,
+			// In-container cost 0.0009 matches the collector's for A.
+			"r1,t1,actual,true,false,A,1,claude-sonnet-5-5,true,1,1,1,1,0.0009,3,10.0,0,",
+			"r1,t1,actual,true,false,D,1,orca,true,,,,,0.00001,4,20.0,0,",
+			"",
+		].join("\n"),
+	);
+	const record = (arm: string, extra: object) => {
+		const d = join(runDir, "t1", arm, "1");
+		mkdirSync(d, { recursive: true });
+		writeFileSync(
+			join(d, "record.json"),
+			JSON.stringify({ run_id: "r1", task: "t1", arm, rep: 1, ...extra }),
+		);
+		return join(d, "record.json");
+	};
+	record("A", {});
+	const d = record("D", {
+		orca: {
+			run_id: "cell-d",
+			in_container: {
+				claude_cost_usd: 0.00001,
+				triage_input_tokens: 1000,
+				triage_output_tokens: 100,
+			},
+		},
+	});
+	mkdirSync(join(runDir, "otel"));
+	writeFileSync(
+		join(runDir, "otel", "otel.jsonl"),
+		[
+			logs(
+				{
+					"bench.run_id": "r1",
+					"bench.task": "t1",
+					"bench.arm": "A",
+					"bench.rep": "1",
+				},
+				[event("claude-sonnet-5-5", [100, 10, 1000, 200])],
+			),
+			logs({ "orca.run_id": "cell-d" }, [
+				event("claude-haiku-5-5", [50, 5, 0, 0]),
+				event("claude-haiku-5-5", [50, 5, 0, 0]),
+			]),
+			traces("orca-triage-cell-d", [
+				chat("claude-fable-5-2", [1000, 100, 600, 300]),
+			]),
+		].join("\n"),
+	);
+	const flagged = applyCollector(runDir);
+	const [h, a, dRow] = readFileSync(join(runDir, "results.csv"), "utf8")
+		.trim()
+		.split("\n");
+	assert.equal(h, header);
+	assert.equal(
+		a,
+		"r1,t1,actual,true,false,A,1,claude-sonnet-5-5,true,100,10,1000,200,0.0009,3,10.0,0,ok",
+	);
+	// The claude processes plus the triage: 1.5e-5 + 0.00792. The claude part is 50% off its record.
+	assert.equal(
+		dRow,
+		"r1,t1,actual,true,false,D,1,orca,true,200,110,600,300,0.007935,4,20.0,0,off",
+	);
+	const collector = JSON.parse(readFileSync(d, "utf8")).collector;
+	assert.equal(collector.cross_check.status, "off");
+	assert.match(collector.cross_check.details.join("\n"), /claude cost/);
+	assert.deepEqual(flagged, ["t1/D/1"]);
+	assert.match(
+		benchTokens(runDir).text,
+		/^FAIL t1\/D\/1: cross-check off: claude cost: collector 0\.000015 vs run record 0\.00001$/m,
+	);
+});
+
+test("gate 2 skips arm D rows and their events, and says so", () => {
+	const r = checkTokens(
+		[
+			{
+				record: { run_id: "r1", task: "t1", arm: "D", rep: 1 },
+				result: undefined,
+			},
+		],
+		{
+			"otel.jsonl": logs({ "orca.run_id": "cell-d" }, [
+				event("claude-haiku-5-5", [50, 5, 0, 0]),
+			]),
+		},
+	);
+	assert.match(
+		r.text,
+		/^SKIP t1\/D\/1: arm D is priced from the collector and cross-checked against its run record$/m,
+	);
+	assert.doesNotMatch(r.text, /unknown session/);
 });

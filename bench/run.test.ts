@@ -275,7 +275,7 @@ test("a run plan sends the problem statement on stdin, caps turns, and tags tele
 test("a CSV row follows the header, with known_easy false unless the manifest says so", () => {
 	assert.equal(
 		CSV_HEADER,
-		"run_id,task,source,scored,known_easy,arm,rep,model,resolved,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,total_cost_usd,num_turns,wall_seconds,exit_code",
+		"run_id,task,source,scored,known_easy,arm,rep,model,resolved,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,total_cost_usd,num_turns,wall_seconds,exit_code,cross_check",
 	);
 	const row = {
 		run_id: "r1",
@@ -306,11 +306,11 @@ test("a CSV row follows the header, with known_easy false unless the manifest sa
 	};
 	assert.equal(
 		csvLine(row),
-		"r1,actual-1,actual,true,false,A,1,claude-sonnet-5-5,true,11,22,33,44,0.5,7,12.3,0",
+		"r1,actual-1,actual,true,false,A,1,claude-sonnet-5-5,true,11,22,33,44,0.5,7,12.3,0,",
 	);
 	assert.equal(
 		csvLine({ ...row, task: { ...task, known_easy: true }, result: undefined }),
-		"r1,actual-1,actual,true,true,A,1,claude-sonnet-5-5,true,,,,,,,12.3,0",
+		"r1,actual-1,actual,true,true,A,1,claude-sonnet-5-5,true,,,,,,,12.3,0,",
 	);
 });
 

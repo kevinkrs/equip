@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseResult, type Result } from "#/executor/claude-code";
-import { TOKEN_TYPES, type Usage, usageOf } from "./run";
+import { ARMS, TOKEN_TYPES, type Usage, usageOf } from "./run";
 
 // modelUsage leaves out the permission classifier (auto mode, never on under dontAsk).
 // The auto_mode* query_source names are read from the 2.1.337 binary; the docs do not list them.
@@ -67,6 +67,8 @@ export function checkTokens(
 ) {
 	const problems: string[] = [];
 	const skipped: string[] = [];
+	// Arms D run many claude processes and a triage, with no single -p JSON to hold them against.
+	const orca: string[] = [];
 	const name = (r: Record_) => `${r.task}/${r.arm}/${r.rep}`;
 	const bySession = new Map<
 		string,
@@ -75,7 +77,8 @@ export function checkTokens(
 	for (const { record, result } of runs) {
 		const session = result?.session_id;
 		const seen = session && bySession.get(session);
-		if (!session && timedOut(record)) skipped.push(name(record));
+		if (ARMS[record.arm]?.orca) orca.push(name(record));
+		else if (!session && timedOut(record)) skipped.push(name(record));
 		else if (!session) problems.push(`${name(record)}: no -p JSON`);
 		else if (seen)
 			problems.push(
@@ -121,6 +124,8 @@ export function checkTokens(
 							continue;
 						const session = String(a["session.id"]);
 						const run = bySession.get(session);
+						if (!run && resource["orca.run_id"] && !resource["bench.run_id"])
+							continue;
 						if (!run) {
 							const tagged = `${resource["bench.task"]}/${resource["bench.arm"]}/${resource["bench.rep"]}`;
 							if (skipped.includes(tagged)) continue;
@@ -169,6 +174,10 @@ export function checkTokens(
 		text: [
 			...lines,
 			...skipped.map((s) => `SKIP ${s}: timed out, no modelUsage`),
+			...orca.map(
+				(s) =>
+					`SKIP ${s}: arm D is priced from the collector and cross-checked against its run record`,
+			),
 			...problems.map((p) => `FAIL ${p}`),
 		].join("\n"),
 	};
@@ -194,10 +203,22 @@ export function benchTokens(runDir: string) {
 	const files = existsSync(otel)
 		? readdirSync(otel).filter((f) => /^otel.*\.jsonl$/.test(f))
 		: [];
-	return checkTokens(
+	const r = checkTokens(
 		runs,
 		Object.fromEntries(
 			files.map((f) => [f, readFileSync(join(otel, f), "utf8")]),
 		),
 	);
+	// The collector's cost against each run's own record (applyCollector), for every arm.
+	const off = runs.flatMap(({ record }) =>
+		record.collector?.cross_check?.status === "off"
+			? [
+					`FAIL ${record.task}/${record.arm}/${record.rep}: cross-check off: ${record.collector.cross_check.details.join("; ")}`,
+				]
+			: [],
+	);
+	return {
+		ok: r.ok && !off.length,
+		text: [r.text, ...off].join("\n"),
+	};
 }

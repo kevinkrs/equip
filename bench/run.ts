@@ -21,6 +21,7 @@ import {
 	type Result,
 	WRITE,
 } from "#/executor/claude-code";
+import { collectorUsage } from "./cost";
 import { agentImage, type Image, LIMITS, platform } from "./image";
 import { credentialEnv, NETWORK, PROXY, taskEnv, withSandbox } from "./sandbox";
 import { docker, must, yieldToSignals } from "./sh";
@@ -217,8 +218,11 @@ type Row = {
 	result: Result | undefined;
 	wall_seconds?: number;
 	exit_code: number;
+	// ok, off (the run record and the collector differ by more than 2%) or none (nothing to compare).
+	cross_check?: string;
 };
-// results.csv: each column once, in order. Token and cost cells stay empty without a -p JSON.
+// results.csv: each column once, in order. While the matrix runs, results.partial.csv holds the
+// in-container tokens and cost; applyCollector replaces them with the collector's.
 const COLUMNS: [string, (r: Row) => unknown][] = [
 	["run_id", (r) => r.run_id],
 	["task", (r) => r.task.id],
@@ -237,6 +241,7 @@ const COLUMNS: [string, (r: Row) => unknown][] = [
 	["num_turns", (r) => r.result?.num_turns],
 	["wall_seconds", (r) => r.wall_seconds?.toFixed(1)],
 	["exit_code", (r) => r.exit_code],
+	["cross_check", (r) => r.cross_check],
 ];
 export const CSV_HEADER = COLUMNS.map(([c]) => c).join(",");
 /** One results.csv line. Ids are [a-zA-Z0-9_.-], so no quoting. */
@@ -979,7 +984,7 @@ export async function benchRun(o: RunRequest) {
 			)
 		: undefined;
 	mkdirSync(runDir, { recursive: true });
-	const csv = join(runDir, "results.csv");
+	const csv = join(runDir, "results.partial.csv");
 	writeFileSync(csv, `${CSV_HEADER}\n`);
 	// withSandbox's Ctrl-C handler exits the process; "exit" listeners still run, synchronously.
 	const redactOnExit = () => redactRunFiles(runDir, Object.values(credential));
@@ -1038,9 +1043,120 @@ export async function benchRun(o: RunRequest) {
 	});
 	process.off("exit", redactOnExit);
 	const credential_seen = redactOnExit();
+	const cross_check_off = applyCollector(runDir);
+	for (const cell of cross_check_off)
+		console.error(`cross-check off: ${cell} (see its record.json)`);
 	writeFileSync(
 		join(runDir, "run.json"),
-		`${JSON.stringify({ run_id: runId, credential_seen }, null, 2)}\n`,
+		`${JSON.stringify({ run_id: runId, credential_seen, cross_check_off }, null, 2)}\n`,
 	);
 	return runDir;
+}
+
+/**
+ * Rewrites results.csv from results.partial.csv with every arm's tokens and cost taken from the
+ * collector: a Claude Code arm's events by its bench attributes, an arm D's claude events by its
+ * orca run id and its triage spans by their service name, priced per request (cost.ts). The
+ * in-container numbers are a cross-check: a difference over 2% marks the row off and is noted
+ * in record.json. Returns the cells marked off.
+ */
+export function applyCollector(runDir: string) {
+	const otel = join(runDir, "otel");
+	const files = Object.fromEntries(
+		(existsSync(otel) ? readdirSync(otel) : [])
+			.filter((f) => /^otel.*\.jsonl$/.test(f))
+			.map((f) => [f, readFileSync(join(otel, f), "utf8")]),
+	);
+	const header = CSV_HEADER.split(",");
+	const col = (c: string) => header.indexOf(c);
+	const flagged: string[] = [];
+	const lines = readFileSync(join(runDir, "results.partial.csv"), "utf8")
+		.trim()
+		.split("\n")
+		.slice(1)
+		.map((line) => {
+			const cells = line.split(",");
+			while (cells.length < header.length) cells.push("");
+			const [run_id, task, arm, rep] = ["run_id", "task", "arm", "rep"].map(
+				(c) => cells[col(c)],
+			);
+			const file = join(runDir, task, arm, rep, "record.json");
+			const record = existsSync(file)
+				? JSON.parse(readFileSync(file, "utf8"))
+				: undefined;
+			const details: string[] = [];
+			let checked = false;
+			const compare = (what: string, got: number, want: unknown) => {
+				if (typeof want !== "number") return;
+				checked = true;
+				if (Math.abs(got - want) > 0.02 * want)
+					details.push(`${what}: collector ${got} vs run record ${want}`);
+			};
+			let usage: ReturnType<typeof collectorUsage>;
+			if (ARMS[arm]?.orca) {
+				const id = record?.orca?.run_id;
+				const claude = collectorUsage(files, [`orca:${id}`]);
+				const triage = collectorUsage(files, [`svc:orca-triage-${id}`]);
+				const ic = record?.orca?.in_container ?? {};
+				if (claude.cost_usd !== undefined)
+					compare("claude cost", claude.cost_usd, ic.claude_cost_usd);
+				const t = triage.tokens;
+				if (triage.requests) {
+					compare(
+						"triage input tokens",
+						t.input + t.cache_read + t.cache_write,
+						ic.triage_input_tokens,
+					);
+					compare("triage output tokens", t.output, ic.triage_output_tokens);
+				}
+				usage = {
+					tokens: {
+						input: claude.tokens.input + t.input,
+						output: claude.tokens.output + t.output,
+						cache_read: claude.tokens.cache_read + t.cache_read,
+						cache_write: claude.tokens.cache_write + t.cache_write,
+					},
+					cost_usd:
+						claude.cost_usd === undefined || triage.cost_usd === undefined
+							? undefined
+							: claude.cost_usd + triage.cost_usd,
+					unpriced: [...claude.unpriced, ...triage.unpriced],
+					requests: claude.requests + triage.requests,
+				};
+			} else {
+				usage = collectorUsage(files, [
+					`bench:${run_id}/${task}/${arm}/${rep}`,
+				]);
+				const own = cells[col("total_cost_usd")];
+				if (own !== "" && usage.cost_usd !== undefined)
+					compare("cost", usage.cost_usd, Number(own));
+			}
+			for (const m of usage.unpriced) details.push(`no price for model ${m}`);
+			const status = details.length ? "off" : checked ? "ok" : "none";
+			const has = usage.requests > 0;
+			cells[col("input_tokens")] = has ? String(usage.tokens.input) : "";
+			cells[col("output_tokens")] = has ? String(usage.tokens.output) : "";
+			cells[col("cache_read_tokens")] = has
+				? String(usage.tokens.cache_read)
+				: "";
+			cells[col("cache_write_tokens")] = has
+				? String(usage.tokens.cache_write)
+				: "";
+			cells[col("total_cost_usd")] =
+				has && usage.cost_usd !== undefined
+					? String(Number(usage.cost_usd.toFixed(6)))
+					: "";
+			cells[col("cross_check")] = status;
+			if (record) {
+				record.collector = { ...usage, cross_check: { status, details } };
+				writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
+			}
+			if (status === "off") flagged.push(`${task}/${arm}/${rep}`);
+			return cells.join(",");
+		});
+	writeFileSync(
+		join(runDir, "results.csv"),
+		`${[CSV_HEADER, ...lines].join("\n")}\n`,
+	);
+	return flagged;
 }
