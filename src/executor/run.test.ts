@@ -391,3 +391,52 @@ test("a symlink an agent plants in the run record is never written through", () 
 	assert.throws(() => dir.run(), /outside the run record/);
 	assert.ok(!existsSync(join(outside, "test-1.json")));
 });
+
+test("an existing run dir is refused and left as it was", () => {
+	const f = fixture();
+	f.run();
+	const before = f.read(f.runDir, "run.json");
+	assert.throws(() => f.run(), /EEXIST/);
+	assert.equal(f.read(f.runDir, "run.json"), before);
+});
+
+test("a run id that could leave .orca/runs is rejected before anything is written", () => {
+	const f = fixture();
+	for (const runId of ["../x", "a/b", "", "."])
+		assert.throws(() => f.run({ runId }), /run id/);
+	assert.ok(!existsSync(join(f.repo, ".orca")));
+});
+
+test("a skipped worker skips its own dependants too", () => {
+	// Waves: work-1 (a) and work-2 (d), then work-3 (b after a), then work-4 (c after b).
+	const f = fixture(
+		[pkg("a", 2), pkg("d", 2), pkg("b", 2, ["a"]), pkg("c", 2, ["b"])],
+		["orchestrate"],
+	);
+	f.as("work-1", "exit 1\n");
+	const summary = f.run();
+	assert.deepStrictEqual(f.order(), ["work-1", "work-2"]);
+	assert.deepStrictEqual(
+		summary.rows.map((r) => [r.agent, r.status]),
+		[
+			["work-1", "failed"],
+			["work-2", "ok"],
+			["work-3", "skipped"],
+			["work-4", "skipped"],
+		],
+	);
+});
+
+test("with an orchestrator the work stage is one process with its agents file written", () => {
+	const f = fixture([pkg("a", 2), pkg("b", 2)]);
+	assert.equal(f.run().status, "ok");
+	assert.deepStrictEqual(f.order(), ["orchestrate-1", "test-1", "review-1"]);
+	const argv = f.read(f.log, "orchestrate-1.argv").trim().split("\n");
+	assert.equal(argv[argv.indexOf("--agent") + 1], "orchestrate-1");
+	const agents = JSON.parse(f.read(argv[argv.indexOf("--agents") + 1]));
+	assert.deepStrictEqual(Object.keys(agents), [
+		"orchestrate-1",
+		"work-1",
+		"work-2",
+	]);
+});
