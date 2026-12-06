@@ -23,6 +23,7 @@ export type Row = {
 export type RunSummary = {
 	status: "running" | "ok" | "failed";
 	start: string;
+	base_tree: string;
 	rows: Row[];
 	error?: string;
 };
@@ -78,6 +79,10 @@ export function runStages(o: {
 				},
 			);
 		const start = git("rev-parse", "HEAD").trim();
+		const paths = ["--", ".", ":(exclude).orca"];
+		// The tree as the run finds it, uncommitted work included, so the diff holds only the run's changes.
+		git("add", "-A", ...paths);
+		const base_tree = git("write-tree").trim();
 
 		const text = readFileSync(o.setupFile, "utf8");
 		const setup = parseSetup(JSON.parse(text));
@@ -94,7 +99,12 @@ export function runStages(o: {
 		// Not recursive: an existing run is never overwritten.
 		mkdirSync(runDir);
 		const setupCopy = join(runDir, "setup.json");
-		const summary: RunSummary = { status: "running", start, rows: [] };
+		const summary: RunSummary = {
+			status: "running",
+			start,
+			base_tree,
+			rows: [],
+		};
 		const record = () =>
 			write(join(runDir, "run.json"), `${JSON.stringify(summary, null, 2)}\n`);
 		try {
@@ -157,7 +167,7 @@ export function runStages(o: {
 				if (row.status === "failed") bad.add(p.agent);
 				if (typeof json?.result === "string")
 					write(join(runDir, "summaries", `${p.agent}.md`), `${json.result}\n`);
-				git("add", "-A", "--", ".", ":(exclude).orca");
+				git("add", "-A", ...paths);
 				write(
 					join(runDir, "summaries", "diff.patch"),
 					git(
@@ -165,10 +175,8 @@ export function runStages(o: {
 						"--cached",
 						"--no-ext-diff",
 						"--no-textconv",
-						start,
-						"--",
-						".",
-						":(exclude).orca",
+						base_tree,
+						...paths,
 					),
 				);
 				record();

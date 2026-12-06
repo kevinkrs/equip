@@ -276,3 +276,15 @@ test("the runner's git ignores helpers an agent sets in .git/config and gets no 
 		delete process.env.ORCA_RUN_SENTINEL;
 	}
 });
+
+test("work in the tree before the run stays out of diff.patch", () => {
+	const f = fixture();
+	writeFileSync(join(f.repo, "secret.txt"), "TOKEN=abc\n");
+	writeFileSync(join(f.repo, "README.md"), "hello\nmine\n");
+	const summary = f.run();
+	const diff = f.read(f.runDir, "summaries", "diff.patch");
+	assert.ok(!diff.includes("secret") && !diff.includes("+mine"), diff);
+	assert.match(diff, /\+edit by work-1/);
+	assert.match(summary.base_tree, /^[0-9a-f]{40}$/);
+	assert.equal(summary.start, f.git("rev-parse", "HEAD").trim());
+});
