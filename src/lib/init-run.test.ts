@@ -1450,3 +1450,19 @@ test("interactive: a rejected shell key that the user skips warns that it keeps 
 		/^warning {2}OPENAI_API_KEY in your shell overrides fixture\.env\./m,
 	);
 });
+
+test("interactive: when every triage option fails, the prompt shows no default", async () => {
+	const none = createServer((_req, res) => {
+		res.writeHead(200, { "content-type": "application/json" });
+		res.end(JSON.stringify({ data: [{ id: "claude-other" }] }));
+	});
+	await new Promise<void>((done) => none.listen(0, "127.0.0.1", done));
+	const r = await tty(["1", "", ""], {
+		env: {
+			ANTHROPIC_API_KEY: KEY,
+			ANTHROPIC_BASE_URL: `http://127.0.0.1:${(none.address() as AddressInfo).port}`,
+		},
+	});
+	none.close();
+	assert.match(r.out, /\nChoose 1-4 \[1\]: \nChoose 1-4: \n/);
+});

@@ -843,7 +843,7 @@ export async function runInit(
 			const i = options.findIndex((x) => x.id === def);
 			for (;;) {
 				const a = await ask(
-					`Choose 1-${n} [${i >= 0 ? i + 1 : def ? modelName(def) : n}]:`,
+					`Choose 1-${n}${i >= 0 ? ` [${i + 1}]` : def ? ` [${modelName(def)}]` : ""}:`,
 				);
 				if (!a) {
 					if (def) return def;
