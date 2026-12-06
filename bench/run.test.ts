@@ -14,7 +14,9 @@ import {
 	benchRun,
 	CSV_HEADER,
 	csvLine,
+	execArgs,
 	planArm,
+	planOrca,
 	planRuns,
 	prepare,
 	readCopied,
@@ -87,6 +89,16 @@ test("a failing or throwing diff step gives a patch error, not a thrown run", ()
 			error: "the diff file was not a file",
 		},
 	);
+	// Arm D leaves Orca's own .orca/ out of both the add and the diff.
+	const calls: string[][] = [];
+	const seen = (args: string[]) => {
+		calls.push(args);
+		return { code: 0, err: "" };
+	};
+	takePatch(seen, write, dir, "base", [".orca"]);
+	for (const args of calls)
+		assert.deepEqual(args.slice(-3), ["--", ".", ":(exclude).orca"]);
+	assert.equal(calls.length, 2);
 });
 
 test("a copied report counts only as a regular file, not a symlink, a directory or nothing", () => {
@@ -172,6 +184,8 @@ test("arms pin their models, and only B appends a prompt", () => {
 			"A-light": "claude-haiku-5-5",
 			B: "claude-sonnet-5-5",
 			C: "claude-fable-5-2",
+			D: "orca",
+			"D-tier": "orca",
 		},
 	);
 	const b = planArm({ ...run, arm: "B" });
@@ -187,8 +201,8 @@ test("arms pin their models, and only B appends a prompt", () => {
 test("a run is refused for an unknown arm, arm B without its file, or an empty arm B file", () => {
 	const base = { arms: ["A"], tasks: [], reps: 1, timeout: 1 };
 	assert.throws(
-		() => prepare({ ...base, arms: ["A", "D"] }),
-		/Unknown arms: D/,
+		() => prepare({ ...base, arms: ["A", "E"] }),
+		/Unknown arms: E/,
 	);
 	assert.throws(() => prepare({ ...base, arms: ["B"] }), /arm B needs/);
 	assert.throws(
@@ -298,4 +312,125 @@ test("a CSV row follows the header, with known_easy false unless the manifest sa
 		csvLine({ ...row, task: { ...task, known_easy: true }, result: undefined }),
 		"r1,actual-1,actual,true,true,A,1,claude-sonnet-5-5,true,,,,,,,12.3,0",
 	);
+});
+
+test("arm D triages with web search off and its own service name, then runs the setup", () => {
+	const { id, steps } = planOrca({
+		arm: "D",
+		task,
+		rep: 2,
+		runId: "2026-12-06T10-00-00-000Z",
+		seam: false,
+		fake: false,
+	});
+	assert.equal(id, "2026-12-06T10-00-00-000Z-actual-1-D-2");
+	assert.deepEqual(
+		steps.map((s) => s.name),
+		["triage", "run"],
+	);
+	const [triage, run] = steps;
+	assert.deepEqual(triage.argv, [
+		"/bench/bin/orca",
+		"triage",
+		"--out",
+		"/bench/orca/setup.json",
+		"--",
+		task.problem_statement,
+	]);
+	assert.equal(triage.env.ORCA_WEB_SEARCH, "false");
+	assert.equal(triage.env.OTEL_SERVICE_NAME, `orca-triage-${id}`);
+	assert.equal(
+		triage.env.OTEL_EXPORTER_OTLP_ENDPOINT,
+		"http://orca-bench-otel:4318",
+	);
+	assert.deepEqual(run.argv, [
+		"/bench/bin/orca",
+		"run",
+		"/bench/orca/setup.json",
+		"--record-root",
+		"/bench/orca/runs",
+		"--run-id",
+		id,
+	]);
+	assert.equal(run.env.CLAUDE_CODE_ENABLE_TELEMETRY, "1");
+});
+
+test("D-tier with the setup seam and a fake claude skips triage and finds the fake first on PATH", () => {
+	const { id, steps } = planOrca({
+		arm: "D-tier",
+		task,
+		rep: 1,
+		runId: "r1",
+		seam: true,
+		fake: true,
+	});
+	assert.equal(steps.length, 1);
+	assert.deepEqual(steps[0].argv, [
+		"sh",
+		"-c",
+		'PATH=/bench/bin:$PATH exec "$@"',
+		"sh",
+		"/bench/bin/orca",
+		"run",
+		"/bench/orca/setup.json",
+		"--record-root",
+		"/bench/orca/runs",
+		"--run-id",
+		id,
+		"--tier-only",
+	]);
+});
+
+test("a container exec passes the credential by name only", () => {
+	const args = execArgs({
+		name: "c1",
+		cwd: "/app",
+		env: { ORCA_WEB_SEARCH: "false" },
+		credential: ["ANTHROPIC_API_KEY"],
+		timeout: 60,
+		argv: ["/bench/bin/orca", "run"],
+	});
+	assert.deepEqual(args, [
+		"exec",
+		"-i",
+		"-u",
+		"agent",
+		"-w",
+		"/app",
+		"-e",
+		"ORCA_WEB_SEARCH=false",
+		"-e",
+		"ANTHROPIC_API_KEY",
+		"c1",
+		"timeout",
+		"-k",
+		"10",
+		"60",
+		"/bench/bin/orca",
+		"run",
+	]);
+});
+
+test("arm D needs an API key for triage, and a fake claude needs the setup seam", () => {
+	const base = { tasks: [], reps: 1, timeout: 1 };
+	assert.throws(
+		() => prepare({ ...base, arms: ["D"], claudeBin: armB }),
+		/arm D with --claude-bin needs --setup/,
+	);
+	assert.equal(
+		prepare({ ...base, arms: ["D-tier"], claudeBin: armB, setup: armB })
+			.arms[0],
+		"D-tier",
+	);
+	const saved = process.env.BENCH_CREDENTIAL;
+	process.env.BENCH_CREDENTIAL = "sk-ant-oat01-x";
+	try {
+		assert.throws(
+			() => prepare({ ...base, arms: ["D"] }),
+			/arm D needs an API key/,
+		);
+	} finally {
+		if (saved === undefined) delete process.env.BENCH_CREDENTIAL;
+		else process.env.BENCH_CREDENTIAL = saved;
+	}
 });

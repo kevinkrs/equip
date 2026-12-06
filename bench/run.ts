@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	parseResult,
 	planWorker,
@@ -32,12 +33,21 @@ import {
 	VITEST_REPORT,
 } from "./task";
 
-/** An arm is a model plus an optional appended prompt; nothing else differs. C is in the table, not in the pilot set. */
-export const ARMS: Record<string, { model: string; appendPrompt: boolean }> = {
+/**
+ * A Claude Code arm is a model plus an optional appended prompt; nothing else differs. C is in
+ * the table, not in the pilot set. D and D-tier are Orca: triage, then orca run, whose setup picks
+ * the models.
+ */
+export const ARMS: Record<
+	string,
+	{ model: string; appendPrompt: boolean; orca?: { tierOnly: boolean } }
+> = {
 	A: { model: "claude-sonnet-5-5", appendPrompt: false },
 	"A-light": { model: "claude-haiku-5-5", appendPrompt: false },
 	B: { model: "claude-sonnet-5-5", appendPrompt: true },
 	C: { model: "claude-fable-5-2", appendPrompt: false },
+	D: { model: "orca", appendPrompt: false, orca: { tierOnly: false } },
+	"D-tier": { model: "orca", appendPrompt: false, orca: { tierOnly: true } },
 };
 // bench marker's one call: Haiku, cheapest, since it only has to repeat a line of its prompt.
 export const MARKER_MODEL = "claude-haiku-5-5";
@@ -50,6 +60,96 @@ const IN = "/bench";
 const GRADE_TIMEOUT = 600;
 const sha256 = (data: string | Buffer) =>
 	createHash("sha256").update(data).digest("hex");
+// Arm D in the container: the orca binary and a fake claude in bin/, setup and run records in orca/.
+const ORCA_BIN = `${IN}/bin/orca`;
+const ORCA_DIR = `${IN}/orca`;
+
+/** docker exec as agent in the run container, with the arm timeout. The credential goes in as -e NAME: its value is only in the docker CLI's env. */
+export const execArgs = (o: {
+	name: string;
+	cwd: string;
+	env: Record<string, string>;
+	credential: string[];
+	timeout: number;
+	argv: string[];
+}) => [
+	"exec",
+	"-i",
+	"-u",
+	"agent",
+	"-w",
+	o.cwd,
+	...Object.entries(o.env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+	...o.credential.flatMap((k) => ["-e", k]),
+	o.name,
+	"timeout",
+	"-k",
+	"10",
+	String(o.timeout),
+	...o.argv,
+];
+
+/**
+ * Arm D's steps in the container: orca triage (skipped when the --setup seam gives the setup),
+ * then orca run. The run id names the cell, so its claude processes' telemetry carries it as
+ * orca.run_id, and the triage's spans carry it in their service name.
+ */
+export function planOrca(o: {
+	arm: string;
+	task: Task;
+	rep: number;
+	runId: string;
+	seam: boolean;
+	fake: boolean;
+}) {
+	const id = `${o.runId}-${o.task.id}-${o.arm}-${o.rep}`.replace(
+		/[^A-Za-z0-9_-]/g,
+		"-",
+	);
+	const setup = `${ORCA_DIR}/setup.json`;
+	const run = [
+		ORCA_BIN,
+		"run",
+		setup,
+		"--record-root",
+		`${ORCA_DIR}/runs`,
+		"--run-id",
+		id,
+		...(ARMS[o.arm].orca?.tierOnly ? ["--tier-only"] : []),
+	];
+	const steps = [
+		...(o.seam
+			? []
+			: [
+					{
+						name: "triage",
+						argv: [
+							ORCA_BIN,
+							"triage",
+							"--out",
+							setup,
+							"--",
+							o.task.problem_statement,
+						],
+						// Web search is off in the bench: its per-search fee is not in the token price.
+						env: {
+							...taskEnv(),
+							ORCA_WEB_SEARCH: "false",
+							OTEL_SERVICE_NAME: `orca-triage-${id}`,
+						},
+					},
+				]),
+		{
+			name: "run",
+			// orca run takes claude from PATH, so a fake one goes first on it.
+			argv: o.fake
+				? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", ...run]
+				: run,
+			env: taskEnv(),
+		},
+	];
+	return { id, steps };
+}
 
 /**
  * The claude -p process for one task × arm × rep, with the executor's isolation flags. With a
@@ -291,11 +391,16 @@ export function takePatch(
 	copyOut: (inside: string, to: string) => void,
 	dir: string,
 	base: string,
+	// Paths left out of the patch, such as Orca's .orca/ profile.
+	exclude: string[] = [],
 ): { patch?: string; error?: string } {
 	const inside = `/tmp/bench-${randomBytes(4).toString("hex")}.patch`;
 	const copied = join(dir, "model.patch.copied");
+	const paths = exclude.length
+		? ["--", ".", ...exclude.map((p) => `:(exclude)${p}`)]
+		: [];
 	try {
-		const add = git(["add", "-A"]);
+		const add = git(["add", "-A", ...paths]);
 		const diff = add.code
 			? add
 			: git([
@@ -306,6 +411,7 @@ export function takePatch(
 					"--no-textconv",
 					`--output=${inside}`,
 					base,
+					...paths,
 				]);
 		if (diff.code) return { error: diff.err.trim().slice(-1000) };
 		copyOut(inside, copied);
@@ -339,7 +445,264 @@ type RunOptions = {
 	credential: Record<string, string>;
 	// bench marker's prompt: run it (see planArm) and return the -p JSON, with no diff, grading, record or row.
 	marker?: string;
+	// Arms D: the orca binary for this task's image, and the --setup seam.
+	orcaBin?: string;
+	setup?: string;
 };
+
+// SWE-rebench images are amd64; Actual's are built for the host.
+const orcaArch = (t: Task) =>
+	platform(t).length || process.arch !== "arm64" ? "x64" : "arm64";
+
+/** Compiles the orca CLI into one Linux executable for arch, once per bench run. */
+const buildOrca = (arch: string) => {
+	const out = `.bench/bin/orca-${arch}`;
+	must([
+		"bun",
+		"build",
+		fileURLToPath(new URL("../src/cli.ts", import.meta.url)),
+		"--compile",
+		`--target=bun-linux-${arch}`,
+		"--outfile",
+		out,
+	]);
+	return out;
+};
+
+/** Redacts every regular file under dir in place; tells whether a credential was there. */
+const redactTree = (dir: string, secrets: string[]) => {
+	let seen = false;
+	if (!existsSync(dir)) return seen;
+	for (const f of readdirSync(dir, { recursive: true }) as string[]) {
+		const path = join(dir, f);
+		const text = readCopied(path);
+		if (text === undefined) continue;
+		const r = redact(text, secrets);
+		if (r.seen) {
+			writeFileSync(path, r.text);
+			seen = true;
+		}
+	}
+	return seen;
+};
+
+/**
+ * Arms D and D-tier: orca triage (unless the --setup seam gives the setup), then orca run, in a
+ * fresh container on the sandbox network, each step under the arm timeout; then the patch
+ * without .orca/, and grading. The run record is copied out for the cross-check.
+ */
+async function runOrca(
+	t: Task,
+	arm: string,
+	rep: number,
+	img: Image,
+	o: RunOptions,
+) {
+	if (!o.orcaBin) throw new Error(`arm ${arm} has no orca binary`);
+	const dir = join(o.runDir, t.id, arm, String(rep));
+	mkdirSync(dir, { recursive: true });
+	const { id, steps } = planOrca({
+		arm,
+		task: t,
+		rep,
+		runId: o.runId,
+		seam: !!o.setup,
+		fake: !!o.claudeBin,
+	});
+	const stage = stageDir();
+	mkdirSync(join(stage, "bin"));
+	copyFileSync(o.orcaBin, join(stage, "bin", "orca"));
+	chmodSync(join(stage, "bin", "orca"), 0o755);
+	if (o.claudeBin) {
+		copyFileSync(o.claudeBin, join(stage, "bin", "claude"));
+		chmodSync(join(stage, "bin", "claude"), 0o755);
+	}
+	// The agent user writes the setup and the run records here.
+	const work = join(stage, "orca");
+	mkdirSync(work);
+	chmodSync(work, 0o777);
+	if (o.setup) copyFileSync(o.setup, join(work, "setup.json"));
+	// A fake claude has no credential, and orca run still wants exactly one auth variable.
+	const dry: Record<string, string> = o.claudeBin
+		? { CLAUDE_CODE_OAUTH_TOKEN: "fake-claude" }
+		: {};
+	const name = `orca-bench-run-${randomBytes(4).toString("hex")}`;
+	const secrets = Object.values(o.credential);
+	let credential_seen = false;
+	const clean = (text: string) => {
+		const r = redact(text, secrets);
+		credential_seen ||= r.seen;
+		return r.text;
+	};
+	const ran: {
+		name: string;
+		argv: string[];
+		env: Record<string, string>;
+		exit_code: number;
+		seconds: number;
+	}[] = [];
+	let patch = "";
+	let patchError: string | undefined;
+	const record = join(dir, "orca");
+	try {
+		must([
+			"docker",
+			"run",
+			"-d",
+			"--name",
+			name,
+			"--network",
+			NETWORK,
+			...LIMITS,
+			...platform(t),
+			"--entrypoint",
+			"sleep",
+			img.tag,
+			"infinity",
+		]);
+		must(["docker", "cp", stage, `${name}:${IN}`]);
+		for (const s of steps) {
+			const env = { ...s.env, ...dry };
+			const start = performance.now();
+			const r = docker(
+				execArgs({
+					name,
+					cwd: img.cwd,
+					env,
+					credential: Object.keys(o.credential),
+					timeout: o.timeout,
+					argv: s.argv,
+				}),
+				undefined,
+				o.credential,
+				o.timeout + 30,
+			);
+			// As in runOne: a pending Ctrl-C runs its handler before any diff, grading or row.
+			await yieldToSignals();
+			ran.push({
+				name: s.name,
+				argv: s.argv,
+				env,
+				exit_code: r.code,
+				seconds: (performance.now() - start) / 1000,
+			});
+			writeFileSync(join(dir, `${s.name}.stdout.log`), clean(r.out));
+			writeFileSync(join(dir, `${s.name}.stderr.log`), clean(r.err));
+			if (r.code) break;
+		}
+		docker(["cp", `${name}:${ORCA_DIR}/.`, record]);
+		credential_seen = redactTree(record, secrets) || credential_seen;
+		const git = (args: string[]) =>
+			docker(
+				[
+					"exec",
+					"-u",
+					"agent",
+					"-w",
+					img.cwd,
+					name,
+					"git",
+					"-c",
+					"core.fsmonitor=false",
+					"-c",
+					"core.hooksPath=/dev/null",
+					...args,
+				],
+				undefined,
+				undefined,
+				60,
+			);
+		const taken = takePatch(
+			git,
+			(inside, to) => must(["docker", "cp", `${name}:${inside}`, to]),
+			dir,
+			t.base_commit,
+			[".orca"],
+		);
+		patchError = taken.error;
+		patch = clean(taken.patch ?? "");
+	} finally {
+		docker(["rm", "-f", name]);
+		rmSync(stage, { recursive: true, force: true });
+	}
+	writeFileSync(join(dir, "model.patch"), patch);
+	let graded: ReturnType<typeof grade> | { error: string; resolved: false };
+	try {
+		graded = grade(t, img, patch, dir, clean);
+	} catch (e) {
+		graded = {
+			error: clean(e instanceof Error ? e.message : String(e)),
+			resolved: false,
+		};
+	}
+	await yieldToSignals();
+	// The in-container numbers, kept as the cross-check for the collector's.
+	const stagesDir = join(record, "runs", id, "stages");
+	const stages = (existsSync(stagesDir) ? readdirSync(stagesDir) : [])
+		.filter((f) => f.endsWith(".json"))
+		.map((f) => parseResult(readCopied(join(stagesDir, f)) ?? ""));
+	const setupText = readCopied(join(record, "setup.json"));
+	const triage = setupText
+		? (parseResult(setupText) as { triage?: Record<string, unknown> })?.triage
+		: undefined;
+	const sum = (k: "total_cost_usd" | "num_turns") =>
+		stages.reduce((n, r) => n + (typeof r?.[k] === "number" ? r[k] : 0), 0);
+	const last = ran.at(-1);
+	const exit_code = last?.exit_code ?? -1;
+	const wall_seconds = ran.reduce((n, s) => n + s.seconds, 0);
+	writeFileSync(
+		join(dir, "record.json"),
+		`${JSON.stringify(
+			{
+				...recordHeader(o.runId, t, arm, rep),
+				images: img.images,
+				cli_version: img.cli_version,
+				claude_bin: o.claudeBin
+					? { fake: true, sha256: sha256(readFileSync(o.claudeBin)) }
+					: null,
+				orca: {
+					run_id: id,
+					tier_only: !!ARMS[arm].orca?.tierOnly,
+					binary_sha256: sha256(readFileSync(o.orcaBin)),
+					setup: o.setup
+						? { seam: true, sha256: sha256(readFileSync(o.setup)) }
+						: { seam: false },
+					web_search: "off",
+					steps: ran,
+					in_container: {
+						claude_cost_usd: sum("total_cost_usd"),
+						num_turns: sum("num_turns"),
+						triage_input_tokens: triage?.inputTokens,
+						triage_output_tokens: triage?.outputTokens,
+					},
+				},
+				credential_env: Object.keys(o.credential),
+				timeout_seconds: o.timeout,
+				exit_code,
+				wall_seconds,
+				triage_seconds: ran.find((s) => s.name === "triage")?.seconds,
+				patch_error: patchError && clean(patchError),
+				credential_seen,
+				grading: graded,
+			},
+			null,
+			2,
+		)}\n`,
+	);
+	return csvLine({
+		run_id: o.runId,
+		task: t,
+		arm,
+		rep,
+		resolved: graded.resolved,
+		result: {
+			total_cost_usd: sum("total_cost_usd"),
+			num_turns: sum("num_turns"),
+		},
+		wall_seconds,
+		exit_code,
+	});
+}
 
 /**
  * One task × arm × rep: claude -p in a fresh container on the sandbox network, then grading.
@@ -352,6 +715,7 @@ export async function runOne(
 	img: Image,
 	o: RunOptions,
 ) {
+	if (ARMS[arm]?.orca) return runOrca(t, arm, rep, img, o);
 	const dir = join(o.runDir, t.id, arm, String(rep));
 	mkdirSync(dir, { recursive: true });
 	const p = planArm({
@@ -536,6 +900,8 @@ type RunRequest = {
 	timeout: number;
 	armBFile?: string;
 	claudeBin?: string;
+	// Test seam for arms D: this setup instead of a paid triage.
+	setup?: string;
 	// More identical runs of one arm on one task, `reps` in all, when that task and arm are in the run.
 	spread?: { task: string; arm: string; reps: number };
 };
@@ -575,9 +941,19 @@ export function prepare(o: RunRequest) {
 	}
 	if (o.claudeBin && !existsSync(o.claudeBin))
 		throw new Error(`${o.claudeBin} does not exist`);
+	const orca = arms.some((a) => ARMS[a].orca);
+	if (orca && o.setup && !existsSync(o.setup))
+		throw new Error(`${o.setup} does not exist`);
+	// A fake claude has no credential, and triage can't run without one.
+	if (orca && o.claudeBin && !o.setup)
+		throw new Error("arm D with --claude-bin needs --setup <setup.json>");
 	const credential: Record<string, string> = o.claudeBin
 		? {}
 		: credentialEnv(process.env.BENCH_CREDENTIAL);
+	if (orca && !o.setup && !credential.ANTHROPIC_API_KEY)
+		throw new Error(
+			"arm D needs an API key in BENCH_CREDENTIAL: its triage can't use an OAuth token",
+		);
 	// Bun gives an exported variable precedence over --env-file and can't say which one it read.
 	const name = Object.keys(credential)[0];
 	const notice = !name
@@ -592,8 +968,16 @@ export async function benchRun(o: RunRequest) {
 	console.error(notice);
 	const runId = new Date().toISOString().replace(/[:.]/g, "-");
 	const runDir = join(RUNS_DIR, runId);
-	// Before the sandbox: image builds need the network, the runs do not.
+	// Before the sandbox: image builds and the orca binaries need the network, the runs do not.
 	const images = new Map(o.tasks.map((t) => [t.id, agentImage(t)]));
+	const orcaBins = arms.some((a) => ARMS[a].orca)
+		? new Map(
+				[...new Set(o.tasks.map(orcaArch))].map((arch) => [
+					arch,
+					buildOrca(arch),
+				]),
+			)
+		: undefined;
 	mkdirSync(runDir, { recursive: true });
 	const csv = join(runDir, "results.csv");
 	writeFileSync(csv, `${CSV_HEADER}\n`);
@@ -611,6 +995,8 @@ export async function benchRun(o: RunRequest) {
 					armFile,
 					claudeBin: o.claudeBin ?? null,
 					credential,
+					orcaBin: orcaBins?.get(orcaArch(t)),
+					setup: o.setup,
 				});
 			} catch (e) {
 				// One broken run must not cost the rest of the matrix.
