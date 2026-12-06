@@ -850,7 +850,13 @@ export async function runInit(
 			warn(
 				`warning  ${modelName(triageModel)} is ${triageTier} tier. Triage quality may drop: risk and complexity can be under-rated, which gives a lighter setup than the ticket needs.`,
 			);
-		if (!hosted.length && interactive)
+		// With openai-compatible chosen, OpenAI ids go to the local server, since openai can't be chosen with it.
+		if (
+			interactive &&
+			!triageTier &&
+			providers.includes("openai-compatible") &&
+			triageModel.startsWith("openai:")
+		)
 			warn(
 				`warning  ${modelName(triageModel)} is a local model with no tier. Triage quality depends on it: risk and complexity can be under-rated.`,
 			);

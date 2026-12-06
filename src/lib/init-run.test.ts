@@ -1279,3 +1279,18 @@ test("interactive: the sample triage gets the root env file and the repo of --di
 	assert.equal(seenEnv[0]?.SAMPLE_VAR, "from-root");
 	assert.equal(seenEnv[0]?.ORCA_REPO, root);
 });
+
+test("interactive: a local triage model warns even with a hosted provider chosen too", async () => {
+	const r = await tty(
+		["", "", "", "", "llama3.2:latest", ...Array(10).fill("")],
+		{
+			localServers: [["Ollama", local]],
+		},
+	);
+	assert.equal(r.code, 0, r.err);
+	assert.equal(config(r.root).triageModel, "openai:llama3.2:latest");
+	assert.match(
+		r.err,
+		/^warning {2}llama3\.2:latest is a local model with no tier\./m,
+	);
+});
