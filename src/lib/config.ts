@@ -48,7 +48,7 @@ const Tracing = z
 	});
 
 // The team settings committed in orca.config.json. Unknown keys are refused, so no key or token can be committed in it.
-const TeamConfig = z.strictObject({
+export const TeamConfig = z.strictObject({
 	$schema: z.string().optional(),
 	providers: z
 		.array(z.enum(["anthropic", "openai", "openai-compatible"]))
