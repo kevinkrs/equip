@@ -1216,3 +1216,20 @@ test("interactive: the preset question repeats on an invalid answer", async () =
 		/Use this preset\? \[Y\/n\/c to customize\]: x\nType y, n or c\.\n/,
 	);
 });
+
+test("interactive: with providers in the old config, local servers are still probed for the base URL", async () => {
+	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({ providers: ["anthropic"] }),
+	);
+	const r = await tty(["3", "", "", "", "", "", "", "", ""], {
+		root,
+		env: {},
+		localServers: [
+			["Ollama", `${base}/nope/v1`],
+			["LM Studio", local],
+		],
+	});
+	assert.match(r.out, new RegExp(`\\nBase URL \\[${local}\\]: `));
+});

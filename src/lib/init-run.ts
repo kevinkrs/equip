@@ -398,7 +398,10 @@ export async function runInit(
 			!skip &&
 			!f["base-url"] &&
 			!envBase &&
-			(f.provider ?? old.providers ?? CHOICES).includes("openai-compatible");
+			// Asked interactively, the providers can be any of them.
+			(
+				f.provider ?? (interactive ? CHOICES : (old.providers ?? CHOICES))
+			).includes("openai-compatible");
 		const found = (
 			await Promise.all(
 				(probe ? (o.localServers ?? LOCAL_SERVERS) : []).map(
