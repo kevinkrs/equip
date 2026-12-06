@@ -148,7 +148,7 @@ test("init --yes writes the team file at the git root, checked against a fake /v
 	assert.equal(
 		JSON.parse(readFileSync(join(root, "orca.config.json"), "utf8"))
 			.triageModel,
-		"anthropic:claude-fable-5-2",
+		"anthropic:claude-sonnet-5-5",
 	);
 	assert.ok(existsSync(join(root, ".orca/profile.json")));
 	assert.ok(!existsSync(join(root, ".env")));

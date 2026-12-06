@@ -124,7 +124,7 @@ test("--yes writes the Anthropic preset from an env key, builds the profile, and
 	assert.deepEqual(files(r.root), [".git", ".orca", "orca.config.json"]);
 	const c = config(r.root);
 	assert.deepEqual(c.providers, ["anthropic"]);
-	assert.equal(c.triageModel, "anthropic:claude-fable-5-2");
+	assert.equal(c.triageModel, "anthropic:claude-sonnet-5-5");
 	assert.equal(c.tiers.light, "anthropic:claude-haiku-5-5");
 	assert.deepEqual(c.tracing, { enabled: false });
 	assert.match(
@@ -144,7 +144,7 @@ test("without a terminal and without --yes, init prints the flags to pass and ex
 	assert.equal(r.code, 2);
 	assert.equal(
 		r.err,
-		"orca init needs a terminal to ask questions. Pass the values as flags instead:\n  orca init --yes --provider anthropic --triage-model anthropic:claude-fable-5-2 --tracing off\n",
+		"orca init needs a terminal to ask questions. Pass the values as flags instead:\n  orca init --yes --provider anthropic --triage-model anthropic:claude-sonnet-5-5 --tracing off\n",
 	);
 	assert.deepEqual(files(r.root), [".git"]);
 });
@@ -204,7 +204,7 @@ test("--skip-checks warns, calls no server, and marks values as not checked", as
 	);
 	assert.match(
 		r.out,
-		/triageModel {7}anthropic:claude-fable-5-2 \(not checked\)/,
+		/triageModel {7}anthropic:claude-sonnet-5-5 \(not checked\)/,
 	);
 });
 
@@ -279,12 +279,15 @@ test("--quiet hides notes but not warnings", async () => {
 	assert.match(quiet.err, /^warning {2}Tracing is on but no endpoint is set/m);
 });
 
-test("a weaker triage model warns on stderr", async () => {
-	const r = await init(["--yes", "--triage-model", "claude-sonnet-5-5"]);
+test("a light triage model warns on stderr, a standard one doesn't", async () => {
+	const standard = await init(["--yes", "--triage-model", "claude-sonnet-5-5"]);
+	assert.equal(standard.code, 0, standard.err);
+	assert.equal(standard.err, "");
+	const r = await init(["--yes", "--triage-model", "claude-haiku-5-5"]);
 	assert.equal(r.code, 0, r.err);
 	assert.equal(
 		r.err,
-		"warning  claude-sonnet-5-5 is standard tier. Triage quality may drop: risk and complexity can be under-rated, which gives a lighter setup than the ticket needs.\n",
+		"warning  claude-haiku-5-5 is light tier. Triage quality may drop: risk and complexity can be under-rated, which gives a lighter setup than the ticket needs.\n",
 	);
 });
 
@@ -402,12 +405,11 @@ test("interactive: detected key and local server are preselected; Enter through 
 			`ok  Connected to ${local} (2 models available).`,
 			"",
 			"Triage model",
-			"Frontier is recommended: the triage reads the whole ticket and repo profile once, so its quality sets every later decision.",
-			"  1  claude-fable-5-2    frontier (recommended)",
+			"  1  claude-fable-5-2    frontier",
 			"  2  claude-opus-5-5     strong",
-			"  3  claude-sonnet-5-5   standard",
+			"  3  claude-sonnet-5-5   standard (recommended)",
 			"  4  another model id",
-			"Choose 1-4 [1]: ",
+			"Choose 1-4 [3]: ",
 			"",
 			"Tier models for agents (Anthropic preset)",
 			"  light      claude-haiku-5-5",
@@ -422,7 +424,7 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"",
 			"  orca.config.json    new, commit this",
 			`    providers         anthropic, openai-compatible (${local})`,
-			"    triageModel       anthropic:claude-fable-5-2",
+			"    triageModel       anthropic:claude-sonnet-5-5",
 			"    tiers             Anthropic preset",
 			"    tracing           off",
 			"",
@@ -438,7 +440,7 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"Building the repo profile (no model call)…",
 			`ok  Wrote ${join(r.root, ".orca/profile.json")}: ${r.root.split("/").at(-1)}, 0 files, 0 areas, 0 test files.`,
 			"",
-			"Run a sample triage now? It calls claude-fable-5-2 once. [y/N] ",
+			"Run a sample triage now? It calls claude-sonnet-5-5 once. [y/N] ",
 			"",
 			"Done. Commit orca.config.json so your team triages the same way.",
 			'Next: orca triage "<ticket link or text>"',
@@ -508,10 +510,7 @@ test("interactive: the triage model takes a number, a unique prefix, or asks aga
 		3,
 	);
 	assert.equal(config(r.root).triageModel, "anthropic:claude-opus-5-5");
-	assert.match(
-		r.err,
-		/^warning {2}claude-opus-5-5 is strong tier\. Triage quality may drop/m,
-	);
+	assert.doesNotMatch(r.err, /Triage quality may drop/);
 });
 
 test("interactive: customize asks each tier, and an unknown id is asked again with close matches", async () => {
@@ -589,7 +588,7 @@ test("interactive: the sample triage defaults to No, and Yes prints its tokens a
 	assert.deepEqual(calls, []);
 	const yes = await tty(["1", "", "", "", "", "", "y"], { sampleTriage: fake });
 	assert.equal(yes.code, 0, yes.err);
-	assert.deepEqual(calls, ["anthropic:claude-fable-5-2"]);
+	assert.deepEqual(calls, ["anthropic:claude-sonnet-5-5"]);
 	assert.match(
 		yes.out,
 		/^Sample triage: 7,130 input \/ 1,204 output tokens, 18 s$/m,
@@ -627,7 +626,7 @@ test("the OpenAI preset takes each tier's first candidate the key lists", async 
 	});
 	assert.equal(r.code, 0, r.err);
 	const c = config(r.root);
-	assert.equal(c.triageModel, "openai:gpt-6.2-astra");
+	assert.equal(c.triageModel, "openai:gpt-5.4-mini");
 	assert.deepEqual(c.tiers, {
 		light: "openai:gpt-6-luna",
 		standard: "openai:gpt-5.4-mini",
@@ -833,7 +832,7 @@ test("an unreadable orca.config.json exits 1 without --force, and --force replac
 		f.out,
 		/\n {2}orca\.config\.json {4}replaced \(the old file could not be read\)\n {4}providers {9}anthropic\n/,
 	);
-	assert.equal(config(root).triageModel, "anthropic:claude-fable-5-2");
+	assert.equal(config(root).triageModel, "anthropic:claude-sonnet-5-5");
 });
 
 test("a symlinked .env is refused with exit 1 and nothing written", async () => {
@@ -1174,7 +1173,7 @@ test("interactive: a failing --triage-model shows the list and has no failing de
 	});
 	assert.match(
 		r.out,
-		/\n {2}1 {2}claude-fable-5-2 {4}frontier \(recommended\)\n[\s\S]*Choose 1-4 \[1\]: /,
+		/\n {2}1 {2}claude-fable-5-2 {4}frontier\n[\s\S]*Choose 1-4 \[1\]: /,
 	);
 });
 
@@ -1311,7 +1310,7 @@ test("interactive: after a failed triage model, the default is the first option 
 		},
 	});
 	only.close();
-	assert.match(r.out, /\nChoose 1-4 \[1\]: \nChoose 1-4 \[2\]: /, r.err);
+	assert.match(r.out, /\nChoose 1-4 \[3\]: \nChoose 1-4 \[2\]: /, r.err);
 });
 
 test("interactive: the sample triage uses a typed key, and init warns that the shell key overrides it later", async () => {
@@ -1453,5 +1452,5 @@ test("interactive: when every triage option fails, the prompt shows no default",
 		},
 	});
 	none.close();
-	assert.match(r.out, /\nChoose 1-4 \[1\]: \nChoose 1-4: \n/);
+	assert.match(r.out, /\nChoose 1-4 \[3\]: \nChoose 1-4: \n/);
 });
