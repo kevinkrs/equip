@@ -1,0 +1,148 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { parseSetup } from "#/lib/setup";
+import { planRun } from "./claude-code";
+
+export type Row = {
+	stage: string;
+	agent: string;
+	status: "ok" | "failed" | "skipped";
+	exit: number | null;
+	cost_usd: number | null;
+	num_turns: number | null;
+};
+export type RunSummary = {
+	status: "running" | "ok" | "failed";
+	start: string;
+	rows: Row[];
+	error?: string;
+};
+
+const RUN_ID = /^[A-Za-z0-9_-]+$/;
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const write = (file: string, content: string) => {
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, content);
+};
+
+/** Runs a setup's processes stage by stage and keeps the run record in .orca/runs/<runId>/. */
+export function runStages(o: {
+	setupFile: string;
+	repo: string;
+	claudeBin: string;
+	// The one auth token variable, resolved by the caller.
+	auth: Record<string, string>;
+	runId: string;
+	tierOnly?: boolean;
+}): RunSummary {
+	if (!RUN_ID.test(o.runId))
+		throw new Error(`run id ${JSON.stringify(o.runId)} must match ${RUN_ID}`);
+	const repo = resolve(o.repo);
+	const configRoot = mkdtempSync(join(tmpdir(), "orca-run-"));
+	// A private index, so new files show in the diff without touching the repo's own index.
+	const gitEnv = { ...process.env, GIT_INDEX_FILE: join(configRoot, "index") };
+	const git = (...args: string[]) => {
+		const r = spawnSync("git", args, {
+			cwd: repo,
+			env: gitEnv,
+			encoding: "utf8",
+			maxBuffer: 1 << 28,
+		});
+		if (r.status !== 0)
+			throw new Error(`git ${args[0]} exited ${r.status}: ${r.stderr.trim()}`);
+		return r.stdout;
+	};
+	const start = git("rev-parse", "HEAD").trim();
+
+	const text = readFileSync(o.setupFile, "utf8");
+	const setup = parseSetup(JSON.parse(text));
+	const runDir = join(repo, ".orca", "runs", o.runId);
+	mkdirSync(dirname(runDir), { recursive: true });
+	// Not recursive: an existing run is never overwritten.
+	mkdirSync(runDir);
+	const setupCopy = join(runDir, "setup.json");
+	writeFileSync(setupCopy, text);
+	const setupHash = sha256(text);
+	writeFileSync(join(runDir, "setup.sha256"), `${setupHash}\n`);
+	const plan = planRun(setup, {
+		repo,
+		runDir,
+		configRoot,
+		setupHash,
+		tierOnly: o.tierOnly,
+	});
+
+	const summary: RunSummary = { status: "running", start, rows: [] };
+	const record = () =>
+		write(join(runDir, "run.json"), `${JSON.stringify(summary, null, 2)}\n`);
+	const bad = new Set<string>();
+	let stage: string | undefined;
+	for (const p of plan) {
+		if (p.stage !== stage) {
+			if (bad.size) break;
+			stage = p.stage;
+			if (sha256(readFileSync(setupCopy, "utf8")) !== setupHash) {
+				summary.status = "failed";
+				summary.error = `${setupCopy} changed during the run; stopped before the ${stage} stage`;
+				record();
+				throw new Error(summary.error);
+			}
+		}
+		const row: Row = {
+			stage: p.stage,
+			agent: p.agent,
+			status: "skipped",
+			exit: null,
+			cost_usd: null,
+			num_turns: null,
+		};
+		summary.rows.push(row);
+		if (p.after.some((id) => bad.has(id))) {
+			bad.add(p.agent);
+			record();
+			continue;
+		}
+		for (const [file, content] of Object.entries(p.files)) write(file, content);
+		const r = spawnSync(o.claudeBin, p.argv, {
+			cwd: p.cwd,
+			input: p.stdin,
+			encoding: "utf8",
+			maxBuffer: 1 << 28,
+			// Never process.env: the plan's env, the two variables a process needs, and the token.
+			env: {
+				...p.env,
+				PATH: process.env.PATH ?? "",
+				HOME: process.env.HOME ?? "",
+				...o.auth,
+			},
+		});
+		const out = r.stdout ?? "";
+		write(join(runDir, "stages", `${p.agent}.json`), out);
+		let json: Record<string, unknown> | null = null;
+		try {
+			const parsed = JSON.parse(out);
+			if (parsed && typeof parsed === "object") json = parsed;
+		} catch {}
+		const num = (v: unknown) => (typeof v === "number" ? v : null);
+		row.exit = r.status;
+		row.cost_usd = num(json?.total_cost_usd);
+		row.num_turns = num(json?.num_turns);
+		row.status =
+			r.status === 0 && json && json.is_error !== true ? "ok" : "failed";
+		if (row.status === "failed") bad.add(p.agent);
+		if (typeof json?.result === "string")
+			write(join(runDir, "summaries", `${p.agent}.md`), `${json.result}\n`);
+		git("add", "-A", "--", ".", ":(exclude).orca");
+		write(
+			join(runDir, "summaries", "diff.patch"),
+			git("diff", "--cached", start, "--", ".", ":(exclude).orca"),
+		);
+		record();
+	}
+	summary.status = bad.size ? "failed" : "ok";
+	record();
+	return summary;
+}

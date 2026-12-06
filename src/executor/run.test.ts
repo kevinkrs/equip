@@ -1,0 +1,201 @@
+import assert from "node:assert";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+	chmodSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { pkg, setupOf } from "./fixtures";
+import { runStages } from "./run";
+
+// A fake `claude -p`: it logs what it saw per agent, runs <agent>.sh from its log dir when present
+// (to fail, print bad JSON or tamper), else edits the repo and prints a canned -p JSON.
+const FAKE = `#!/usr/bin/env bash
+set -eu
+log=__LOG__
+agent=$(tr , '\\n' <<<"$OTEL_RESOURCE_ATTRIBUTES" | sed -n 's/^orca\\.agent_id=//p')
+cat >"$log/$agent.stdin"
+env >"$log/$agent.env"
+echo "$agent" >>"$log/order"
+[[ -f $log/$agent.sh ]] && . "$log/$agent.sh"
+echo "new from $agent" >"$agent.txt"
+echo "edit by $agent" >>README.md
+printf '{"type":"result","is_error":false,"num_turns":2,"result":"done by %s","total_cost_usd":0.5}\\n' "$agent"
+`;
+
+const fixture = (packages = [pkg("pay", 2)], drop: string[] = []) => {
+	const repo = mkdtempSync(join(tmpdir(), "orca-run-repo-"));
+	const log = mkdtempSync(join(tmpdir(), "orca-run-log-"));
+	const git = (...args: string[]) =>
+		execFileSync("git", args, { cwd: repo, encoding: "utf8" });
+	git("init", "-q");
+	writeFileSync(join(repo, "README.md"), "hello\n");
+	git("add", "README.md");
+	git(
+		"-c",
+		"user.name=t",
+		"-c",
+		"user.email=t@t",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"-qm",
+		"init",
+	);
+	const setup = setupOf(packages);
+	setup.setup.steps = setup.setup.steps.filter((s) => !drop.includes(s.stage));
+	const setupFile = join(log, "setup.json");
+	writeFileSync(setupFile, JSON.stringify(setup));
+	const claudeBin = join(log, "fake-claude.sh");
+	writeFileSync(claudeBin, FAKE.replace("__LOG__", log));
+	chmodSync(claudeBin, 0o755);
+	const run = () =>
+		runStages({
+			setupFile,
+			repo,
+			claudeBin,
+			auth: { CLAUDE_CODE_OAUTH_TOKEN: "fake-token" },
+			runId: "r1",
+		});
+	const as = (agent: string, script: string) =>
+		writeFileSync(join(log, `${agent}.sh`), script);
+	const read = (...p: string[]) => readFileSync(join(...p), "utf8");
+	const runDir = join(repo, ".orca", "runs", "r1");
+	const order = () => read(log, "order").trim().split("\n");
+	return { repo, log, setupFile, run, as, read, runDir, order, git };
+};
+
+// Three workers in two waves without an orchestrator: work-3 depends on work-1.
+const threeWorkers = () =>
+	fixture([pkg("a", 2), pkg("b", 2), pkg("c", 2, ["a"])], ["orchestrate"]);
+
+test("a run executes its stages in order and records each process", () => {
+	const f = fixture();
+	const start = f.git("rev-parse", "HEAD").trim();
+	const summary = f.run();
+	assert.deepStrictEqual(f.order(), ["work-1", "test-1", "review-1"]);
+	const record = JSON.parse(f.read(f.runDir, "run.json"));
+	assert.deepStrictEqual(record, summary);
+	assert.equal(record.status, "ok");
+	assert.equal(record.start, start);
+	assert.deepStrictEqual(
+		record.rows,
+		["work-1", "test-1", "review-1"].map((agent) => ({
+			stage: agent.replace(/-1$/, ""),
+			agent,
+			status: "ok",
+			exit: 0,
+			cost_usd: 0.5,
+			num_turns: 2,
+		})),
+	);
+	const setup = f.read(f.runDir, "setup.json");
+	assert.equal(setup, f.read(f.setupFile));
+	assert.equal(
+		f.read(f.runDir, "setup.sha256").trim(),
+		createHash("sha256").update(setup).digest("hex"),
+	);
+	assert.equal(
+		JSON.parse(f.read(f.runDir, "stages", "test-1.json")).result,
+		"done by test-1",
+	);
+	assert.match(f.read(f.log, "work-1.stdin"), /^# Ticket: Fix pay/);
+});
+
+test("summaries hold each result and the diff since the start, new files included", () => {
+	const f = fixture();
+	f.run();
+	assert.equal(f.read(f.runDir, "summaries", "work-1.md"), "done by work-1\n");
+	const diff = f.read(f.runDir, "summaries", "diff.patch");
+	assert.match(diff, /\+edit by work-1\n\+edit by test-1\n\+edit by review-1/);
+	assert.match(diff, /new file mode[\s\S]*\+new from work-1/);
+	assert.ok(!diff.includes(".orca"), "the run record stays out of the diff");
+	// The runner's own index never touches the repo's index.
+	assert.equal(f.git("diff", "--cached", "--name-only"), "");
+});
+
+test("a process sees only the plan env, PATH, HOME and the auth token", () => {
+	process.env.ORCA_RUN_SENTINEL = "leaked";
+	try {
+		const f = fixture();
+		f.run();
+		const env = f.read(f.log, "work-1.env");
+		assert.ok(!env.includes("ORCA_RUN_SENTINEL"));
+		assert.match(env, /^CLAUDE_CODE_OAUTH_TOKEN=fake-token$/m);
+		assert.match(env, /^PATH=/m);
+		assert.match(env, /^HOME=/m);
+		assert.match(env, /^CLAUDE_CONFIG_DIR=/m);
+		const names = env.match(/^[A-Z_][A-Z0-9_]*(?==)/gm) ?? [];
+		// Bash adds PWD, SHLVL and _ itself.
+		const allowed = [
+			"CLAUDE_CODE_OAUTH_TOKEN",
+			"PATH",
+			"HOME",
+			"CLAUDE_CONFIG_DIR",
+			"CLAUDE_CODE_DISABLE_AUTO_MEMORY",
+			"OTEL_RESOURCE_ATTRIBUTES",
+			"PWD",
+			"OLDPWD",
+			"SHLVL",
+			"_",
+		];
+		assert.deepStrictEqual(
+			names.filter((n) => !allowed.includes(n)),
+			[],
+		);
+	} finally {
+		delete process.env.ORCA_RUN_SENTINEL;
+	}
+});
+
+test("a setup changed during the run stops it before the next stage", () => {
+	const f = fixture();
+	f.as("work-1", 'echo " " >>.orca/runs/r1/setup.json\n');
+	assert.throws(() => f.run(), /setup\.json changed/);
+	assert.deepStrictEqual(f.order(), ["work-1"]);
+	assert.equal(JSON.parse(f.read(f.runDir, "run.json")).status, "failed");
+});
+
+test("a failed worker skips its dependants, not independent workers, and ends the run", () => {
+	const f = threeWorkers();
+	f.as("work-1", "exit 1\n");
+	const summary = f.run();
+	assert.deepStrictEqual(f.order(), ["work-1", "work-2"]);
+	assert.equal(summary.status, "failed");
+	assert.deepStrictEqual(
+		summary.rows.map((r) => [r.agent, r.status, r.exit]),
+		[
+			["work-1", "failed", 1],
+			["work-2", "ok", 0],
+			["work-3", "skipped", null],
+		],
+	);
+});
+
+test("is_error and unparsable output count as failures", () => {
+	const f = threeWorkers();
+	f.as(
+		"work-1",
+		'printf \'{"is_error":true,"result":"gave up","num_turns":1,"total_cost_usd":0.1}\\n\'; exit 0\n',
+	);
+	f.as("work-2", "echo not json; exit 0\n");
+	const summary = f.run();
+	assert.equal(summary.status, "failed");
+	assert.deepStrictEqual(
+		summary.rows.map((r) => [r.agent, r.status, r.exit, r.cost_usd]),
+		[
+			["work-1", "failed", 0, 0.1],
+			["work-2", "failed", 0, null],
+			["work-3", "skipped", null, null],
+		],
+	);
+	assert.equal(f.read(f.runDir, "summaries", "work-1.md"), "gave up\n");
+	assert.equal(f.read(f.runDir, "stages", "work-2.json"), "not json\n");
+	assert.ok(!existsSync(join(f.runDir, "summaries", "work-2.md")));
+});
