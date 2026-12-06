@@ -420,3 +420,25 @@ test("an interrupted run keeps its results.csv, and bench tokens re-prices it in
 	benchTokens(runDir);
 	assert.equal(readFileSync(join(runDir, "results.csv"), "utf8"), want);
 });
+
+test("re-pricing a run without collector output keeps its token and cost cells and marks the row off", () => {
+	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
+	const row =
+		"r1,t1,actual,true,false,A,1,claude-sonnet-5-5,true,1,2,3,4,0.0009,3,10.0,0";
+	writeFileSync(join(runDir, "results.csv"), `${CSV_HEADER}\n${row},\n`);
+	const cell = join(runDir, "t1", "A", "1");
+	mkdirSync(cell, { recursive: true });
+	writeFileSync(
+		join(cell, "record.json"),
+		JSON.stringify({ run_id: "r1", task: "t1", arm: "A", rep: 1 }),
+	);
+	writeFileSync(
+		join(cell, "result.json"),
+		JSON.stringify({ type: "result", total_cost_usd: 0.0009 }),
+	);
+	applyCollector(runDir);
+	assert.equal(
+		readFileSync(join(runDir, "results.csv"), "utf8"),
+		`${CSV_HEADER}\n${row},off\n`,
+	);
+});

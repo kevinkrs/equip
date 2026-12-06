@@ -1216,19 +1216,17 @@ export function applyCollector(runDir: string) {
 			}
 			for (const m of usage.unpriced) details.push(`no price for model ${m}`);
 			const status = details.length ? "off" : checked ? "ok" : "none";
-			const has = usage.requests > 0;
-			cells[col("input_tokens")] = has ? String(usage.tokens.input) : "";
-			cells[col("output_tokens")] = has ? String(usage.tokens.output) : "";
-			cells[col("cache_read_tokens")] = has
-				? String(usage.tokens.cache_read)
-				: "";
-			cells[col("cache_write_tokens")] = has
-				? String(usage.tokens.cache_write)
-				: "";
-			cells[col("total_cost_usd")] =
-				has && usage.cost_usd !== undefined
-					? String(Number(usage.cost_usd.toFixed(6)))
-					: "";
+			// No collector output for the cell: keep the in-container numbers rather than blank them.
+			if (usage.requests > 0) {
+				cells[col("input_tokens")] = String(usage.tokens.input);
+				cells[col("output_tokens")] = String(usage.tokens.output);
+				cells[col("cache_read_tokens")] = String(usage.tokens.cache_read);
+				cells[col("cache_write_tokens")] = String(usage.tokens.cache_write);
+				cells[col("total_cost_usd")] =
+					usage.cost_usd !== undefined
+						? String(Number(usage.cost_usd.toFixed(6)))
+						: "";
+			}
 			cells[col("cross_check")] = status;
 			if (record) {
 				record.collector = { ...usage, cross_check: { status, details } };
