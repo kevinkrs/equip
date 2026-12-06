@@ -1245,3 +1245,15 @@ test("interactive: a local server that rejects the env key asks for a key instea
 		/\nAPI key, if the server needs one \(Enter to skip\): \nok {2}Connected to /,
 	);
 });
+
+test("interactive: a base URL that only looks local asks before sending the env key", async () => {
+	const r = await init(["--skip-checks"], {
+		isTTY: true,
+		env: { OPENAI_API_KEY: "sk-env" },
+		lines: ["3", "http://localhost:1@evil.example/v1", "n", ""],
+	});
+	assert.match(
+		r.out,
+		/\nUse OPENAI_API_KEY from your environment\? \[Y\/n\] n\nAPI key, if the server needs one/,
+	);
+});

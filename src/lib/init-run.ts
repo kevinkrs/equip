@@ -6,6 +6,7 @@ import { parseArgs, parseEnv } from "node:util";
 import {
 	checkModel,
 	type Failure,
+	isLocal,
 	listModels,
 	type ModelList,
 	providerName,
@@ -656,9 +657,9 @@ export async function runInit(
 					// The env key goes without asking only to a server on this machine.
 					const onThisMachine =
 						local &&
-						/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(
-							baseUrl ?? "",
-						);
+						!!baseUrl &&
+						URL.canParse(baseUrl) &&
+						isLocal(new URL(baseUrl));
 					// After the key was rejected, a key is asked for, so a local server that refuses it can't loop.
 					const useEnv =
 						!!envKey &&
