@@ -661,6 +661,7 @@ export async function runInit(
 			const keyVar = KEY_VAR[p];
 			// The env key is offered again after a failure that wasn't about the key.
 			let reuse = true;
+			let rejected = false;
 			for (;;) {
 				const askedBefore = asked;
 				const baseUrl =
@@ -720,6 +721,11 @@ export async function runInit(
 					clearTimeout(slow);
 					if (!r.ok) {
 						failed(failure(r, p));
+						if (
+							key === envKey &&
+							(r.kind === "bad-key" || r.kind === "no-access")
+						)
+							rejected = true;
 						// A pass that asked nothing would fail the same way again, so the next one asks.
 						reuse =
 							r.kind !== "bad-key" &&
@@ -732,13 +738,13 @@ export async function runInit(
 						`ok  ${key ? `Key ${typed && key.length > 8 ? `…${key.slice(-4)} ` : ""}works with` : "Connected to"} ${r.name} (${r.ids.length} models available).`,
 					);
 				}
-				if (typed) {
-					set[keyVar] = key;
-					if (shell[keyVar])
-						warn(
-							`warning  ${keyVar} in your shell overrides ${envName}. Unset it, or the old key keeps being used.`,
-						);
-				}
+				if (typed) set[keyVar] = key;
+				// A rejected env key the user skipped is replaced, so later runs don't send it again.
+				else if (local && !key && rejected) set[keyVar] = "local";
+				if ((typed || (local && !key)) && shell[keyVar])
+					warn(
+						`warning  ${keyVar} in your shell overrides ${envName}. Unset it, or the old key keeps being used.`,
+					);
 				if (local) {
 					if (shell.OPENAI_BASE_URL && shell.OPENAI_BASE_URL !== baseUrl)
 						warn(

@@ -1425,3 +1425,28 @@ test("interactive: a failed check that asked nothing asks next time instead of r
 	assert.equal(r.code, 130);
 	assert.match(r.out, /\nBase URL \[/);
 });
+
+test("interactive: a rejected env-file key that the user skips is replaced by the placeholder", async () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeFileSync(join(root, E), "OPENAI_API_KEY=bad\n", { mode: 0o600 });
+	const r = await tty(["3", ...Array(14).fill("")], {
+		root,
+		env: { OPENAI_API_KEY: "bad" },
+		localServers: [["Ollama", local]],
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.match(readFileSync(join(root, E), "utf8"), /^OPENAI_API_KEY=local$/m);
+});
+
+test("interactive: a rejected shell key that the user skips warns that it keeps winning", async () => {
+	const r = await tty(["3", ...Array(14).fill("")], {
+		env: { OPENAI_API_KEY: "bad" },
+		localServers: [["Ollama", local]],
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.match(
+		r.err,
+		/^warning {2}OPENAI_API_KEY in your shell overrides fixture\.env\./m,
+	);
+});
