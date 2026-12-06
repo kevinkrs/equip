@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ChatAnthropic } from "@langchain/anthropic";
+import { ChatOpenAI } from "@langchain/openai";
 import { applyRuleset, chatModel, ticketOf, triage } from "./agent";
 import { taskUrl } from "./asana";
 import { config } from "./settings";
@@ -264,27 +265,29 @@ test("an anthropic: model id resolves to a ChatAnthropic for that model, bundled
 	assert.equal(await chatModel(given), given);
 });
 
+// What every fake provider below answers.
+const assessment = {
+	risk: { score: 1, reason: "copy" },
+	clarity: { score: 5, reason: "exact" },
+	sensitive: [],
+	packages: [
+		{
+			id: "typo",
+			name: "Fix typo",
+			area: "frontend",
+			complexity: 1,
+			reason: "one string",
+			dependsOn: [],
+			files: 1,
+			paths: [],
+			humanHours: 0.1,
+		},
+	],
+};
+
 // Fable 5.2, Opus 5.5 and Sonnet 5.5 reject a forced tool_choice (any or tool) with a 400.
 for (const harness of ["model", "deepagents"] as const)
 	test(`the ${harness} harness asks Anthropic for native structured output, never a forced tool call`, async () => {
-		const assessment = {
-			risk: { score: 1, reason: "copy" },
-			clarity: { score: 5, reason: "exact" },
-			sensitive: [],
-			packages: [
-				{
-					id: "typo",
-					name: "Fix typo",
-					area: "frontend",
-					complexity: 1,
-					reason: "one string",
-					dependsOn: [],
-					files: 1,
-					paths: [],
-					humanHours: 0.1,
-				},
-			],
-		};
 		const bodies: Record<string, unknown>[] = [];
 		const chat = new ChatAnthropic({
 			model: "claude-fable-5-2",
@@ -335,6 +338,82 @@ for (const harness of ["model", "deepagents"] as const)
 			assert.doesNotMatch(
 				JSON.stringify(format?.schema),
 				/"(minimum|maximum)"/,
+			);
+		}
+	});
+
+// Only Anthropic moved to native output: every other provider keeps the forced tool call it had.
+for (const harness of ["model", "deepagents"] as const)
+	test(`the ${harness} harness still forces the structured-output tool on a non-Anthropic model`, async () => {
+		const bodies: Record<string, unknown>[] = [];
+		const chat = new ChatOpenAI({
+			model: "gpt-test",
+			apiKey: "sk-test-not-a-key",
+			configuration: {
+				fetch: async (_url: unknown, init?: { body?: unknown }) => {
+					const body = JSON.parse(String(init?.body));
+					bodies.push(body);
+					// Without a structured-output tool, it answers in plain JSON text.
+					const name = ((body.tools ?? []) as { function: { name: string } }[])
+						.map((t) => t.function.name)
+						.find((n) => n.startsWith("extract"));
+					return new Response(
+						JSON.stringify({
+							id: "c1",
+							object: "chat.completion",
+							created: 0,
+							model: "gpt-test",
+							choices: [
+								{
+									index: 0,
+									message: {
+										role: "assistant",
+										content: name ? null : JSON.stringify(assessment),
+										...(name && {
+											tool_calls: [
+												{
+													id: "call_1",
+													type: "function",
+													function: {
+														name,
+														arguments: JSON.stringify(assessment),
+													},
+												},
+											],
+										}),
+									},
+									finish_reason: name ? "tool_calls" : "stop",
+								},
+							],
+							usage: {
+								prompt_tokens: 10,
+								completion_tokens: 5,
+								total_tokens: 15,
+							},
+						}),
+						{ headers: { "content-type": "application/json" } },
+					);
+				},
+			},
+		});
+		const saved = { harness: config.harness, webSearch: config.webSearch };
+		Object.assign(config, { harness, webSearch: undefined });
+		try {
+			const r = await triage(
+				"Fix the typo on the login page",
+				mkdtempSync(join(tmpdir(), "agent-")),
+				chat,
+			);
+			assert.equal(r.assessment.packages[0].id, "typo");
+		} finally {
+			Object.assign(config, saved);
+		}
+		assert.ok(bodies.length);
+		for (const b of bodies) {
+			assert.equal(b.response_format, undefined);
+			assert.ok(
+				b.tool_choice && b.tool_choice !== "auto",
+				JSON.stringify(b.tool_choice),
 			);
 		}
 	});
