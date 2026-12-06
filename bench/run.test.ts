@@ -434,3 +434,12 @@ test("arm D needs an API key for triage, and a fake claude needs the setup seam"
 		else process.env.BENCH_CREDENTIAL = saved;
 	}
 });
+
+test("a run whose D cells would share an orca run id is refused", () => {
+	const tasks = ["a.b", "a-b"].map((id) => ({ ...task, id }));
+	assert.throws(
+		() => planRuns({ arms: ["D"], tasks, reps: 1 }),
+		/a\.b\/D\/1 and a-b\/D\/1 share the orca run id/,
+	);
+	assert.equal(planRuns({ arms: ["A"], tasks, reps: 1 }).length, 2);
+});

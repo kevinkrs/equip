@@ -957,6 +957,17 @@ export function planRuns(
 	if (s && t && o.arms.includes(s.arm))
 		for (let rep = o.reps + 1; rep <= s.reps; rep++)
 			cells.push({ t, arm: s.arm, rep });
+	const ids = new Map<string, string>();
+	for (const c of cells.filter((c) => ARMS[c.arm]?.orca)) {
+		const name = `${c.t.id}/${c.arm}/${c.rep}`;
+		const id = orcaCellId("", c.t.id, c.arm, c.rep);
+		const other = ids.get(id);
+		if (other)
+			throw new Error(
+				`${other} and ${name} share the orca run id ${id.slice(1)}`,
+			);
+		ids.set(id, name);
+	}
 	return cells;
 }
 
