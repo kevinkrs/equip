@@ -22,6 +22,7 @@ log=__LOG__
 agent=$(tr , '\\n' <<<"$OTEL_RESOURCE_ATTRIBUTES" | sed -n 's/^orca\\.agent_id=//p')
 cat >"$log/$agent.stdin"
 env >"$log/$agent.env"
+printf '%s\n' "$@" >"$log/$agent.argv"
 echo "$agent" >>"$log/order"
 [[ -f $log/$agent.sh ]] && . "$log/$agent.sh"
 echo "new from $agent" >"$agent.txt"
@@ -55,13 +56,14 @@ const fixture = (packages = [pkg("pay", 2)], drop: string[] = []) => {
 	const claudeBin = join(log, "fake-claude.sh");
 	writeFileSync(claudeBin, FAKE.replace("__LOG__", log));
 	chmodSync(claudeBin, 0o755);
-	const run = () =>
+	const run = (extra: Partial<Parameters<typeof runStages>[0]> = {}) =>
 		runStages({
 			setupFile,
 			repo,
 			claudeBin,
 			auth: { CLAUDE_CODE_OAUTH_TOKEN: "fake-token" },
 			runId: "r1",
+			...extra,
 		});
 	const as = (agent: string, script: string) =>
 		writeFileSync(join(log, `${agent}.sh`), script);
@@ -198,4 +200,17 @@ test("is_error and unparsable output count as failures", () => {
 	assert.equal(f.read(f.runDir, "summaries", "work-1.md"), "gave up\n");
 	assert.equal(f.read(f.runDir, "stages", "work-2.json"), "not json\n");
 	assert.ok(!existsSync(join(f.runDir, "summaries", "work-2.md")));
+});
+
+test("auth must be exactly one token variable, checked before anything is written", () => {
+	const f = fixture();
+	for (const auth of <Record<string, string>[]>[
+		{},
+		{ OTHER: "x" },
+		{ CLAUDE_CODE_OAUTH_TOKEN: "a", ANTHROPIC_API_KEY: "b" },
+		{ ANTHROPIC_API_KEY: "" },
+	])
+		assert.throws(() => f.run({ auth }), /auth must be exactly one of/);
+	assert.ok(!existsSync(join(f.repo, ".orca")));
+	assert.equal(f.run({ auth: { ANTHROPIC_API_KEY: "k" } }).status, "ok");
 });

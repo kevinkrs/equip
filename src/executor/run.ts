@@ -22,6 +22,7 @@ export type RunSummary = {
 };
 
 const RUN_ID = /^[A-Za-z0-9_-]+$/;
+const AUTH = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const write = (file: string, content: string) => {
 	mkdirSync(dirname(file), { recursive: true });
@@ -39,6 +40,9 @@ export function runStages(o: {
 }): RunSummary {
 	if (!RUN_ID.test(o.runId))
 		throw new Error(`run id ${JSON.stringify(o.runId)} must match ${RUN_ID}`);
+	const keys = Object.keys(o.auth);
+	if (keys.length !== 1 || !AUTH.includes(keys[0]) || !o.auth[keys[0]])
+		throw new Error(`auth must be exactly one of ${AUTH.join(", ")}`);
 	const repo = resolve(o.repo);
 	const configRoot = mkdtempSync(join(tmpdir(), "orca-run-"));
 	// A private index, so new files show in the diff without touching the repo's own index.
