@@ -233,7 +233,8 @@ type Row = {
 	task: Task;
 	arm: string;
 	rep: number;
-	resolved: boolean;
+	// Empty for an arm that isn't graded, so it never reads as a failed solve.
+	resolved: boolean | undefined;
 	result: Result | undefined;
 	wall_seconds?: number;
 	exit_code: number;
@@ -766,7 +767,7 @@ async function runOrca(
 		task: t,
 		arm,
 		rep,
-		resolved: graded.resolved,
+		resolved: ARMS[arm].orca?.triageOnly ? undefined : graded.resolved,
 		result: {
 			total_cost_usd: sum("total_cost_usd"),
 			num_turns: sum("num_turns"),
