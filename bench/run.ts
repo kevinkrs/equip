@@ -38,11 +38,15 @@ import { timedOut } from "./tokens";
 /**
  * A Claude Code arm is a model plus an optional appended prompt; nothing else differs. C is in
  * the table, not in the pilot set. D and D-tier are Orca: triage, then orca run, whose setup picks
- * the models.
+ * the models. D-triage only triages, so its setups can be compared without paying for runs.
  */
 export const ARMS: Record<
 	string,
-	{ model: string; appendPrompt: boolean; orca?: { tierOnly: boolean } }
+	{
+		model: string;
+		appendPrompt: boolean;
+		orca?: { tierOnly: boolean; triageOnly?: boolean };
+	}
 > = {
 	A: { model: "claude-sonnet-5-5", appendPrompt: false },
 	"A-light": { model: "claude-haiku-5-5", appendPrompt: false },
@@ -50,6 +54,11 @@ export const ARMS: Record<
 	C: { model: "claude-fable-5-2", appendPrompt: false },
 	D: { model: "orca", appendPrompt: false, orca: { tierOnly: false } },
 	"D-tier": { model: "orca", appendPrompt: false, orca: { tierOnly: true } },
+	"D-triage": {
+		model: "orca",
+		appendPrompt: false,
+		orca: { tierOnly: false, triageOnly: true },
+	},
 };
 // bench marker's one call: Haiku, cheapest, since it only has to repeat a line of its prompt.
 export const MARKER_MODEL = "claude-haiku-5-5";
@@ -146,14 +155,18 @@ export function planOrca(o: {
 						},
 					},
 				]),
-		{
-			name: "run",
-			// orca run takes claude from PATH, so a fake one goes first on it.
-			argv: o.fake
-				? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", ...run]
-				: run,
-			env: taskEnv(),
-		},
+		...(ARMS[o.arm].orca?.triageOnly
+			? []
+			: [
+					{
+						name: "run",
+						// orca run takes claude from PATH, so a fake one goes first on it.
+						argv: o.fake
+							? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", ...run]
+							: run,
+						env: taskEnv(),
+					},
+				]),
 	];
 	return { id, steps };
 }
@@ -685,7 +698,9 @@ async function runOrca(
 	writeFileSync(join(dir, "model.patch"), patch);
 	let graded: ReturnType<typeof grade> | { error: string; resolved: false };
 	try {
-		graded = grade(t, img, patch, dir, clean);
+		graded = ARMS[arm].orca?.triageOnly
+			? { error: "triage only: not graded", resolved: false }
+			: grade(t, img, patch, dir, clean);
 	} catch (e) {
 		graded = {
 			error: clean(e instanceof Error ? e.message : String(e)),

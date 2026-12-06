@@ -187,6 +187,7 @@ test("arms pin their models, and only B appends a prompt", () => {
 			C: "claude-fable-5-2",
 			D: "orca",
 			"D-tier": "orca",
+			"D-triage": "orca",
 		},
 	);
 	const b = planArm({ ...run, arm: "B" });
@@ -354,6 +355,19 @@ test("arm D triages with web search off and its own service name, then runs the 
 		id,
 	]);
 	assert.equal(run.env.CLAUDE_CODE_ENABLE_TELEMETRY, "1");
+});
+
+test("D-triage only triages, with the same triage step as D", () => {
+	const plan = (arm: string) =>
+		planOrca({ arm, task, rep: 1, runId: "r1", seam: false, fake: false });
+	const { steps } = plan("D-triage");
+	assert.deepEqual(
+		steps.map((s) => s.name),
+		["triage"],
+	);
+	const [triage] = plan("D").steps;
+	assert.deepEqual(steps[0].argv, triage.argv);
+	assert.equal(steps[0].env.ORCA_WEB_SEARCH, "false");
 });
 
 test("D-tier with the setup seam and a fake claude skips triage and finds the fake first on PATH", () => {
