@@ -157,3 +157,34 @@ test("the compiled orca binary prints its usage inside an Actual and a SWE-reben
 		assert.match(r.err, /^Usage: orca init/m, id);
 	}
 });
+
+// A real triage with a made-up key: free, and it proves the compiled binary reaches
+// api.anthropic.com through the sandbox proxy (a 401), rather than failing to bundle or connect.
+test("compiled orca triage reaches the API through the proxy", {
+	skip:
+		!process.env.BENCH_E2E || process.env.BENCH_CREDENTIAL !== "sk-ant-bogus",
+	timeout: 20 * 60_000,
+}, async () => {
+	const task = loadTasks().find((t) => t.id === "actual-9576");
+	assert.ok(task);
+	const runDir = await benchRun({
+		arms: ["D"],
+		tasks: [task],
+		reps: 1,
+		timeout: 300,
+	});
+	const cell = join(runDir, "actual-9576/D/1");
+	const record = JSON.parse(readFileSync(join(cell, "record.json"), "utf8"));
+	assert.deepEqual(
+		record.orca.steps.map((s: { name: string }) => s.name),
+		["triage"],
+	);
+	assert.notEqual(record.orca.steps[0].exit_code, 0);
+	const err = readFileSync(join(cell, "triage.stderr.log"), "utf8");
+	assert.match(err, /401|authentication_error|invalid x-api-key/i, err);
+	assert.doesNotMatch(
+		err,
+		/ENOTFOUND|ECONNREFUSED|Cannot find (module|package)/,
+		err,
+	);
+});
