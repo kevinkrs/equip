@@ -22,6 +22,7 @@ import {
 	readCopied,
 	redact,
 	redactRunFiles,
+	redactTree,
 	takePatch,
 } from "./run";
 import type { Task } from "./task";
@@ -442,4 +443,25 @@ test("a run whose D cells would share an orca run id is refused", () => {
 		/a\.b\/D\/1 and a-b\/D\/1 share the orca run id/,
 	);
 	assert.equal(planRuns({ arms: ["A"], tasks, reps: 1 }).length, 2);
+});
+
+test("redacting a copied record leaves host files behind its symlinks alone", () => {
+	const host = mkdtempSync(join(tmpdir(), "orca-host-"));
+	writeFileSync(join(host, "secret.txt"), "key sk-ant-fake-123\n");
+	const record = mkdtempSync(join(tmpdir(), "orca-record-"));
+	writeFileSync(join(record, "log.txt"), "saw sk-ant-fake-123\n");
+	mkdirSync(join(record, "runs"));
+	writeFileSync(join(record, "runs", "deep.txt"), "sk-ant-fake-123\n");
+	symlinkSync(join(host, "secret.txt"), join(record, "file-link"));
+	symlinkSync(host, join(record, "dir-link"));
+	assert.equal(redactTree(record, ["sk-ant-fake-123"]), true);
+	assert.doesNotMatch(readFileSync(join(record, "log.txt"), "utf8"), /sk-ant/);
+	assert.doesNotMatch(
+		readFileSync(join(record, "runs", "deep.txt"), "utf8"),
+		/sk-ant/,
+	);
+	assert.equal(
+		readFileSync(join(host, "secret.txt"), "utf8"),
+		"key sk-ant-fake-123\n",
+	);
 });

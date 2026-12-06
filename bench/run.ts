@@ -507,12 +507,14 @@ export function orcaStarts(t: Task) {
 }
 
 /** Redacts every regular file under dir in place; tells whether a credential was there. */
-const redactTree = (dir: string, secrets: string[]) => {
+export const redactTree = (dir: string, secrets: string[]): boolean => {
 	let seen = false;
 	if (!existsSync(dir)) return seen;
-	for (const f of readdirSync(dir, { recursive: true }) as string[]) {
-		const path = join(dir, f);
-		const text = readCopied(path);
+	// By hand, not readdir's recursive mode: that walks into symlinked dirs, out to the host.
+	for (const e of readdirSync(dir, { withFileTypes: true })) {
+		const path = join(dir, e.name);
+		if (e.isDirectory()) seen = redactTree(path, secrets) || seen;
+		const text = e.isFile() ? readCopied(path) : undefined;
 		if (text === undefined) continue;
 		const r = redact(text, secrets);
 		if (r.seen) {
