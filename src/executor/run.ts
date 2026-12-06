@@ -31,6 +31,8 @@ export type RunSummary = {
 };
 
 const RUN_ID = /^[A-Za-z0-9_-]+$/;
+// Wall-clock limit per claude process.
+const TIMEOUT_MS = 30 * 60_000;
 const AUTH = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const write = (file: string, content: string) => {
@@ -46,6 +48,7 @@ export function runStages(o: {
 	// The one auth token variable, resolved by the caller.
 	auth: Record<string, string>;
 	runId: string;
+	timeoutMs?: number;
 }): RunSummary {
 	if (!RUN_ID.test(o.runId))
 		throw new Error(`run id ${JSON.stringify(o.runId)} must match ${RUN_ID}`);
@@ -152,6 +155,8 @@ export function runStages(o: {
 					input: p.stdin,
 					encoding: "utf8",
 					maxBuffer: 1 << 28,
+					timeout: o.timeoutMs ?? TIMEOUT_MS,
+					killSignal: "SIGKILL",
 					// Never process.env: the plan's env, the two variables a process needs, and the token.
 					env: {
 						...p.env,

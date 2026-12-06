@@ -361,3 +361,11 @@ test("a failed process records why: spawn error, signal or stderr", () => {
 	assert.match(row.error ?? "", /boom/);
 	assert.equal(f.read(f.runDir, "stages", "work-1.err"), "boom\n");
 });
+
+test("a process past the timeout is killed and counts as failed", () => {
+	const f = fixture();
+	f.as("work-1", "exec sleep 3\n");
+	const [row] = f.run({ timeoutMs: 200 }).rows;
+	assert.equal(row.status, "failed");
+	assert.match(row.error ?? "", /SIGKILL/);
+});
