@@ -63,88 +63,95 @@ export function runStages(o: {
 	const text = readFileSync(o.setupFile, "utf8");
 	const setup = parseSetup(JSON.parse(text));
 	const runDir = join(repo, ".orca", "runs", o.runId);
-	mkdirSync(dirname(runDir), { recursive: true });
-	// Not recursive: an existing run is never overwritten.
-	mkdirSync(runDir);
-	const setupCopy = join(runDir, "setup.json");
-	writeFileSync(setupCopy, text);
 	const setupHash = sha256(text);
-	writeFileSync(join(runDir, "setup.sha256"), `${setupHash}\n`);
+	// Planned before the run dir exists, so a setup the adapter refuses leaves nothing behind.
 	const plan = planRun(setup, {
 		repo,
 		runDir,
 		configRoot,
 		setupHash,
 	});
-
+	mkdirSync(dirname(runDir), { recursive: true });
+	// Not recursive: an existing run is never overwritten.
+	mkdirSync(runDir);
+	const setupCopy = join(runDir, "setup.json");
 	const summary: RunSummary = { status: "running", start, rows: [] };
 	const record = () =>
 		write(join(runDir, "run.json"), `${JSON.stringify(summary, null, 2)}\n`);
-	const bad = new Set<string>();
-	let stage: string | undefined;
-	for (const p of plan) {
-		if (p.stage !== stage) {
-			if (bad.size) break;
-			stage = p.stage;
-			if (sha256(readFileSync(setupCopy, "utf8")) !== setupHash) {
-				summary.status = "failed";
-				summary.error = `${setupCopy} changed during the run; stopped before the ${stage} stage`;
-				record();
-				throw new Error(summary.error);
+	try {
+		write(setupCopy, text);
+		write(join(runDir, "setup.sha256"), `${setupHash}\n`);
+		const bad = new Set<string>();
+		let stage: string | undefined;
+		for (const p of plan) {
+			if (p.stage !== stage) {
+				if (bad.size) break;
+				stage = p.stage;
+				if (sha256(readFileSync(setupCopy, "utf8")) !== setupHash) {
+					throw new Error(
+						`${setupCopy} changed during the run; stopped before the ${stage} stage`,
+					);
+				}
 			}
-		}
-		const row: Row = {
-			stage: p.stage,
-			agent: p.agent,
-			status: "skipped",
-			exit: null,
-			cost_usd: null,
-			num_turns: null,
-		};
-		summary.rows.push(row);
-		if (p.after.some((id) => bad.has(id))) {
-			bad.add(p.agent);
+			const row: Row = {
+				stage: p.stage,
+				agent: p.agent,
+				status: "skipped",
+				exit: null,
+				cost_usd: null,
+				num_turns: null,
+			};
+			summary.rows.push(row);
+			if (p.after.some((id) => bad.has(id))) {
+				bad.add(p.agent);
+				record();
+				continue;
+			}
+			for (const [file, content] of Object.entries(p.files))
+				write(file, content);
+			const r = spawnSync(o.claudeBin, p.argv, {
+				cwd: p.cwd,
+				input: p.stdin,
+				encoding: "utf8",
+				maxBuffer: 1 << 28,
+				// Never process.env: the plan's env, the two variables a process needs, and the token.
+				env: {
+					...p.env,
+					PATH: process.env.PATH ?? "",
+					HOME: process.env.HOME ?? "",
+					...o.auth,
+				},
+			});
+			const out = r.stdout ?? "";
+			write(join(runDir, "stages", `${p.agent}.json`), out);
+			let json: Record<string, unknown> | null = null;
+			try {
+				const parsed = JSON.parse(out);
+				if (parsed && typeof parsed === "object") json = parsed;
+			} catch {}
+			const num = (v: unknown) => (typeof v === "number" ? v : null);
+			row.exit = r.status;
+			row.cost_usd = num(json?.total_cost_usd);
+			row.num_turns = num(json?.num_turns);
+			row.status =
+				r.status === 0 && json && json.is_error !== true ? "ok" : "failed";
+			if (row.status === "failed") bad.add(p.agent);
+			if (typeof json?.result === "string")
+				write(join(runDir, "summaries", `${p.agent}.md`), `${json.result}\n`);
+			git("add", "-A", "--", ".", ":(exclude).orca");
+			write(
+				join(runDir, "summaries", "diff.patch"),
+				git("diff", "--cached", start, "--", ".", ":(exclude).orca"),
+			);
 			record();
-			continue;
 		}
-		for (const [file, content] of Object.entries(p.files)) write(file, content);
-		const r = spawnSync(o.claudeBin, p.argv, {
-			cwd: p.cwd,
-			input: p.stdin,
-			encoding: "utf8",
-			maxBuffer: 1 << 28,
-			// Never process.env: the plan's env, the two variables a process needs, and the token.
-			env: {
-				...p.env,
-				PATH: process.env.PATH ?? "",
-				HOME: process.env.HOME ?? "",
-				...o.auth,
-			},
-		});
-		const out = r.stdout ?? "";
-		write(join(runDir, "stages", `${p.agent}.json`), out);
-		let json: Record<string, unknown> | null = null;
-		try {
-			const parsed = JSON.parse(out);
-			if (parsed && typeof parsed === "object") json = parsed;
-		} catch {}
-		const num = (v: unknown) => (typeof v === "number" ? v : null);
-		row.exit = r.status;
-		row.cost_usd = num(json?.total_cost_usd);
-		row.num_turns = num(json?.num_turns);
-		row.status =
-			r.status === 0 && json && json.is_error !== true ? "ok" : "failed";
-		if (row.status === "failed") bad.add(p.agent);
-		if (typeof json?.result === "string")
-			write(join(runDir, "summaries", `${p.agent}.md`), `${json.result}\n`);
-		git("add", "-A", "--", ".", ":(exclude).orca");
-		write(
-			join(runDir, "summaries", "diff.patch"),
-			git("diff", "--cached", start, "--", ".", ":(exclude).orca"),
-		);
+		summary.status = bad.size ? "failed" : "ok";
 		record();
+		return summary;
+	} catch (e) {
+		summary.status = "failed";
+		summary.error = e instanceof Error ? e.message : String(e);
+		record();
+		throw e;
 	}
-	summary.status = bad.size ? "failed" : "ok";
-	record();
-	return summary;
 }

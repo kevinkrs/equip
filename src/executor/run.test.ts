@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { pkg, setupOf } from "./fixtures";
+import { models, pkg, setupOf } from "./fixtures";
 import { runStages } from "./run";
 
 // A fake `claude -p`: it logs what it saw per agent, runs <agent>.sh from its log dir when present
@@ -213,4 +213,27 @@ test("auth must be exactly one token variable, checked before anything is writte
 		assert.throws(() => f.run({ auth }), /auth must be exactly one of/);
 	assert.ok(!existsSync(join(f.repo, ".orca")));
 	assert.equal(f.run({ auth: { ANTHROPIC_API_KEY: "k" } }).status, "ok");
+});
+
+test("a setup the adapter cannot plan creates no run dir", () => {
+	const f = fixture();
+	writeFileSync(
+		f.setupFile,
+		JSON.stringify(
+			setupOf([pkg("pay", 2)], {
+				tiers: { ...models, light: "openai:gpt-5-mini" },
+			}),
+		),
+	);
+	assert.throws(() => f.run(), /Anthropic models only/);
+	assert.ok(!existsSync(f.runDir));
+});
+
+test("an error during the run leaves run.json failed with the error", () => {
+	const f = fixture();
+	f.as("work-1", "rm -rf .git\n");
+	assert.throws(() => f.run(), /git/);
+	const record = JSON.parse(f.read(f.runDir, "run.json"));
+	assert.equal(record.status, "failed");
+	assert.match(record.error, /git/);
 });
