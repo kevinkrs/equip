@@ -337,3 +337,32 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 	}
 	return processes;
 }
+
+type ModelUsage = Record<
+	string,
+	{
+		inputTokens?: number;
+		outputTokens?: number;
+		cacheReadInputTokens?: number;
+		cacheCreationInputTokens?: number;
+	}
+>;
+/** The JSON `claude -p --output-format json` prints. */
+export type Result = {
+	type?: string;
+	subtype?: string;
+	is_error?: boolean;
+	result?: string;
+	session_id?: string;
+	total_cost_usd?: number;
+	num_turns?: number;
+	modelUsage?: ModelUsage;
+};
+export const parseResult = (text: string): Result | undefined => {
+	try {
+		const r = JSON.parse(text);
+		return r && typeof r === "object" ? r : undefined;
+	} catch {
+		return undefined;
+	}
+};

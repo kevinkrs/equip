@@ -14,7 +14,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
-import { planWorker, WRITE } from "#/executor/claude-code";
+import {
+	parseResult,
+	planWorker,
+	type Result,
+	WRITE,
+} from "#/executor/claude-code";
 import { agentImage, type Image, LIMITS, platform } from "./image";
 import { credentialEnv, NETWORK, PROXY, taskEnv, withSandbox } from "./sandbox";
 import { docker, must, yieldToSignals } from "./sh";
@@ -83,22 +88,6 @@ export function planArm(o: {
 	});
 }
 
-type ModelUsage = Record<
-	string,
-	{
-		inputTokens?: number;
-		outputTokens?: number;
-		cacheReadInputTokens?: number;
-		cacheCreationInputTokens?: number;
-	}
->;
-export type Result = {
-	result?: string;
-	session_id?: string;
-	total_cost_usd?: number;
-	num_turns?: number;
-	modelUsage?: ModelUsage;
-};
 export const TOKEN_TYPES = [
 	"input",
 	"output",
@@ -117,15 +106,6 @@ export const usageOf = (r: Result): Usage => {
 		u.cache_write += m.cacheCreationInputTokens ?? 0;
 	}
 	return u;
-};
-
-export const parseResult = (text: string): Result | undefined => {
-	try {
-		const r = JSON.parse(text);
-		return r && typeof r === "object" ? r : undefined;
-	} catch {
-		return undefined;
-	}
 };
 
 type Row = {

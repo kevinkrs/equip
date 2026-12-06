@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseSetup } from "#/lib/setup";
-import { mustBeOutside, planRun } from "./claude-code";
+import { mustBeOutside, parseResult, planRun } from "./claude-code";
 
 export type Row = {
 	stage: string;
@@ -220,11 +220,7 @@ export function runStages(o: {
 				const err = r.stderr ?? "";
 				write(join(runDir, "stages", `${p.agent}.json`), out);
 				write(join(runDir, "stages", `${p.agent}.err`), err);
-				let json: Record<string, unknown> | null = null;
-				try {
-					const parsed = JSON.parse(out);
-					if (parsed && typeof parsed === "object") json = parsed;
-				} catch {}
+				const json = parseResult(out);
 				const num = (v: unknown) => (typeof v === "number" ? v : null);
 				row.exit = r.status;
 				row.cost_usd = num(json?.total_cost_usd);
