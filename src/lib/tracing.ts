@@ -122,18 +122,15 @@ export class OtelCallbackHandler extends BaseCallbackHandler {
 			?.message as AIMessage | undefined;
 		const meta = message?.response_metadata;
 		const usage = message?.usage_metadata;
-		const cache = usage?.input_token_details;
 		this.close(runId, {
 			"gen_ai.response.model": meta?.model_name ?? meta?.model,
 			// The total, cache reads and writes included, as LangChain reports it.
 			"gen_ai.usage.input_tokens": usage?.input_tokens,
 			"gen_ai.usage.output_tokens": usage?.output_tokens,
-			...(cache?.cache_read !== undefined && {
-				"gen_ai.usage.cache_read.input_tokens": cache.cache_read,
-			}),
-			...(cache?.cache_creation !== undefined && {
-				"gen_ai.usage.cache_creation.input_tokens": cache.cache_creation,
-			}),
+			"gen_ai.usage.cache_read.input_tokens":
+				usage?.input_token_details?.cache_read,
+			"gen_ai.usage.cache_creation.input_tokens":
+				usage?.input_token_details?.cache_creation,
 		});
 	}
 	handleLLMError(error: Error, runId: string) {
