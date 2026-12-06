@@ -308,9 +308,12 @@ export async function runInit(
 
 		// Detect keys and local servers, to preselect.
 		const envBase = openaiBase(env);
-		// A server is probed only when it could change the default.
+		// A server is probed only when it could change the default: the providers or the base URL.
 		const probe =
-			!skip && !f.provider && !f["base-url"] && !envBase && !old.providers;
+			!skip &&
+			!f["base-url"] &&
+			!envBase &&
+			(f.provider ?? old.providers ?? CHOICES).includes("openai-compatible");
 		const found = (
 			await Promise.all(
 				(probe ? (o.localServers ?? LOCAL_SERVERS) : []).map(

@@ -772,3 +772,34 @@ test("the profile is written through a temp file and a rename", async () => {
 	assert.notEqual(statSync(join(root, ".orca/profile.json")).ino, ino);
 	assert.deepEqual(readdirSync(join(root, ".orca")), ["profile.json"]);
 });
+
+test("--provider openai-compatible, or one in the old config, probes local servers for the default base URL", async () => {
+	const servers: [string, string][] = [
+		["Ollama", `${base}/nope/v1`],
+		["LM Studio", local],
+	];
+	const flag = await init(["--yes", "--provider", "openai-compatible"], {
+		env: {},
+		localServers: servers,
+	});
+	assert.equal(flag.code, 0, flag.err);
+	assert.match(
+		readFileSync(join(flag.root, E), "utf8"),
+		new RegExp(`^OPENAI_BASE_URL=${local}$`, "m"),
+	);
+	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({ providers: ["openai-compatible"] }),
+	);
+	const old = await init(["--yes", "--force"], {
+		root,
+		env: {},
+		localServers: servers,
+	});
+	assert.equal(old.code, 0, old.err);
+	assert.match(
+		readFileSync(join(root, E), "utf8"),
+		new RegExp(`^OPENAI_BASE_URL=${local}$`, "m"),
+	);
+});
