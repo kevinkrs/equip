@@ -288,3 +288,12 @@ test("work in the tree before the run stays out of diff.patch", () => {
 	assert.match(summary.base_tree, /^[0-9a-f]{40}$/);
 	assert.equal(summary.start, f.git("rev-parse", "HEAD").trim());
 });
+
+test("git ignores the run records, so an agent's commit can't pick them up", () => {
+	const f = fixture();
+	f.run();
+	assert.equal(f.read(f.repo, ".orca", "runs", ".gitignore"), "*\n");
+	assert.ok(
+		!f.git("status", "--porcelain", "--untracked-files=all").includes(".orca"),
+	);
+});

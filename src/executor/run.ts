@@ -96,6 +96,12 @@ export function runStages(o: {
 			setupHash,
 		});
 		mkdirSync(dirname(runDir), { recursive: true });
+		// "wx" never follows or replaces an existing path, a planted symlink included.
+		try {
+			writeFileSync(join(dirname(runDir), ".gitignore"), "*\n", { flag: "wx" });
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+		}
 		// Not recursive: an existing run is never overwritten.
 		mkdirSync(runDir);
 		const setupCopy = join(runDir, "setup.json");
