@@ -803,3 +803,14 @@ test("--provider openai-compatible, or one in the old config, probes local serve
 		new RegExp(`^OPENAI_BASE_URL=${local}$`, "m"),
 	);
 });
+
+test("a lowercase hex key or a pplx- key in a flag is refused as a key", async () => {
+	for (const v of [
+		"0123456789abcdef0123456789abcdef01234567",
+		"pplx-SECRETa1",
+	]) {
+		const r = await init(["--yes", "--skip-checks", "--triage-model", v]);
+		assert.equal(r.code, 2, v);
+		assert.match(r.err, /^failed {2}That looks like an API key\./);
+	}
+});

@@ -199,7 +199,8 @@ export async function runInit(
 		};
 		// A key typed as a flag value is already in shell history; it is refused and never echoed.
 		const keyLike = (v: string) =>
-			/^(sk-|sk_|hf_|AIza|gsk_|xai-)/.test(v) ||
+			/^(sk-|sk_|hf_|AIza|gsk_|xai-|pplx-)/.test(v) ||
+			/^[0-9a-f]{32,}$/i.test(v) ||
 			(v.length >= 32 &&
 				/^[\w-]+$/.test(v) &&
 				/[A-Z]/.test(v) &&
