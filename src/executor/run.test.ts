@@ -275,18 +275,20 @@ test("the runner's git ignores helpers an agent sets in .git/config and gets no 
 	process.env.ORCA_RUN_SENTINEL = "leaked";
 	try {
 		const f = fixture();
-		const helper = join(f.log, "helper.sh");
-		writeFileSync(helper, `#!/bin/sh\nenv >>${f.log}/helper.env\n`);
-		chmodSync(helper, 0o755);
+		// One helper per hook, each leaving its own marker, so each flag is proven on its own.
+		const helper = (name: string) => {
+			const file = join(f.log, `${name}.sh`);
+			writeFileSync(file, `#!/bin/sh\nenv >>${f.log}/${name}.env\n`);
+			chmodSync(file, 0o755);
+			return file;
+		};
 		f.as(
 			"work-1",
-			`git config core.fsmonitor ${helper}\ngit config diff.external ${helper}\n`,
+			`git config core.fsmonitor ${helper("fsmonitor")}\ngit config diff.external ${helper("external")}\n`,
 		);
 		f.run();
-		const marker = join(f.log, "helper.env");
-		assert.ok(
-			!existsSync(marker) || !f.read(marker).includes("ORCA_RUN_SENTINEL"),
-		);
+		for (const name of ["fsmonitor", "external"])
+			assert.ok(!existsSync(join(f.log, `${name}.env`)), name);
 		assert.match(
 			f.read(f.runDir, "summaries", "diff.patch"),
 			/\+new from work-1/,
