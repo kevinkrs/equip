@@ -1324,3 +1324,16 @@ test("loading the settings for the sample triage doesn't print the notices init 
 	}
 	assert.deepEqual(printed, []);
 });
+
+test("interactive: the sample triage uses the shell key over a typed one, as later runs do", async () => {
+	const seenEnv: Record<string, string>[] = [];
+	const fake: SampleTriage = async (_root, _model, e) => {
+		seenEnv.push(e);
+		return { triage: { inputTokens: 1, outputTokens: 1, seconds: 1 } };
+	};
+	const r = await tty(["1", "n", "sk-typed-abcd1234", "", "", "", "", "y"], {
+		sampleTriage: fake,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.equal(seenEnv[0]?.ANTHROPIC_API_KEY, KEY);
+});

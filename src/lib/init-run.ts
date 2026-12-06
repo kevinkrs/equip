@@ -1059,10 +1059,14 @@ export async function runInit(
 						root,
 						answers.triageModel,
 						// The triage loads neither the root's env file nor --dir's config by itself.
+						// The shell wins over the file, as in every later run; an empty shell value counts as unset.
 						{
 							...fileEnv,
 							...set,
 							...(localKey && { OPENAI_API_KEY: "local" }),
+							...(Object.fromEntries(
+								Object.entries(o.env).filter(([, v]) => v),
+							) as Record<string, string>),
 							ORCA_REPO: root,
 						},
 					);
