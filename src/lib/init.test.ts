@@ -361,3 +361,17 @@ test("the file exporter's trace path goes into .gitignore with .env, skipping wh
 test("the env file is .env unless a caller names another", () => {
 	assert.equal(ENV_FILE, ".env");
 });
+
+test("an absolute trace path is ignored relative to the root, and one outside the repo is skipped", () => {
+	const root = gitRepo();
+	const inside = answers({
+		tracing: { enabled: true, exporter: "file", file: join(root, "t/x.jsonl") },
+	});
+	writeFiles(planFiles(root, inside));
+	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), "t/x.jsonl\n");
+	assert.equal(planFiles(root, inside).gitignore, undefined);
+	const outside = answers({
+		tracing: { enabled: true, exporter: "file", file: "../elsewhere.jsonl" },
+	});
+	assert.equal(planFiles(root, outside).gitignore, undefined);
+});

@@ -11,7 +11,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { shown } from "./check";
 import { CONFIG_FILE, type TeamConfig } from "./config";
 import { NAME } from "./name";
@@ -161,12 +161,15 @@ export function planFiles(root: string, a: Answers, envFile = ENV_FILE) {
 	const write = old === undefined || diff.length > 0;
 	if (write) refuseLink(configPath, CONFIG_FILE, "the config");
 	if (env.keys.length) refuseLink(envPath, envFile, env.keys.join(", "));
+	// A trace path is read relative to the root; one outside the repo is not git's to ignore.
+	const trace =
+		a.tracing.enabled &&
+		a.tracing.exporter === "file" &&
+		relative(root, resolve(root, a.tracing.file ?? `.${NAME}/traces.jsonl`));
 	// .env, and a trace file the file exporter writes, each unless git already ignores it.
 	const ignore = [
 		(envBefore !== undefined || env.keys.length) && envFile,
-		a.tracing.enabled &&
-			a.tracing.exporter === "file" &&
-			(a.tracing.file ?? `.${NAME}/traces.jsonl`),
+		trace && !isAbsolute(trace) && trace.split(sep)[0] !== ".." && trace,
 	].filter((f): f is string => !!f && !git(root, "check-ignore", "-q", f));
 	const gitignorePath = join(root, ".gitignore");
 	const gitignoreBefore = read(gitignorePath);
