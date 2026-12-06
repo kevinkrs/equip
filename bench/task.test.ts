@@ -344,7 +344,7 @@ test("the gold table shows each task's before and after check and its time, and 
 
 test("every committed manifest parses, and no Actual task is a ticket-ladder PR", () => {
 	const tasks = loadTasks();
-	assert.strictEqual(tasks.length, 11);
+	assert.strictEqual(tasks.length, 16);
 	for (const t of tasks) {
 		assert.ok(!isExcluded(t.id), `${t.id} is on the exclusion list`);
 		// Only post-cutoff Actual tasks are scored; SWE-rebench is plumbing only.
