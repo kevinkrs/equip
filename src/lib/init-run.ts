@@ -1,9 +1,12 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
 import { parseArgs, parseEnv } from "node:util";
 import {
 	checkModel,
 	type Failure,
+	isLocal,
 	listModels,
 	type ModelList,
 	providerName,
@@ -63,6 +66,10 @@ export const LOCAL_SERVERS: [string, string][] = [
 	["Ollama", "http://localhost:11434/v1"],
 	["LM Studio", "http://localhost:1234/v1"],
 ];
+const REASON =
+	"Frontier is recommended: the triage reads the whole ticket and repo profile once, so its quality sets every later decision.";
+const SAMPLE =
+	"Add a --version flag to the command line tool that prints the version from package.json and exits.";
 const USAGE = `Usage: ${NAME} init [--yes] [--provider <anthropic|openai|openai-compatible>]... [--base-url <url>] [--triage-model <id>] [--tier <light|standard|strong|frontier>=<id>]... [--tracing <off|otlp|file>] [--dir <path>] [--skip-checks] [--force] [--quiet]`;
 
 class Exit extends Error {
@@ -74,11 +81,38 @@ class Exit extends Error {
 	}
 }
 
+class Stop extends Error {}
+
 export type InitIo = {
 	input: NodeJS.ReadableStream;
 	out: NodeJS.WritableStream;
 	err: NodeJS.WritableStream;
 	isTTY: boolean;
+};
+
+export type SampleTriage = (
+	root: string,
+	model: string,
+	env: Record<string, string>,
+) => Promise<{
+	triage: { inputTokens: number; outputTokens: number; seconds: number };
+}>;
+
+// Runs the real triage once; the keys typed in this run are not in the environment yet.
+const sampleTriage: SampleTriage = async (root, model, env) => {
+	Object.assign(process.env, env);
+	// The settings module prints its notices when it loads; init has printed them already.
+	const error = console.error;
+	console.error = () => {};
+	const { triage } = await import("./agent").finally(() => {
+		console.error = error;
+	});
+	const { flushTracing } = await import("./tracing");
+	try {
+		return await triage(SAMPLE, root, model);
+	} finally {
+		await flushTracing();
+	}
 };
 
 // Design's three lines per failure kind: what failed, the likely cause, the next step.
@@ -124,6 +158,49 @@ function failure(f: Failure & { suggestions?: string[] }, p: Choice) {
 	return [`failed  ${message}`, ...lines[f.kind]].join("\n");
 }
 
+// Typed input only: each answer is one line. A closed input, or Ctrl+C at a question, stops the run.
+// Ctrl+C while no question waits (a check, the profile) calls onStop, since a terminal in raw mode sends no signal.
+function prompter(io: InitIo, onStop: () => void) {
+	const terminal =
+		(io.input as { isTTY?: boolean }).isTTY === true &&
+		(io.out as { isTTY?: boolean }).isTTY === true;
+	// readline echoes typed characters to its output; only a visible question unmutes it, so a key pasted ahead isn't shown.
+	let muted = true;
+	let pending = false;
+	const echo = new Writable({
+		write(chunk, _enc, done) {
+			if (!muted) io.out.write(chunk);
+			done();
+		},
+	});
+	Object.defineProperty(echo, "columns", {
+		get: () => (io.out as { columns?: number }).columns,
+	});
+	// No history, so the Up arrow can't bring back a hidden key.
+	const rl = createInterface({
+		input: io.input,
+		output: echo,
+		terminal,
+		historySize: 0,
+	});
+	rl.on("SIGINT", () => (pending ? rl.close() : onStop()));
+	const lines = rl[Symbol.asyncIterator]();
+	const ask = async (q: string, hidden = false) => {
+		io.out.write(`${q} `);
+		rl.setPrompt(`${q} `);
+		muted = hidden;
+		pending = true;
+		const line = await lines.next();
+		pending = false;
+		muted = true;
+		if (line.done) throw new Stop();
+		// A terminal shows the typed line; piped input is echoed, so a transcript reads the same.
+		if (!terminal || hidden) io.out.write(hidden ? "\n" : `${line.value}\n`);
+		return line.value.trim();
+	};
+	return { ask, close: () => rl.close() };
+}
+
 export async function runInit(
 	argv: string[],
 	o: {
@@ -132,6 +209,7 @@ export async function runInit(
 		io: InitIo;
 		localServers?: [string, string][];
 		envFile?: string;
+		sampleTriage?: SampleTriage;
 	},
 ): Promise<number> {
 	const { io } = o;
@@ -146,26 +224,40 @@ export async function runInit(
 	// Ctrl+C: the writes are synchronous, so it lands before them or after them, never between temp files and renames.
 	let wrote = false;
 	let profiled = false;
+	const stopped = () =>
+		!wrote
+			? "Stopped. Nothing was written."
+			: profiled
+				? "Stopped. The files above were written."
+				: `Stopped. The files above were written.\nRun ${NAME} profile to build the profile.`;
 	const stop = () => {
-		warn(
-			!wrote
-				? "Stopped. Nothing was written."
-				: profiled
-					? "Stopped. The files above were written."
-					: `Stopped. The files above were written.\nRun ${NAME} profile to build the profile.`,
-		);
+		warn(stopped());
 		process.exit(130);
 	};
 	process.once("SIGINT", stop);
+	let prompt: ReturnType<typeof prompter> | undefined;
+	// Counts questions, so a retry loop can tell whether a pass asked anything.
+	let asked = 0;
+	const ask = (q: string, hidden = false) => {
+		asked++;
+		prompt ??= prompter(io, stop);
+		return prompt.ask(q, hidden);
+	};
 	try {
 		return await run();
 	} catch (e) {
-		if (e instanceof Refusal) e = new Exit(1, e.message);
-		if (!(e instanceof Exit)) throw e;
-		if (e.message) warn(e.message);
-		return e.code;
+		if (e instanceof Stop) {
+			say("");
+			warn(stopped());
+			return 130;
+		}
+		const x = e instanceof Refusal ? new Exit(1, e.message) : e;
+		if (!(x instanceof Exit)) throw x;
+		if (x.message) warn(x.message);
+		return x.code;
 	} finally {
 		process.off("SIGINT", stop);
+		prompt?.close();
 	}
 
 	async function profile(root: string) {
@@ -249,12 +341,14 @@ export async function runInit(
 		const bad = (what: string) => new Exit(2, `${what}\n${USAGE}`);
 		for (const p of f.provider ?? [])
 			if (!CHOICES.includes(p as Choice))
-				throw bad("Unknown provider (see the usage below).");
+				throw bad("--provider takes anthropic, openai or openai-compatible.");
 		if (f.tracing && !["off", "otlp", "file"].includes(f.tracing))
-			throw bad("Unknown tracing (see the usage below).");
+			throw bad("--tracing takes off, otlp or file.");
 		for (const t of f.tier ?? [])
 			if (!TIERS.some((n) => t.startsWith(`${n}=`) && t.length > n.length + 1))
-				throw bad("A tier reads light|standard|strong|frontier=ID.");
+				throw bad(
+					"--tier takes <tier>=<model-id>, where <tier> is light, standard, strong or frontier.",
+				);
 
 		// Where: the git root, unless --dir.
 		const root = f.dir ? resolve(o.cwd, f.dir) : repoRoot(env, o.cwd);
@@ -287,8 +381,14 @@ export async function runInit(
 				: {};
 		// The root's .env, which a run from a subfolder doesn't load, counts as the environment.
 		const envPath = join(root, envName);
-		if (existsSync(envPath))
-			env = { ...parseEnv(readFileSync(envPath, "utf8")), ...env };
+		const fileEnv = existsSync(envPath)
+			? parseEnv(readFileSync(envPath, "utf8"))
+			: {};
+		// The shell's own values: Bun loads the cwd's .env into the environment too, so a value equal to the file's is the file's.
+		const shell = Object.fromEntries(
+			Object.entries(env).filter(([k, v]) => v && v !== fileEnv[k]),
+		) as Record<string, string>;
+		env = { ...fileEnv, ...shell };
 
 		// Notes on the environment alone come before any other output; those about the config wait for the new one.
 		let early: string[] = [];
@@ -301,6 +401,7 @@ export async function runInit(
 				`Setting up ${NAME} in ${root} (git root). Use --dir to choose another folder.`,
 			);
 
+		const interactive = !f.yes && io.isTTY;
 		const skip = !!f["skip-checks"];
 		if (skip)
 			warn(
@@ -314,7 +415,10 @@ export async function runInit(
 			!skip &&
 			!f["base-url"] &&
 			!envBase &&
-			(f.provider ?? old.providers ?? CHOICES).includes("openai-compatible");
+			// Asked interactively, the providers can be any of them.
+			(
+				f.provider ?? (interactive ? CHOICES : (old.providers ?? CHOICES))
+			).includes("openai-compatible");
 		const found = (
 			await Promise.all(
 				(probe ? (o.localServers ?? LOCAL_SERVERS) : []).map(
@@ -356,7 +460,7 @@ export async function runInit(
 
 		// Tracing: whether the team traces is committed; the endpoint is personal.
 		const traceFile = old.tracing?.file ?? `.${NAME}/traces.jsonl`;
-		const tracing: Answers["tracing"] = !f.tracing
+		let tracing: Answers["tracing"] = !f.tracing
 			? (old.tracing ?? { enabled: false })
 			: f.tracing === "off"
 				? { enabled: false }
@@ -370,7 +474,7 @@ export async function runInit(
 			]),
 		) as Partial<Tiers>;
 
-		const providers = [
+		let providers = [
 			...new Set((f.provider as Choice[] | undefined) ?? defaultProviders),
 		];
 		if (providers.includes("openai") && providers.includes("openai-compatible"))
@@ -412,7 +516,7 @@ export async function runInit(
 				.join(" ");
 		const noTriage = "Add --triage-model with a model id your server lists.";
 
-		if (!f.yes) {
+		if (!f.yes && !io.isTTY) {
 			const triage = f["triage-model"]
 				? qualify(f["triage-model"])
 				: (old.triageModel ??
@@ -451,9 +555,7 @@ export async function runInit(
 			throw new Exit(
 				2,
 				[
-					io.isTTY
-						? "Interactive setup isn't available yet. Pass the values as flags:"
-						: `${NAME} init needs a terminal to ask questions. Pass the values as flags instead:`,
+					`${NAME} init needs a terminal to ask questions. Pass the values as flags instead:`,
 					command(triage, !!f.force || differs),
 					!triage && noTriage,
 				]
@@ -462,62 +564,210 @@ export async function runInit(
 			);
 		}
 
-		// A failed check stops the run.
+		// One answer from a fixed set: Enter takes the default, anything else asks again.
+		const choose = async (q: string, valid: string[], def: string) => {
+			for (;;) {
+				const a = (await ask(q)).toLowerCase() || def;
+				const hit = valid.find(
+					(v) => a === v || (/^[a-z]/.test(v) && a.startsWith(v)),
+				);
+				if (hit) return hit;
+				say(`Type ${valid.slice(0, -1).join(", ")} or ${valid.at(-1)}.`);
+			}
+		};
+		const yn = async (q: string, def: boolean) => {
+			for (;;) {
+				const a = (await ask(q)).toLowerCase();
+				if (!a) return def;
+				if (/^y(es)?$/.test(a)) return true;
+				if (/^no?$/.test(a)) return false;
+				say("Type y or n.");
+			}
+		};
+		// A failed check stops a --yes run; interactive, the question comes again.
 		const fail = (message: string) => {
 			warn(message);
 			return new Exit(1, "Nothing was written.");
 		};
+		const failures = () => {
+			let n = 0;
+			return (message: string) => {
+				if (!interactive) throw fail(message);
+				warn(message);
+				if (++n === 3) say("Ctrl+C quits without writing anything.");
+			};
+		};
+
+		const foundLines = [
+			...["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]
+				.filter((k) => env[k])
+				.map((k) => `  ${k.padEnd(20)}in your environment`),
+			...found.map(
+				([name, url]) => `  ${name.padEnd(20)}at ${url.replace(/\/v1$/, "")}`,
+			),
+		];
+		if (interactive && foundLines.length) say("Found", ...foundLines, "");
+
+		// Providers.
+		const conflict =
+			"OpenAI and an OpenAI-compatible endpoint can't be used together: both go through OPENAI_BASE_URL.";
+		if (interactive && !f.provider) {
+			say("Providers (comma-separated, e.g. 1,3)");
+			for (const [i, c] of CHOICES.entries()) {
+				const note = [
+					c === "openai-compatible"
+						? found.map(([n]) => `${n} found`).join(", ")
+						: env[KEY_VAR[c]] && "key found",
+					c === "openai" && "(2 or 3, not both)",
+				]
+					.filter(Boolean)
+					.join(" ");
+				say(`  ${i + 1}  ${LABEL[c].padEnd(36)}${note || ""}`.trimEnd());
+			}
+			const def = defaultProviders.map((p) => CHOICES.indexOf(p) + 1).join(",");
+			for (;;) {
+				const a = (await ask(`Choose [${def}]:`)) || def;
+				const picked = a
+					.split(/[\s,]+/)
+					.filter(Boolean)
+					.map((x) => CHOICES[Number(x) - 1] ?? CHOICES.find((c) => c === x));
+				if (!picked.length || picked.some((p) => !p))
+					say("Type numbers from 1 to 3, separated by commas.");
+				else if (
+					picked.includes("openai") &&
+					picked.includes("openai-compatible")
+				)
+					say(conflict, "Pick 2 or 3, with or without 1.");
+				else {
+					providers = [...new Set(picked as Choice[])];
+					break;
+				}
+			}
+			say("");
+		}
 
 		// Keys, each checked live. A local server may need no key.
 		const set: Record<string, string> = {};
 		let localKey = false;
 		let compatBase: string | undefined;
 		for (const p of providers) {
+			const failed = failures();
 			const local = p === "openai-compatible";
-			const key = env[KEY_VAR[p]] || "";
-			if (!key && !local)
-				throw new Exit(
-					2,
-					`failed  ${KEY_VAR[p]} is not set. With --yes, keys come only from your environment.`,
-				);
 			const provider = p === "anthropic" ? "anthropic" : "openai";
-			const baseUrl =
-				p === "anthropic"
-					? env.ANTHROPIC_BASE_URL
-					: local
-						? defaultBase
-						: envBase;
-			const apiBase = env.OPENAI_API_BASE?.trim();
-			if (local && apiBase && apiBase !== baseUrl)
-				throw fail(
-					`failed  OPENAI_API_BASE is set to ${shown(apiBase) ?? "a URL"} and wins over OPENAI_BASE_URL.\nUnset it, or pass --base-url with that value.`,
-				);
-			if (!skip) {
-				const slow = setTimeout(
-					() => say(`Checking key with ${providerName(provider, baseUrl)}…`),
-					300,
-				);
-				const r = await listModels({ provider, key, baseUrl });
-				clearTimeout(slow);
-				if (!r.ok) throw fail(failure(r, p));
-				lists[provider] = r;
-				say(
-					`ok  ${key ? "Key works with" : "Connected to"} ${r.name} (${r.ids.length} models available).`,
-				);
-			}
-			if (local) {
-				compatBase = baseUrl;
-				if (baseUrl !== envBase) set.OPENAI_BASE_URL = baseUrl as string;
-				localKey = !key;
+			const keyVar = KEY_VAR[p];
+			// The env key is offered again after a failure that wasn't about the key.
+			let reuse = true;
+			let rejected = false;
+			for (;;) {
+				const askedBefore = asked;
+				const baseUrl =
+					p === "anthropic"
+						? env.ANTHROPIC_BASE_URL
+						: !local
+							? envBase
+							: interactive && (!reuse || !f["base-url"])
+								? (await ask(`Base URL [${defaultBase}]:`)) || defaultBase
+								: defaultBase;
+				const envKey = env[keyVar] || "";
+				let key = envKey;
+				let typed = false;
+				if (interactive) {
+					// The env key goes without asking only to a server on this machine.
+					const onThisMachine =
+						local &&
+						!!baseUrl &&
+						URL.canParse(baseUrl) &&
+						isLocal(new URL(baseUrl));
+					// After the key was rejected, a key is asked for, so a local server that refuses it can't loop.
+					const useEnv =
+						!!envKey &&
+						reuse &&
+						(onThisMachine ||
+							(await yn(`Use ${keyVar} from your environment? [Y/n]`, true)));
+					if (!useEnv) {
+						key = await ask(
+							local
+								? "API key, if the server needs one (Enter to skip):"
+								: `${LABEL[p]} API key (input hidden):`,
+							true,
+						);
+						typed = !!key;
+						if (!key && !local) continue;
+					}
+				}
+				if (!key && !local)
+					throw new Exit(
+						2,
+						`failed  ${keyVar} is not set. With --yes, keys come only from your environment.`,
+					);
+				const apiBase = env.OPENAI_API_BASE?.trim();
+				if (local && apiBase && apiBase !== baseUrl) {
+					failed(
+						`failed  OPENAI_API_BASE is set to ${shown(apiBase) ?? "a URL"} and wins over OPENAI_BASE_URL.\nUnset it, or pass --base-url with that value.`,
+					);
+					reuse = false;
+					continue;
+				}
+				if (!skip) {
+					const slow = setTimeout(
+						() => say(`Checking key with ${providerName(provider, baseUrl)}…`),
+						300,
+					);
+					const r = await listModels({ provider, key, baseUrl });
+					clearTimeout(slow);
+					if (!r.ok) {
+						failed(failure(r, p));
+						if (
+							key === envKey &&
+							(r.kind === "bad-key" || r.kind === "no-access")
+						)
+							rejected = true;
+						// A pass that asked nothing would fail the same way again, so the next one asks.
+						reuse =
+							r.kind !== "bad-key" &&
+							r.kind !== "no-access" &&
+							asked > askedBefore;
+						continue;
+					}
+					lists[provider] = r;
+					say(
+						`ok  ${key ? `Key ${typed && key.length > 8 ? `…${key.slice(-4)} ` : ""}works with` : "Connected to"} ${r.name} (${r.ids.length} models available).`,
+					);
+				}
+				if (typed) set[keyVar] = key;
+				// A rejected env key the user skipped is replaced, so later runs don't send it again.
+				else if (local && !key && rejected) set[keyVar] = "local";
+				if ((typed || (local && !key)) && shell[keyVar])
+					warn(
+						`warning  ${keyVar} in your shell overrides ${envName}. Unset it, or the old key keeps being used.`,
+					);
+				if (local) {
+					if (shell.OPENAI_BASE_URL && shell.OPENAI_BASE_URL !== baseUrl)
+						warn(
+							`warning  OPENAI_BASE_URL in your shell overrides ${envName}. Unset it, or the old URL keeps being used.`,
+						);
+					compatBase = baseUrl;
+					if (baseUrl !== envBase) set.OPENAI_BASE_URL = baseUrl as string;
+					localKey = !key;
+				}
+				break;
 			}
 		}
 
 		// A model id must be in its provider's list; a provider outside the list is refused later by readConfig.
-		const settle = (id: string) => {
+		// Interactive, a failing id is asked again until it passes.
+		const check = (id: string) => {
 			const p = id.startsWith("anthropic:") ? "anthropic" : "openai";
-			const r = lists[p] && checkModel(lists[p], id);
-			if (r && !r.ok) throw fail(failure(r, p));
-			return id;
+			return { p, r: lists[p] && checkModel(lists[p], id) } as const;
+		};
+		const settle = async (id: string, again: () => Promise<string>) => {
+			const failed = failures();
+			for (;;) {
+				const { p, r } = check(id);
+				if (!r || r.ok) return id;
+				failed(failure(r, p));
+				id = await again();
+			}
 		};
 		// Each hosted provider's preset; an OpenAI tier none of whose candidates is listed stays empty.
 		const presets: Partial<Record<Choice, Partial<Tiers>>> = {
@@ -544,7 +794,7 @@ export async function runInit(
 			old.triageModel ??
 			hosted.map((h) => presets[h]?.frontier).find(Boolean) ??
 			(!hosted.length && local ? `openai:${local}` : undefined);
-		if (!picked)
+		if (!picked && !interactive)
 			throw new Exit(
 				2,
 				[
@@ -553,15 +803,106 @@ export async function runInit(
 					noTriage,
 				].join("\n"),
 			);
-		const triageModel = settle(picked);
+		// The choices: each hosted preset's frontier, strong and standard model, else a local server's first models.
+		const options = hosted.length
+			? [
+					...new Map(
+						hosted.flatMap((h) =>
+							(["frontier", "strong", "standard"] as const).flatMap((t) => {
+								const id = presets[h]?.[t];
+								const label = t === "frontier" ? "frontier (recommended)" : t;
+								return id ? [[id, { id, label }] as const] : [];
+							}),
+						),
+					).values(),
+				]
+			: (lists.openai?.ids ?? [])
+					.slice(0, 5)
+					.map((m) => ({ id: `openai:${m}`, label: "local" }));
+		const listed = [
+			...(lists.anthropic?.ids ?? []).map((m) => `anthropic:${m}`),
+			...(lists.openai?.ids ?? []).map((m) => `openai:${m}`),
+		];
+		const showOptions = () => {
+			say("", "Triage model");
+			if (hosted.length) say(REASON);
+			for (const [i, x] of options.entries())
+				say(`  ${i + 1}  ${modelName(x.id).padEnd(20)}${x.label}`);
+			say(
+				`  ${options.length + 1}  ${hosted.length ? "another model id" : "a model id"}`,
+			);
+		};
+		// A number, or a model id typed in full or by a unique prefix. After a failed id, its default is the first option that passes.
+		let def = picked;
+		const chooseModel = async () => {
+			const n = options.length + 1;
+			const i = options.findIndex((x) => x.id === def);
+			for (;;) {
+				const a = await ask(
+					`Choose 1-${n}${i >= 0 ? ` [${i + 1}]` : def ? ` [${modelName(def)}]` : ""}:`,
+				);
+				if (!a) {
+					if (def) return def;
+				} else if (/^\d+$/.test(a)) {
+					const k = Number(a);
+					if (k >= 1 && k < n) return options[k - 1].id;
+					if (k === n)
+						for (;;) {
+							const id = await ask("Model id:");
+							if (id) return qualify(id);
+						}
+				} else if (!/\s/.test(a)) {
+					const all = [...new Set([...options.map((x) => x.id), ...listed])];
+					const exact = all.find((x) => x === a || modelName(x) === a);
+					const prefix = all.filter(
+						(x) => x.startsWith(a) || modelName(x).startsWith(a),
+					);
+					if (exact) return exact;
+					if (prefix.length === 1) return prefix[0];
+					if (!prefix.length) return qualify(a);
+				}
+				say(`Type a number from 1 to ${n}, or a model id.`);
+			}
+		};
+		let first = picked;
+		let listedOnce = false;
+		if (interactive && !f["triage-model"]) {
+			showOptions();
+			listedOnce = true;
+			first = await chooseModel();
+		}
+		const triageModel = await settle(first as string, async () => {
+			def = options.find((x) => check(x.id).r?.ok !== false)?.id;
+			if (!listedOnce) showOptions();
+			listedOnce = true;
+			return chooseModel();
+		});
 		const triageTier = tierOf(triageModel);
 		if (triageTier && triageTier !== "frontier")
 			warn(
 				`warning  ${modelName(triageModel)} is ${triageTier} tier. Triage quality may drop: risk and complexity can be under-rated, which gives a lighter setup than the ticket needs.`,
 			);
+		// With openai-compatible chosen, OpenAI ids go to the local server, since openai can't be chosen with it.
+		if (
+			interactive &&
+			!triageTier &&
+			providers.includes("openai-compatible") &&
+			triageModel.startsWith("openai:")
+		)
+			warn(
+				`warning  ${modelName(triageModel)} is a local model with no tier. Triage quality depends on it: risk and complexity can be under-rated.`,
+			);
 
-		// Tier models: the current ones, else the first provider's preset, else the triage model.
-		const preset = hosted[0];
+		// Tier models: the current ones, else one provider's preset, else the triage model.
+		let preset = hosted[0];
+		if (interactive && !old.tiers && hosted.length > 1 && !f.tier) {
+			const pick = await choose(
+				`Preset from: ${hosted.map((h, i) => `${i + 1} ${LABEL[h]}`).join("  ")} [1]:`,
+				hosted.map((_, i) => `${i + 1}`),
+				"1",
+			);
+			preset = hosted[Number(pick) - 1];
+		}
 		const base: Partial<Tiers> = {
 			...(preset
 				? presets[preset]
@@ -572,7 +913,7 @@ export async function runInit(
 		for (const [t, id] of Object.entries(flagTiers))
 			tiers[t as keyof Tiers] = qualify(id as string);
 		const missing = TIERS.filter((t) => !tiers[t]);
-		if (missing.length)
+		if (missing.length && !interactive)
 			throw fail(
 				missing
 					.map(
@@ -581,14 +922,78 @@ export async function runInit(
 					)
 					.join("\n"),
 			);
-		for (const t of TIERS) settle(tiers[t] as string);
+		const askTier = async (t: keyof Tiers) => {
+			for (;;) {
+				const id =
+					(await ask(tiers[t] ? `${t} [${modelName(tiers[t])}]:` : `${t}:`)) ||
+					tiers[t];
+				if (id) return qualify(id);
+			}
+		};
+		const presetLabel = old.tiers
+			? "current"
+			: preset
+				? `${LABEL[preset]} preset`
+				: "custom";
+		let customize = false;
+		if (interactive && !f.tier) {
+			say("", `Tier models for agents (${presetLabel})`);
+			for (const t of TIERS)
+				say(
+					`  ${t.padEnd(11)}${tiers[t] ? modelName(tiers[t]) : "(none available to this key)"}`,
+				);
+		}
+		// A tier no candidate covers is asked first, with no default.
+		if (interactive) for (const t of missing) tiers[t] = await askTier(t);
+		if (interactive && !f.tier)
+			customize =
+				(!preset && !old.tiers) ||
+				(await choose(
+					"Use this preset? [Y/n/c to customize]:",
+					["y", "n", "c"],
+					"y",
+				)) !== "y";
+		for (const t of TIERS)
+			tiers[t] = await settle(
+				customize ? await askTier(t) : (tiers[t] as string),
+				() => askTier(t),
+			);
 		const tiersLabel = TIERS.some((t) => tiers[t] !== base[t])
 			? "custom"
-			: old.tiers
-				? "current"
-				: preset
-					? `${LABEL[preset]} preset`
-					: "custom";
+			: presetLabel;
+
+		if (interactive && !f.tracing) {
+			say("");
+			const was = old.tracing?.enabled ?? false;
+			const on = await yn(
+				`Send traces to an OTLP backend (Langfuse, LangSmith, Phoenix)? [${was ? "Y/n" : "y/N"}]`,
+				was,
+			);
+			if (!on) tracing = { enabled: false };
+			else {
+				const def = old.tracing?.exporter === "file" ? "2" : "1";
+				const a = await choose(
+					`Exporter: 1 OTLP endpoint  2 JSON-lines file [${def}]:`,
+					["1", "2"],
+					def,
+				);
+				if (a === "2")
+					tracing = { enabled: true, exporter: "file", file: traceFile };
+				else {
+					tracing = { enabled: true, exporter: "otlp" };
+					const endpointSet = !!(
+						env.OTEL_EXPORTER_OTLP_ENDPOINT ||
+						env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+					);
+					const e = endpointSet
+						? ""
+						: await ask(
+								`OTLP endpoint (personal, saved to ${envName}) [none]:`,
+							);
+					if (e) set.OTEL_EXPORTER_OTLP_ENDPOINT = e;
+				}
+			}
+		}
 
 		// The same validation every later run does, on what would be written.
 		const answers: Answers = {
@@ -627,11 +1032,27 @@ export async function runInit(
 			}),
 			"",
 		);
-		if (plan.config.exists && plan.config.diff.length > 0 && !f.force)
+		const changed =
+			plan.config.exists &&
+			!plan.config.replaced &&
+			plan.config.diff.length > 0;
+		if (changed && !f.force && !interactive)
 			throw new Exit(
 				1,
 				`failed  ${CONFIG_FILE} exists and differs. Pass --force to overwrite, or run ${NAME} init without --yes to review the diff.`,
 			);
+		if (
+			interactive &&
+			!(changed
+				? await yn(
+						`Update ${CONFIG_FILE}${plan.env ? ` and ${envName}` : ""}? [y/N]`,
+						false,
+					)
+				: await yn("Write these files? [Y/n]:", true))
+		) {
+			say("Nothing was written.");
+			return 0;
+		}
 
 		// Write, then the profile.
 		try {
@@ -641,6 +1062,42 @@ export async function runInit(
 			throw new Exit(1, `failed  Could not write: ${(e as Error).message}`);
 		}
 		await profile(root);
+
+		// The optional sample triage, the only step that calls a model. readline closes first, so Ctrl+C reaches the signal handler.
+		if (interactive) {
+			say("");
+			const run = await yn(
+				`Run a sample triage now? It calls ${modelName(answers.triageModel)} once. [y/N]`,
+				false,
+			);
+			prompt?.close();
+			if (run)
+				try {
+					const { triage } = await (o.sampleTriage ?? sampleTriage)(
+						root,
+						answers.triageModel,
+						// The triage loads neither the root's env file nor --dir's config by itself.
+						// The user's choices in this run win over the shell, which wins over the file.
+						{
+							...fileEnv,
+							...Object.fromEntries(
+								Object.entries(shell).filter(
+									([k]) => !(k in set) && !(localKey && k === "OPENAI_API_KEY"),
+								),
+							),
+							...set,
+							...(localKey && { OPENAI_API_KEY: "local" }),
+							ORCA_REPO: root,
+						},
+					);
+					const n = (x: number) => x.toLocaleString("en-US");
+					say(
+						`Sample triage: ${n(triage.inputTokens)} input / ${n(triage.outputTokens)} output tokens, ${Math.round(triage.seconds)} s`,
+					);
+				} catch (e) {
+					warn(`failed  Sample triage: ${(e as Error).message}`);
+				}
+		}
 
 		say(
 			"",
