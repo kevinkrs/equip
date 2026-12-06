@@ -242,7 +242,10 @@ export async function runInit(
 	};
 	process.once("SIGINT", stop);
 	let prompt: ReturnType<typeof prompter> | undefined;
+	// Counts questions, so a retry loop can tell whether a pass asked anything.
+	let asked = 0;
 	const ask = (q: string, hidden = false) => {
+		asked++;
 		prompt ??= prompter(io, stop);
 		return prompt.ask(q, hidden);
 	};
@@ -659,6 +662,7 @@ export async function runInit(
 			// The env key is offered again after a failure that wasn't about the key.
 			let reuse = true;
 			for (;;) {
+				const askedBefore = asked;
 				const baseUrl =
 					p === "anthropic"
 						? env.ANTHROPIC_BASE_URL
@@ -716,7 +720,11 @@ export async function runInit(
 					clearTimeout(slow);
 					if (!r.ok) {
 						failed(failure(r, p));
-						reuse = r.kind !== "bad-key" && r.kind !== "no-access";
+						// A pass that asked nothing would fail the same way again, so the next one asks.
+						reuse =
+							r.kind !== "bad-key" &&
+							r.kind !== "no-access" &&
+							asked > askedBefore;
 						continue;
 					}
 					lists[provider] = r;

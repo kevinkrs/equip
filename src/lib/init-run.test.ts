@@ -1411,3 +1411,17 @@ test("interactive: a rejected env-file key replaced by a typed one is used by th
 	assert.equal(s.seen[0]?.ANTHROPIC_API_KEY, "sk-typed-new1234");
 	assert.doesNotMatch(r.err, /in your shell overrides/);
 });
+
+test("interactive: a failed check that asked nothing asks next time instead of retrying forever", async () => {
+	const closed = createServer();
+	await new Promise<void>((done) => closed.listen(0, "127.0.0.1", done));
+	const url = `http://127.0.0.1:${(closed.address() as AddressInfo).port}/v1`;
+	await new Promise((done) => closed.close(done));
+	const r = await init(["--base-url", url], {
+		isTTY: true,
+		env: { OPENAI_API_KEY: "sk-env" },
+		lines: [""],
+	});
+	assert.equal(r.code, 130);
+	assert.match(r.out, /\nBase URL \[/);
+});
