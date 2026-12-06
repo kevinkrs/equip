@@ -301,7 +301,11 @@ for (const harness of ["model", "deepagents"] as const)
 							type: "message",
 							role: "assistant",
 							model: "claude-fable-5-2",
-							content: [{ type: "text", text: JSON.stringify(assessment) }],
+							// Fable always thinks, so a real answer leads with a thinking block.
+							content: [
+								{ type: "thinking", thinking: "", signature: "sig" },
+								{ type: "text", text: JSON.stringify(assessment) },
+							],
 							stop_reason: "end_turn",
 							stop_sequence: null,
 							usage: { input_tokens: 10, output_tokens: 5 },
