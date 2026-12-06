@@ -830,7 +830,7 @@ export async function runInit(
 				`  ${options.length + 1}  ${hosted.length ? "another model id" : "a model id"}`,
 			);
 		};
-		// A number, or a model id typed in full or by a unique prefix. After a failed id, its default is the first option that passes.
+		// A number, or a model id typed in full or by a unique prefix. After a failed id, its default is the standard option if it passes, else the first option that passes.
 		let def = picked;
 		const chooseModel = async () => {
 			const n = options.length + 1;
