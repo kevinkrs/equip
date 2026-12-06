@@ -1233,3 +1233,15 @@ test("interactive: with providers in the old config, local servers are still pro
 	});
 	assert.match(r.out, new RegExp(`\\nBase URL \\[${local}\\]: `));
 });
+
+test("interactive: a local server that rejects the env key asks for a key instead of looping", async () => {
+	const r = await tty(["3", ...Array(15).fill("")], {
+		env: { OPENAI_API_KEY: "bad" },
+		localServers: [["Ollama", local]],
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.match(
+		r.out,
+		/\nAPI key, if the server needs one \(Enter to skip\): \nok {2}Connected to /,
+	);
+});

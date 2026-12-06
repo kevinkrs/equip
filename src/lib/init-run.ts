@@ -659,14 +659,12 @@ export async function runInit(
 						/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(
 							baseUrl ?? "",
 						);
+					// After the key was rejected, a key is asked for, so a local server that refuses it can't loop.
 					const useEnv =
 						!!envKey &&
+						reuse &&
 						(onThisMachine ||
-							(reuse &&
-								(await yn(
-									`Use ${keyVar} from your environment? [Y/n]`,
-									true,
-								))));
+							(await yn(`Use ${keyVar} from your environment? [Y/n]`, true)));
 					if (!useEnv) {
 						key = await ask(
 							local
