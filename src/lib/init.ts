@@ -162,20 +162,30 @@ export function planFiles(root: string, a: Answers, envFile = ENV_FILE) {
 	if (write) refuseLink(configPath, CONFIG_FILE, "the config");
 	if (env.keys.length) refuseLink(envPath, envFile, env.keys.join(", "));
 	// A trace path is read relative to the root; one outside the repo is not git's to ignore.
-	const trace =
+	const path =
 		a.tracing.enabled &&
 		a.tracing.exporter === "file" &&
 		relative(root, resolve(root, a.tracing.file ?? `.${NAME}/traces.jsonl`));
+	const trace =
+		path && !isAbsolute(path) && path.split(sep)[0] !== ".." ? path : undefined;
 	// .env, and a trace file the file exporter writes, each unless git already ignores it.
 	const ignore = [
 		(envBefore !== undefined || env.keys.length) && envFile,
-		trace && !isAbsolute(trace) && trace.split(sep)[0] !== ".." && trace,
-	].filter((f): f is string => !!f && !git(root, "check-ignore", "-q", f));
+		trace,
+	].filter(
+		// --no-index: git skips a tracked file's patterns otherwise, so it would be added every run.
+		(f): f is string =>
+			!!f && !git(root, "check-ignore", "-q", "--no-index", f),
+	);
 	const gitignorePath = join(root, ".gitignore");
 	const gitignoreBefore = read(gitignorePath);
 	return {
 		root,
 		envFile,
+		traceTracked:
+			trace && git(root, "ls-files", "--error-unmatch", trace)
+				? trace
+				: undefined,
 		config: {
 			path: configPath,
 			exists: old !== undefined,
@@ -271,6 +281,11 @@ export function summary(
 				".gitignore",
 				`adds ${p.gitignore.adds.join(", ")}, other lines unchanged`,
 			),
+		);
+	if (p.traceTracked)
+		out.push(
+			"",
+			`warning  ${p.traceTracked} is tracked by git, so .gitignore doesn't keep traces out of commits. Untrack it with git rm --cached ${p.traceTracked}.`,
 		);
 	return out.join("\n");
 }

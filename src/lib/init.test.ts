@@ -375,3 +375,19 @@ test("an absolute trace path is ignored relative to the root, and one outside th
 	});
 	assert.equal(planFiles(root, outside).gitignore, undefined);
 });
+
+test("a tracked trace file counts as ignored by its pattern, and the summary warns that it is tracked", () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), "t.jsonl\n");
+	writeFileSync(join(root, "t.jsonl"), "");
+	execFileSync("git", ["add", "-f", "t.jsonl"], { cwd: root });
+	const p = planFiles(
+		root,
+		answers({ tracing: { enabled: true, exporter: "file", file: "t.jsonl" } }),
+	);
+	assert.equal(p.gitignore, undefined);
+	assert.match(
+		summary(p, { tiers: "x" }),
+		/\nwarning {2}t\.jsonl is tracked by git, so \.gitignore doesn't keep traces out of commits\. Untrack it with git rm --cached t\.jsonl\.$/,
+	);
+});
