@@ -22,7 +22,7 @@ test("a solo setup runs one claude -p per agent with flags from its role", () =>
 		"--tools",
 		"Read,Grep,Glob,Edit,Write,Bash",
 		"--max-turns",
-		"40",
+		"100",
 		"--settings",
 		"/runs/r1/settings/work-1.json",
 		// Empty: no user, project or local settings, only --settings and managed ones.
@@ -227,7 +227,7 @@ test("parallel work is one orchestrator process with its workers as --agents", (
 		description: "worker work-3",
 		model: "claude-sonnet-5-5",
 		tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"],
-		maxTurns: 40,
+		maxTurns: 100,
 	});
 	assert.ok(prompt.includes("work-3"));
 	// The workers' briefs reach the orchestrator as its task, to pass on.
@@ -273,7 +273,7 @@ test("tier-only runs one worker at the work stage's highest tier and nothing els
 	// The worker is standard; the strong reviewer does not count.
 	assert.equal(at("--model"), "claude-sonnet-5-5");
 	assert.equal(at("--tools"), "Read,Grep,Glob,Edit,Write,Bash");
-	assert.equal(at("--max-turns"), "40");
+	assert.equal(at("--max-turns"), "100");
 	// The tier-only arm separates routing from process: the same role line for every ticket, and the ticket alone.
 	const prompt = work.files[at("--append-system-prompt-file")];
 	assert.equal(
