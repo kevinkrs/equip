@@ -58,13 +58,14 @@ test("bench pilot on one Actual and one SWE-rebench task, with a gold fake, prin
 	);
 	assert.match(r.stdout, /^1\. gold: pass \(2 tasks\)$/m);
 	assert.match(r.stdout, /^2\. tokens within 2%: pass$/m);
+	// Costs and tokens come from the collector (bench/cost.ts), the fake's classifier event included.
 	assert.match(
 		r.stdout,
-		/^3\. spread, A on actual-9576: pass \(3 of 3 runs with a cost\), resolved 3\/3, cost \$0\.0123 to \$0\.0123, tokens 7450 to 7450, wall /m,
+		/^3\. spread, A on actual-9576: pass \(3 of 3 runs with a cost\), resolved 3\/3, cost \$0\.0232 to \$0\.0232, tokens 11446 to 11446, wall /m,
 	);
 	assert.match(
 		r.stdout,
-		/^4\. cost per run \(rep 1\): A mean \$0\.0123 total \$0\.0246 \(2 of 2 runs with a cost\); A-light mean \$0\.0123 total \$0\.0246 \(2 of 2 runs with a cost\); B mean \$0\.0123 total \$0\.0246 \(2 of 2 runs with a cost\)$/m,
+		/^4\. cost per run \(rep 1\): A mean \$0\.0232 total \$0\.0464 \(2 of 2 runs with a cost\); A-light mean \$0\.0012 total \$0\.0024 \(2 of 2 runs with a cost\); B mean \$0\.0232 total \$0\.0464 \(2 of 2 runs with a cost\)$/m,
 	);
 });
 

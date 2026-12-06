@@ -13,10 +13,15 @@ const attrs = (
 	o: Record<string, { stringValue?: string; intValue?: string }>,
 ) => Object.entries(o).map(([key, value]) => ({ key, value }));
 // Claude Code's api_request event: input_tokens is already the uncached part.
-const event = (model: string, t: [number, number, number, number]) => ({
+const event = (
+	model: string,
+	t: [number, number, number, number],
+	source = "sdk",
+) => ({
 	body: str("claude_code.api_request"),
 	attributes: attrs({
 		"event.name": str("api_request"),
+		query_source: str(source),
 		model: str(model),
 		input_tokens: int(t[0]),
 		output_tokens: int(t[1]),
@@ -159,6 +164,18 @@ test("collector usage is summed per cell: bench attributes, the orca run id, and
 	);
 	assert.deepEqual(odd.unpriced, ["mystery-1"]);
 	assert.equal(odd.cost_usd, undefined);
+	// The permission classifier is billed, but Claude Code's own total_cost_usd leaves it out.
+	const classifier = collectorUsage(
+		{
+			"otel.jsonl": logs({ "orca.run_id": "x" }, [
+				event("claude-sonnet-5-5", [1000, 0, 0, 0]),
+				event("claude-sonnet-5-5", [1000, 0, 0, 0], "auto_mode_classifier"),
+			]),
+		},
+		["orca:x"],
+	);
+	assert.equal(classifier.cost_usd, 0.004);
+	assert.equal(classifier.cost_usd_no_classifier, 0.002);
 });
 
 test("results.csv takes tokens and cost from the collector, and a run record off by more than 2% is flagged", () => {

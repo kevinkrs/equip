@@ -59,7 +59,12 @@ const n = (v: unknown) => {
  * orca run's claude processes, and `svc:<service.name>` from Orca's own triage spans.
  */
 function requests(files: Record<string, string>) {
-	const out: { key: string; model: string; tokens: Tokens }[] = [];
+	const out: {
+		key: string;
+		model: string;
+		tokens: Tokens;
+		classifier?: boolean;
+	}[] = [];
 	for (const text of Object.values(files))
 		for (const line of text.split("\n")) {
 			if (!line.trim()) continue;
@@ -102,6 +107,8 @@ function requests(files: Record<string, string>) {
 						out.push({
 							key,
 							model: String(a.model ?? ""),
+							// The auto_mode* query_source names: see NOT_IN_MODEL_USAGE in tokens.ts.
+							classifier: /^auto_mode/.test(String(a.query_source)),
 							tokens: {
 								input: n(a.input_tokens),
 								output: n(a.output_tokens),
@@ -146,6 +153,8 @@ function requests(files: Record<string, string>) {
 export function collectorUsage(files: Record<string, string>, keys: string[]) {
 	const tokens: Tokens = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
 	let cost: number | undefined = 0;
+	// The part Claude Code's own total_cost_usd covers, for the cross-check.
+	let own: number | undefined = 0;
 	const unpriced: string[] = [];
 	let count = 0;
 	for (const r of requests(files)) {
@@ -156,7 +165,17 @@ export function collectorUsage(files: Record<string, string>, keys: string[]) {
 		if (p === undefined) {
 			if (!unpriced.includes(r.model)) unpriced.push(r.model);
 			cost = undefined;
-		} else if (cost !== undefined) cost += p;
+			own = undefined;
+		} else {
+			if (cost !== undefined) cost += p;
+			if (own !== undefined && !r.classifier) own += p;
+		}
 	}
-	return { tokens, cost_usd: cost, unpriced, requests: count };
+	return {
+		tokens,
+		cost_usd: cost,
+		cost_usd_no_classifier: own,
+		unpriced,
+		requests: count,
+	};
 }

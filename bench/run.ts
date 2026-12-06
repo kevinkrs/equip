@@ -474,6 +474,32 @@ const buildOrca = (arch: string) => {
 	return out;
 };
 
+/** Runs the compiled orca with an unknown command in t's agent image, offline: it should print its usage and exit 2. */
+export function orcaStarts(t: Task) {
+	const bin = buildOrca(orcaArch(t));
+	const img = agentImage(t);
+	const name = `orca-bench-start-${randomBytes(4).toString("hex")}`;
+	try {
+		must([
+			"docker",
+			"create",
+			"--name",
+			name,
+			"--network",
+			"none",
+			...platform(t),
+			"--entrypoint",
+			"/orca",
+			img.tag,
+			"bogus",
+		]);
+		must(["docker", "cp", bin, `${name}:/orca`]);
+		return docker(["start", "-a", name], undefined, undefined, 120);
+	} finally {
+		docker(["rm", "-f", name]);
+	}
+}
+
 /** Redacts every regular file under dir in place; tells whether a credential was there. */
 const redactTree = (dir: string, secrets: string[]) => {
 	let seen = false;
@@ -1098,8 +1124,12 @@ export function applyCollector(runDir: string) {
 				const claude = collectorUsage(files, [`orca:${id}`]);
 				const triage = collectorUsage(files, [`svc:orca-triage-${id}`]);
 				const ic = record?.orca?.in_container ?? {};
-				if (claude.cost_usd !== undefined)
-					compare("claude cost", claude.cost_usd, ic.claude_cost_usd);
+				if (claude.cost_usd_no_classifier !== undefined)
+					compare(
+						"claude cost",
+						claude.cost_usd_no_classifier,
+						ic.claude_cost_usd,
+					);
 				const t = triage.tokens;
 				if (triage.requests) {
 					compare(
@@ -1120,6 +1150,11 @@ export function applyCollector(runDir: string) {
 						claude.cost_usd === undefined || triage.cost_usd === undefined
 							? undefined
 							: claude.cost_usd + triage.cost_usd,
+					cost_usd_no_classifier:
+						claude.cost_usd_no_classifier === undefined ||
+						triage.cost_usd_no_classifier === undefined
+							? undefined
+							: claude.cost_usd_no_classifier + triage.cost_usd_no_classifier,
 					unpriced: [...claude.unpriced, ...triage.unpriced],
 					requests: claude.requests + triage.requests,
 				};
@@ -1128,8 +1163,8 @@ export function applyCollector(runDir: string) {
 					`bench:${run_id}/${task}/${arm}/${rep}`,
 				]);
 				const own = cells[col("total_cost_usd")];
-				if (own !== "" && usage.cost_usd !== undefined)
-					compare("cost", usage.cost_usd, Number(own));
+				if (own !== "" && usage.cost_usd_no_classifier !== undefined)
+					compare("cost", usage.cost_usd_no_classifier, Number(own));
 			}
 			for (const m of usage.unpriced) details.push(`no price for model ${m}`);
 			const status = details.length ? "off" : checked ? "ok" : "none";
