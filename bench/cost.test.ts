@@ -276,6 +276,7 @@ test("gate 2 skips arm D rows and their events, and says so", () => {
 		/^SKIP t1\/D\/1: arm D is priced from the collector and cross-checked against its run record$/m,
 	);
 	assert.doesNotMatch(r.text, /unknown session/);
+	assert.ok(r.ok, r.text);
 });
 
 // One run of task t1, rep 1: its rows, the record of each arm, and the collector's lines.

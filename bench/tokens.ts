@@ -154,7 +154,7 @@ export function checkTokens(
 					}
 			}
 		});
-	if (!bySession.size) problems.push("no run was checked");
+	if (!bySession.size && !orca.length) problems.push("no run was checked");
 	const lines: string[] = [];
 	for (const { record: r, expected, sum, events } of bySession.values()) {
 		if (!total(expected)) problems.push(`${name(r)}: no usage in modelUsage`);
