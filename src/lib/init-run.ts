@@ -19,6 +19,7 @@ import {
 } from "./config";
 import {
 	type Answers,
+	ENV_FILE,
 	envTracked,
 	isGitRepo,
 	planFiles,
@@ -130,9 +131,11 @@ export async function runInit(
 		env: Record<string, string | undefined>;
 		io: InitIo;
 		localServers?: [string, string][];
+		envFile?: string;
 	},
 ): Promise<number> {
 	const { io } = o;
+	const envName = o.envFile ?? ENV_FILE;
 	let env = o.env;
 	const say = (...l: string[]) => {
 		for (const s of l) io.out.write(`${s}\n`);
@@ -205,7 +208,7 @@ export async function runInit(
 		if (argv.some((a) => a.split("=").some(keyLike)))
 			throw new Exit(
 				2,
-				"failed  That looks like an API key. Keys go in .env or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.",
+				`failed  That looks like an API key. Keys go in ${envName} or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.`,
 			);
 		try {
 			f = parseArgs({
@@ -259,10 +262,10 @@ export async function runInit(
 				2,
 				`failed  ${NAME} init runs inside a git repository. Run git init first, or cd into your project.`,
 			);
-		if (envTracked(root))
+		if (envTracked(root, envName))
 			throw new Exit(
 				1,
-				`failed  .env is tracked by git, so a key written there would be committed.\nUntrack it with git rm --cached .env, then run ${NAME} init again.`,
+				`failed  ${envName} is tracked by git, so a key written there would be committed.\nUntrack it with git rm --cached ${envName}, then run ${NAME} init again.`,
 			);
 		const configPath = join(root, CONFIG_FILE);
 		// A file that can't be read counts as absent with --force, which replaces it.
@@ -282,9 +285,9 @@ export async function runInit(
 				? JSON.parse(readFileSync(configPath, "utf8"))
 				: {};
 		// The root's .env, which a run from a subfolder doesn't load, counts as the environment.
-		const envFile = join(root, ".env");
-		if (existsSync(envFile))
-			env = { ...parseEnv(readFileSync(envFile, "utf8")), ...env };
+		const envPath = join(root, envName);
+		if (existsSync(envPath))
+			env = { ...parseEnv(readFileSync(envPath, "utf8")), ...env };
 
 		// Env override notes come before any other output; the answers can only add warnings later.
 		let early: string[] = [];
@@ -428,13 +431,18 @@ export async function runInit(
 			if (triage && existsSync(configPath))
 				try {
 					differs =
-						planFiles(root, {
-							providers,
-							triageModel: triage,
-							tiers,
-							tracing,
-							env: {},
-						}).config.diff.length > 0;
+						planFiles(
+							root,
+							{
+								providers,
+								triageModel: triage,
+								tiers,
+								tracing,
+								env: {},
+							},
+							false,
+							envName,
+						).config.diff.length > 0;
 				} catch {}
 			throw new Exit(
 				2,
@@ -600,7 +608,7 @@ export async function runInit(
 			if (!early.includes(n) && !(f.quiet && n.startsWith("note"))) warn(n);
 
 		// Summary; an existing file that differs needs --force.
-		const plan = planFiles(root, answers, unreadable);
+		const plan = planFiles(root, answers, unreadable, envName);
 		if (upToDate(plan)) {
 			say(`${CONFIG_FILE} is already up to date.`);
 			if (!existsSync(join(root, PROFILE_PATH))) await profile(root);

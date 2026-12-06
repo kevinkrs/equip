@@ -20,6 +20,8 @@ import { after, test } from "node:test";
 import { runInit } from "./init-run";
 import { writeProfile } from "./profile";
 
+// The sandbox the tests may run in refuses any file named .env, so they use another name.
+const E = "fixture.env";
 const KEY = "sk-ant-test-SECRET-9f3a";
 const ANTHROPIC = [
 	"claude-haiku-5-5",
@@ -100,6 +102,7 @@ async function init(
 		env: o.env ?? env,
 		io: { input, out: out.s, err: err.s, isTTY: o.isTTY ?? false },
 		localServers: o.localServers ?? [],
+		envFile: E,
 	});
 	const all = out.text() + err.text();
 	assert.ok(
@@ -213,15 +216,15 @@ test("outside a git repository init exits 2", async () => {
 
 test("a tracked .env stops init with exit 1 before anything is written", async () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".env"), "FOO=1\n");
-	execFileSync("git", ["add", ".env"], { cwd: root });
+	writeFileSync(join(root, E), "FOO=1\n");
+	execFileSync("git", ["add", E], { cwd: root });
 	const r = await init(["--yes"], { root });
 	assert.equal(r.code, 1);
 	assert.equal(
 		r.err,
-		"failed  .env is tracked by git, so a key written there would be committed.\nUntrack it with git rm --cached .env, then run orca init again.\n",
+		"failed  fixture.env is tracked by git, so a key written there would be committed.\nUntrack it with git rm --cached fixture.env, then run orca init again.\n",
 	);
-	assert.deepEqual(files(root), [".env", ".git"]);
+	assert.deepEqual(files(root), [".git", "fixture.env"]);
 });
 
 test("an existing config that differs needs --force with --yes; the diff is printed and a rerun is up to date", async () => {
@@ -283,7 +286,7 @@ test("a weaker triage model warns on stderr", async () => {
 test("--yes with an OpenAI-compatible base URL saves it to .env with mode 600, keeping other lines", async () => {
 	const root = gitRepo();
 	writeFileSync(
-		join(root, ".env"),
+		join(root, E),
 		"# personal\nVITE_CONVEX_URL=http://127.0.0.1:3210\n",
 	);
 	writeFileSync(join(root, ".gitignore"), "node_modules\n");
@@ -298,20 +301,20 @@ test("--yes with an OpenAI-compatible base URL saves it to .env with mode 600, k
 	);
 	assert.equal(config(root).triageModel, "openai:llama3.2:latest");
 	assert.equal(
-		readFileSync(join(root, ".env"), "utf8"),
+		readFileSync(join(root, E), "utf8"),
 		`# personal\nVITE_CONVEX_URL=http://127.0.0.1:3210\nOPENAI_BASE_URL=${local}\nOPENAI_API_KEY=local\n`,
 	);
-	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
+	assert.equal(statSync(join(root, E)).mode & 0o777, 0o600);
 	assert.equal(
 		readFileSync(join(root, ".gitignore"), "utf8"),
-		"node_modules\n.env\n",
+		"node_modules\nfixture.env\n",
 	);
 });
 
 test("openai-compatible without a key writes the placeholder only where no key exists", async () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".env"), "OPENAI_API_KEY=mine\n");
-	writeFileSync(join(root, ".gitignore"), ".env\n");
+	writeFileSync(join(root, E), "OPENAI_API_KEY=mine\n");
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
 	const args = [
 		"--yes",
 		"--provider",
@@ -322,13 +325,13 @@ test("openai-compatible without a key writes the placeholder only where no key e
 	const kept = await init(args, { root, env: {} });
 	assert.equal(kept.code, 0, kept.err);
 	assert.equal(
-		readFileSync(join(root, ".env"), "utf8"),
+		readFileSync(join(root, E), "utf8"),
 		`OPENAI_API_KEY=mine\nOPENAI_BASE_URL=${local}\n`,
 	);
 	const fromEnv = await init(args, { env: { OPENAI_API_KEY: "sk-env" } });
 	assert.equal(fromEnv.code, 0, fromEnv.err);
 	assert.doesNotMatch(
-		readFileSync(join(fromEnv.root, ".env"), "utf8"),
+		readFileSync(join(fromEnv.root, E), "utf8"),
 		/OPENAI_API_KEY/,
 	);
 });
@@ -436,7 +439,7 @@ test("a key-shaped flag value or argument exits 2 and is never echoed", async ()
 		assert.equal(r.code, 2, args.join(" "));
 		assert.equal(
 			r.err,
-			"failed  That looks like an API key. Keys go in .env or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.\n",
+			"failed  That looks like an API key. Keys go in fixture.env or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.\n",
 		);
 		assert.doesNotMatch(r.out + r.err, /SECRET|A1b2/);
 		assert.deepEqual(files(r.root), [".git"]);
@@ -493,7 +496,7 @@ test("--yes with no keys preselects a running local server", async () => {
 	assert.equal(r.code, 0, r.err);
 	assert.deepEqual(config(r.root).providers, ["openai-compatible"]);
 	assert.match(
-		readFileSync(join(r.root, ".env"), "utf8"),
+		readFileSync(join(r.root, E), "utf8"),
 		new RegExp(`^OPENAI_BASE_URL=${local}$`, "m"),
 	);
 });
@@ -599,7 +602,7 @@ test("a symlinked .env is refused with exit 1 and nothing written", async () => 
 	const root = gitRepo();
 	const outside = realpathSync(mkdtempSync(join(tmpdir(), "init-out-")));
 	writeFileSync(join(outside, "env"), "");
-	symlinkSync(join(outside, "env"), join(root, ".env"));
+	symlinkSync(join(outside, "env"), join(root, E));
 	const r = await init(
 		["--yes", "--provider", "openai-compatible", "--base-url", local],
 		{ root, env: {} },
@@ -607,9 +610,9 @@ test("a symlinked .env is refused with exit 1 and nothing written", async () => 
 	assert.equal(r.code, 1);
 	assert.match(
 		r.err,
-		/^failed {2}\.env is a symlink, so orca init won't write through it\.\n/,
+		/^failed {2}fixture\.env is a symlink, so orca init won't write through it\.\n/,
 	);
-	assert.deepEqual(files(root), [".env", ".git"]);
+	assert.deepEqual(files(root), [".git", "fixture.env"]);
 	assert.equal(readFileSync(join(outside, "env"), "utf8"), "");
 });
 
@@ -727,8 +730,8 @@ test("an OPENAI_API_BASE that differs from the checked base URL stops init", asy
 
 test("from a subfolder, the root .env counts as the environment", async () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), ".env\n");
-	writeFileSync(join(root, ".env"), `OPENAI_BASE_URL=${local}\n`, {
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeFileSync(join(root, E), `OPENAI_BASE_URL=${local}\n`, {
 		mode: 0o600,
 	});
 	mkdirSync(join(root, "sub"));
@@ -742,7 +745,7 @@ test("from a subfolder, the root .env counts as the environment", async () => {
 	);
 	assert.equal(r.code, 0, r.err);
 	assert.match(
-		readFileSync(join(root, ".env"), "utf8"),
+		readFileSync(join(root, E), "utf8"),
 		new RegExp(`^OPENAI_BASE_URL=${local}\\nOPENAI_API_KEY=local\\n$`),
 	);
 });

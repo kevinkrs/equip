@@ -361,8 +361,8 @@ test("the file exporter's trace path goes into .gitignore with .env, skipping wh
 
 test("an empty OPENAI_API_KEY= line counts as missing and gets the placeholder", () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), ".env\n");
-	writeFileSync(join(root, ".env"), "A=1\nOPENAI_API_KEY=\nB=2\n", {
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeFileSync(join(root, E), "A=1\nOPENAI_API_KEY=\nB=2\n", {
 		mode: 0o600,
 	});
 	const p = planFiles(
@@ -371,7 +371,7 @@ test("an empty OPENAI_API_KEY= line counts as missing and gets the placeholder",
 	);
 	writeFiles(p);
 	assert.equal(
-		readFileSync(join(root, ".env"), "utf8"),
+		readFileSync(join(root, E), "utf8"),
 		"A=1\nOPENAI_API_KEY=local\nB=2\n",
 	);
 });
