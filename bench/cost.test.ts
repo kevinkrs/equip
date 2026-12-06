@@ -277,3 +277,61 @@ test("gate 2 skips arm D rows and their events, and says so", () => {
 	);
 	assert.doesNotMatch(r.text, /unknown session/);
 });
+
+// One run of task t1, rep 1: its rows, the record of each arm, and the collector's lines.
+const priced = (
+	rows: string[],
+	records: Record<string, object>,
+	otel: string[],
+) => {
+	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
+	writeFileSync(
+		join(runDir, "results.partial.csv"),
+		`${[CSV_HEADER, ...rows].join("\n")}\n`,
+	);
+	for (const [arm, r] of Object.entries(records)) {
+		mkdirSync(join(runDir, "t1", arm, "1"), { recursive: true });
+		writeFileSync(
+			join(runDir, "t1", arm, "1", "record.json"),
+			JSON.stringify({ run_id: "r1", task: "t1", arm, rep: 1, ...r }),
+		);
+	}
+	mkdirSync(join(runDir, "otel"));
+	writeFileSync(join(runDir, "otel", "otel.jsonl"), otel.join("\n"));
+	const flagged = applyCollector(runDir);
+	const record = (arm: string) =>
+		JSON.parse(
+			readFileSync(join(runDir, "t1", arm, "1", "record.json"), "utf8"),
+		);
+	return { runDir, flagged, record };
+};
+const D_ROW = "r1,t1,actual,true,false,D,1,orca,true,,,,,,4,20.0,0,";
+// The claude processes of cell r1-t1-D-1: one Haiku request at $0.0000075.
+const D_CLAUDE = logs({ "orca.run_id": "r1-t1-D-1" }, [
+	event("claude-haiku-5-5", [50, 5, 0, 0]),
+]);
+
+test("a triaged D cell with no triage spans in the collector is off", () => {
+	const { record } = priced(
+		[D_ROW],
+		{
+			D: {
+				orca: {
+					run_id: "r1-t1-D-1",
+					setup: { seam: false },
+					in_container: {
+						claude_cost_usd: 0.0000075,
+						triage_input_tokens: 1000,
+						triage_output_tokens: 100,
+					},
+				},
+			},
+		},
+		[D_CLAUDE],
+	);
+	assert.equal(record("D").collector.cross_check.status, "off");
+	assert.match(
+		record("D").collector.cross_check.details.join("\n"),
+		/triage input tokens: collector 0 vs run record 1000/,
+	);
+});

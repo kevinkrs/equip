@@ -1131,7 +1131,8 @@ export function applyCollector(runDir: string) {
 						ic.claude_cost_usd,
 					);
 				const t = triage.tokens;
-				if (triage.requests) {
+				// A triaged cell must have its spans: none at all is a miss, not a pass.
+				if (record?.orca?.setup?.seam === false) {
 					compare(
 						"triage input tokens",
 						t.input + t.cache_read + t.cache_write,
