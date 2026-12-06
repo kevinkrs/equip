@@ -80,7 +80,9 @@ const brief = (setup: Setup, a: Agent) =>
 type Step = Setup["setup"]["steps"][number];
 
 // A worker waits only for workers of earlier waves, so a cycle inside one wave cannot deadlock.
+// i is the worker's wave index; -1 (not a work step) and 0 wait for nothing.
 const dependsOn = (setup: Setup, waves: Step[], i: number, w: Agent) => {
+	if (i <= 0) return [];
 	const deps = setup.assessment.packages
 		.filter((p) => w.packages.includes(p.id))
 		.flatMap((p) => p.dependsOn);
@@ -241,6 +243,7 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 	for (const step of steps) {
 		if (step.stage === "work" && orchestrate) continue;
 		if (step !== orchestrate) {
+			const wave = workSteps.indexOf(step);
 			for (const a of step.agents) {
 				const p = planFor(
 					step.stage,
@@ -248,8 +251,7 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 					`${system(a, roleOf(a).tools)}${earlier()}`,
 					`${ticket}\n${brief(setup, a)}\n`,
 				);
-				const wave = workSteps.indexOf(step);
-				if (wave > 0) p.after = dependsOn(setup, workSteps, wave, a);
+				p.after = dependsOn(setup, workSteps, wave, a);
 				processes.push(p);
 			}
 			continue;
