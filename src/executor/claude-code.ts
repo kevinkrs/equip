@@ -28,6 +28,8 @@ export type Process = {
 	stdin: string;
 	// Path to content, written by the runner before it starts the process.
 	files: Record<string, string>;
+	// Ids of earlier processes this one depends on; it is skipped when one of them fails.
+	after: string[];
 };
 
 type Options = {
@@ -74,6 +76,20 @@ const brief = (setup: Setup, a: Agent) =>
 					`Package ${p.id}: ${p.name} (${p.area}). Likely paths: ${p.paths.join(", ") || "unknown"}.`,
 			),
 	].join("\n");
+
+type Step = Setup["setup"]["steps"][number];
+
+// A worker waits only for workers of earlier waves, so a cycle inside one wave cannot deadlock.
+const dependsOn = (setup: Setup, waves: Step[], i: number, w: Agent) => {
+	const deps = setup.assessment.packages
+		.filter((p) => w.packages.includes(p.id))
+		.flatMap((p) => p.dependsOn);
+	return waves
+		.slice(0, i)
+		.flatMap((s) => s.agents)
+		.filter((e) => e.packages.some((p) => deps.includes(p)))
+		.map((e) => e.id);
+};
 
 export type Worker = {
 	stage: string;
@@ -138,6 +154,7 @@ export function planWorker(w: Worker): Process {
 		},
 		stdin: w.task,
 		files,
+		after: [],
 	};
 }
 
@@ -224,15 +241,17 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 	for (const step of steps) {
 		if (step.stage === "work" && orchestrate) continue;
 		if (step !== orchestrate) {
-			for (const a of step.agents)
-				processes.push(
-					planFor(
-						step.stage,
-						a,
-						`${system(a, roleOf(a).tools)}${earlier()}`,
-						`${ticket}\n${brief(setup, a)}\n`,
-					),
+			for (const a of step.agents) {
+				const p = planFor(
+					step.stage,
+					a,
+					`${system(a, roleOf(a).tools)}${earlier()}`,
+					`${ticket}\n${brief(setup, a)}\n`,
 				);
+				const wave = workSteps.indexOf(step);
+				if (wave > 0) p.after = dependsOn(setup, workSteps, wave, a);
+				processes.push(p);
+			}
 			continue;
 		}
 		// The orchestrate step and the work waves become one work process, run by the orchestrator.
@@ -241,21 +260,14 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 		const workers = workSteps.flatMap((s) => s.agents);
 		if (!workers.length)
 			throw new Error(`orchestrator ${orchestrator.id} has no workers`);
-		// A worker waits only for workers of earlier waves, so a cycle inside one wave cannot deadlock.
-		const order = workSteps.flatMap((wave, i) => {
-			const before = workSteps.slice(0, i).flatMap((s) => s.agents);
-			return wave.agents.map((w) => {
-				const deps = setup.assessment.packages
-					.filter((p) => w.packages.includes(p.id))
-					.flatMap((p) => p.dependsOn);
-				const after = before
-					.filter((e) => e.packages.some((p) => deps.includes(p)))
-					.map((e) => e.id);
+		const order = workSteps.flatMap((wave, i) =>
+			wave.agents.map((w) => {
+				const after = dependsOn(setup, workSteps, i, w);
 				return after.length
 					? `- ${w.id} starts once ${after.join(", ")} have succeeded.`
 					: `- ${w.id} can start right away.`;
-			});
-		});
+			}),
+		);
 		const definition = (a: Agent, tools: string[], prompt: string) => ({
 			description: `${a.role} ${a.id}`,
 			prompt,

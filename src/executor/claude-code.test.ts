@@ -349,6 +349,26 @@ test("an orchestrate step, not the pattern, makes work one orchestrator process"
 	);
 });
 
+test("without an orchestrator a work process waits only for the earlier-wave workers it depends on", () => {
+	const setup = setupOf([pkg("a", 2), pkg("b", 2), pkg("c", 2, ["a"])]);
+	setup.setup.steps = setup.setup.steps.filter(
+		(s) => s.stage !== "orchestrate",
+	);
+	assert.deepStrictEqual(
+		planRun(setup, opts).map((p) => [p.agent, p.after]),
+		[
+			["work-1", []],
+			["work-2", []],
+			["work-3", ["work-1"]],
+			["test-1", []],
+			["review-1", []],
+		],
+	);
+	const orchestrated = setupOf([pkg("a", 2), pkg("b", 2), pkg("c", 2, ["a"])]);
+	for (const p of planRun(orchestrated, opts))
+		assert.deepStrictEqual(p.after, []);
+});
+
 test("a setup the executor cannot run is refused with a clear error", () => {
 	const empty = setupOf([pkg("a", 2), pkg("b", 2)]);
 	for (const s of empty.setup.steps) s.agents = [];
