@@ -71,6 +71,15 @@ test("risk 3 with a complexity-3 package is one sonnet worker and nothing else",
 	);
 });
 
+test("the light tier needs both risk and every package at 2 or lower", () => {
+	assert.deepEqual(stages(applyRuleset(a(2, 4, [["x", "backend", 2]]))), [
+		"work:haiku-5-5",
+	]);
+	assert.deepEqual(stages(applyRuleset(a(3, 4, [["x", "backend", 1]]))), [
+		"work:sonnet-5-5",
+	]);
+});
+
 test("risk 2 with a complexity-3 package needs the standard tier", () => {
 	const plan = applyRuleset(
 		a(2, 4, [
