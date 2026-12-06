@@ -29,7 +29,7 @@ const Env = z.object({
 	ORCA_MODEL_STANDARD: modelId("anthropic:claude-sonnet-5-5"),
 	ORCA_MODEL_STRONG: modelId("anthropic:claude-opus-5-5"),
 	ORCA_MODEL_FRONTIER: modelId("anthropic:claude-fable-5-2"),
-	ORCA_WEB_SEARCH: z.enum(["true", "false"]).default("true"),
+	ORCA_WEB_SEARCH: z.enum(["true", "false"]).default("false"),
 	ORCA_WEB_SEARCH_MAX_USES: z.coerce.number().pipe(maxUses).default(3),
 });
 

@@ -103,11 +103,11 @@ A personal endpoint or trace file the team turns off gets one note on stderr, e.
 | Setting | In `orca.config.json` | What it controls | Default |
 |---|---|---|---|
 | `ORCA_AGENT_MODEL` | `triageModel` | The model that assesses a ticket, as `provider:model-name`. Unset, it is the frontier tier's model, since the triage's quality sets every later decision | the frontier tier's model |
-| `ORCA_HARNESS` | `harness` | How the assessment runs: `deepagents` (Deep Agents harness, web search) or `model` (one plain call to any chat model) | `deepagents` |
+| `ORCA_HARNESS` | `harness` | How the assessment runs: `deepagents` (Deep Agents harness, with web search when it is on) or `model` (one plain call to any chat model) | `deepagents` |
 | `ORCA_REPO` | | The repository a ticket lands in | the git root of the working directory, else the working directory |
 | `ORCA_TRACE_FILE` | `tracing.file` | A file that gets one JSON line per triage, for any log or tracing system. From the file, it is relative to the project's root | off |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` | | Key and endpoint of the provider | the provider's own API |
-| `ORCA_WEB_SEARCH`, `ORCA_WEB_SEARCH_MAX_USES` | `webSearch.enabled`, `webSearch.maxUses` | Whether the triage may search the web, and how often per model call | `true`, `3` |
+| `ORCA_WEB_SEARCH`, `ORCA_WEB_SEARCH_MAX_USES` | `webSearch.enabled`, `webSearch.maxUses` | Whether the triage may search the web, and how often per model call | `false`, `3` |
 | `ORCA_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER` | `tiers.light`, `.standard`, `.strong`, `.frontier` | Which model each tier of the proposed setup stands for, as `provider:model-name` | `anthropic:claude-haiku-5-5`, `anthropic:claude-sonnet-5-5`, `anthropic:claude-opus-5-5`, `anthropic:claude-fable-5-2` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | | Where the triage sends its trace, over OTLP HTTP/protobuf. Tracing is off while neither is set, or when `orca.config.json` turns it off or picks the file exporter | off |
 | `OTEL_EXPORTER_OTLP_HEADERS` | | Headers for the OTLP backend, e.g. its API key, as `key=value` pairs | none |
