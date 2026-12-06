@@ -66,8 +66,6 @@ export const LOCAL_SERVERS: [string, string][] = [
 	["Ollama", "http://localhost:11434/v1"],
 	["LM Studio", "http://localhost:1234/v1"],
 ];
-const REASON =
-	"Frontier is recommended: the triage reads the whole ticket and repo profile once, so its quality sets every later decision.";
 const SAMPLE =
 	"Add a --version flag to the command line tool that prints the version from package.json and exits.";
 const USAGE = `Usage: ${NAME} init [--yes] [--provider <anthropic|openai|openai-compatible>]... [--base-url <url>] [--triage-model <id>] [--tier <light|standard|strong|frontier>=<id>]... [--tracing <off|otlp|file>] [--dir <path>] [--skip-checks] [--force] [--quiet]`;
@@ -521,9 +519,9 @@ export async function runInit(
 				? qualify(f["triage-model"])
 				: (old.triageModel ??
 					(providers.includes("anthropic")
-						? ANTHROPIC_TIERS.frontier
+						? ANTHROPIC_TIERS.standard
 						: providers.includes("openai")
-							? `openai:${OPENAI_CANDIDATES.frontier[0]}`
+							? `openai:${OPENAI_CANDIDATES.standard[0]}`
 							: undefined));
 			const preset: Partial<Tiers> = providers.includes("anthropic")
 				? ANTHROPIC_TIERS
@@ -781,18 +779,19 @@ export async function runInit(
 				}),
 			),
 		};
+		// The highest tier the id fills: a model that is both light and standard counts as standard.
 		const tierOf = (id: string) =>
 			Object.values(presets)
 				.flatMap((t) => TIERS.filter((n) => t[n] === id))
-				.at(0);
+				.at(-1);
 
-		// Triage model: the flag, else the current one, else the first preset's frontier, else a local server's first model.
+		// Triage model: the flag, else the current one, else the first preset's standard model, else a local server's first model.
 		const hosted = providers.filter((p) => presets[p]);
 		const local = lists.openai?.ids[0];
 		const picked =
 			(f["triage-model"] ? qualify(f["triage-model"]) : undefined) ??
 			old.triageModel ??
-			hosted.map((h) => presets[h]?.frontier).find(Boolean) ??
+			hosted.map((h) => presets[h]?.standard).find(Boolean) ??
 			(!hosted.length && local ? `openai:${local}` : undefined);
 		if (!picked && !interactive)
 			throw new Exit(
@@ -810,7 +809,7 @@ export async function runInit(
 						hosted.flatMap((h) =>
 							(["frontier", "strong", "standard"] as const).flatMap((t) => {
 								const id = presets[h]?.[t];
-								const label = t === "frontier" ? "frontier (recommended)" : t;
+								const label = t === "standard" ? "standard (recommended)" : t;
 								return id ? [[id, { id, label }] as const] : [];
 							}),
 						),
@@ -825,14 +824,13 @@ export async function runInit(
 		];
 		const showOptions = () => {
 			say("", "Triage model");
-			if (hosted.length) say(REASON);
 			for (const [i, x] of options.entries())
 				say(`  ${i + 1}  ${modelName(x.id).padEnd(20)}${x.label}`);
 			say(
 				`  ${options.length + 1}  ${hosted.length ? "another model id" : "a model id"}`,
 			);
 		};
-		// A number, or a model id typed in full or by a unique prefix. After a failed id, its default is the first option that passes.
+		// A number, or a model id typed in full or by a unique prefix. After a failed id, its default is the standard option if it passes, else the first option that passes.
 		let def = picked;
 		const chooseModel = async () => {
 			const n = options.length + 1;
@@ -872,13 +870,14 @@ export async function runInit(
 			first = await chooseModel();
 		}
 		const triageModel = await settle(first as string, async () => {
-			def = options.find((x) => check(x.id).r?.ok !== false)?.id;
+			const ok = options.filter((x) => check(x.id).r?.ok !== false);
+			def = (ok.find((x) => x.label.startsWith("standard")) ?? ok[0])?.id;
 			if (!listedOnce) showOptions();
 			listedOnce = true;
 			return chooseModel();
 		});
 		const triageTier = tierOf(triageModel);
-		if (triageTier && triageTier !== "frontier")
+		if (triageTier === "light")
 			warn(
 				`warning  ${modelName(triageModel)} is ${triageTier} tier. Triage quality may drop: risk and complexity can be under-rated, which gives a lighter setup than the ticket needs.`,
 			);

@@ -46,7 +46,7 @@ const tiers = {
 };
 const answers = (a: Partial<Answers> = {}): Answers => ({
 	providers: ["anthropic"],
-	triageModel: "anthropic:claude-fable-5-2",
+	triageModel: "anthropic:claude-sonnet-5-5",
 	tiers,
 	tracing: { enabled: false, exporter: "otlp" },
 	env: {},
@@ -64,7 +64,7 @@ test("a new config is planned in memory and written only by writeFiles", () => {
 			"",
 			"  orca.config.json    new, commit this",
 			"    providers         anthropic",
-			"    triageModel       anthropic:claude-fable-5-2",
+			"    triageModel       anthropic:claude-sonnet-5-5",
 			"    tiers             Anthropic preset",
 			"    tracing           off",
 			"",
@@ -82,7 +82,7 @@ test("a new config is planned in memory and written only by writeFiles", () => {
 	const config = JSON.parse(
 		readFileSync(join(root, "orca.config.json"), "utf8"),
 	);
-	assert.equal(config.triageModel, "anthropic:claude-fable-5-2");
+	assert.equal(config.triageModel, "anthropic:claude-sonnet-5-5");
 	assert.match(config.$schema, /orca-config-1\.json$/);
 	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), "fixture.env\n");
 	assert.deepEqual(readdirSync(root).sort(), [
@@ -135,7 +135,7 @@ test("an existing config shows only the changed keys and keeps keys init doesn't
 		join(root, "orca.config.json"),
 		JSON.stringify({
 			providers: ["anthropic"],
-			triageModel: "anthropic:claude-sonnet-5-5",
+			triageModel: "anthropic:claude-fable-5-2",
 			harness: "model",
 			tiers,
 			tracing: { enabled: false, exporter: "otlp" },
@@ -149,7 +149,7 @@ test("an existing config shows only the changed keys and keeps keys init doesn't
 			`Ready to write in ${root}`,
 			"",
 			"  orca.config.json    changed, commit this",
-			"    triageModel       anthropic:claude-sonnet-5-5 → anthropic:claude-fable-5-2",
+			"    triageModel       anthropic:claude-fable-5-2 → anthropic:claude-sonnet-5-5",
 		].join("\n"),
 	);
 	writeFiles(p);
@@ -164,7 +164,7 @@ test("unchecked values are marked in the summary", () => {
 		tiers: "Anthropic preset",
 		unchecked: true,
 	});
-	assert.match(s, /triageModel {7}anthropic:claude-fable-5-2 \(not checked\)/);
+	assert.match(s, /triageModel {7}anthropic:claude-sonnet-5-5 \(not checked\)/);
 	assert.match(s, /tiers {13}Anthropic preset \(not checked\)/);
 });
 

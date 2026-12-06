@@ -75,7 +75,7 @@ An example `orca.config.json`; every key is optional:
 {
   "$schema": "https://raw.githubusercontent.com/kevinkrs/orca/main/schema/orca-config-1.json",
   "providers": ["anthropic"],
-  "triageModel": "anthropic:claude-fable-5-2",
+  "triageModel": "anthropic:claude-sonnet-5-5",
   "harness": "deepagents",
   "tiers": {
     "light": "anthropic:claude-haiku-5-5",
