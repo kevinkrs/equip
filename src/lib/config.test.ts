@@ -27,7 +27,11 @@ test("defaults apply when nothing, or only empty values, are set", () => {
 		strong: "anthropic:claude-opus-5-5",
 		frontier: "anthropic:claude-fable-5-2",
 	});
-	assert.deepEqual(c.webSearch, { maxUses: 3 });
+	// Off by default, so the defaults are what the benchmark measures.
+	assert.equal(c.webSearch, undefined);
+	assert.deepEqual(readConfig({ ORCA_WEB_SEARCH: "true" }).webSearch, {
+		maxUses: 3,
+	});
 });
 
 test("tiers, search and the agent model can be overridden", () => {
@@ -40,9 +44,13 @@ test("tiers, search and the agent model can be overridden", () => {
 	assert.equal(c.models.strong, "anthropic:claude-opus-5-5");
 	assert.equal(c.webSearch, undefined);
 	assert.equal(readConfig({ ORCA_WEB_SEARCH: "false" }).webSearch, undefined);
-	assert.deepEqual(readConfig({ ORCA_WEB_SEARCH_MAX_USES: "5" }).webSearch, {
-		maxUses: 5,
-	});
+	assert.deepEqual(
+		readConfig({ ORCA_WEB_SEARCH: "true", ORCA_WEB_SEARCH_MAX_USES: "5" })
+			.webSearch,
+		{
+			maxUses: 5,
+		},
+	);
 });
 
 test("a malformed setting stops the app with its name", () => {
