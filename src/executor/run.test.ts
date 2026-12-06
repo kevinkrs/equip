@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	writeFileSync,
@@ -296,4 +297,27 @@ test("git ignores the run records, so an agent's commit can't pick them up", () 
 	assert.ok(
 		!f.git("status", "--porcelain", "--untracked-files=all").includes(".orca"),
 	);
+});
+
+test("edits to committed .orca files outside the run records show in the diff", () => {
+	const f = fixture();
+	mkdirSync(join(f.repo, ".orca"));
+	writeFileSync(join(f.repo, ".orca", "profile.json"), "{}\n");
+	f.git("add", ".orca/profile.json");
+	f.git(
+		"-c",
+		"user.name=t",
+		"-c",
+		"user.email=t@t",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"-qm",
+		"profile",
+	);
+	f.as("work-1", "echo '{\"x\":1}' >.orca/profile.json\n");
+	f.run();
+	const diff = f.read(f.runDir, "summaries", "diff.patch");
+	assert.match(diff, /\.orca\/profile\.json[\s\S]*\+\{"x":1\}/);
+	assert.ok(!diff.includes(".orca/runs"));
 });

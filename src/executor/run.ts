@@ -79,7 +79,7 @@ export function runStages(o: {
 				},
 			);
 		const start = git("rev-parse", "HEAD").trim();
-		const paths = ["--", ".", ":(exclude).orca"];
+		const paths = ["--", ".", ":(exclude).orca/runs"];
 		// The tree as the run finds it, uncommitted work included, so the diff holds only the run's changes.
 		git("add", "-A", ...paths);
 		const base_tree = git("write-tree").trim();
