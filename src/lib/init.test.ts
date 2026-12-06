@@ -391,3 +391,13 @@ test("a tracked trace file counts as ignored by its pattern, and the summary war
 		/\nwarning {2}t\.jsonl is tracked by git, so \.gitignore doesn't keep traces out of commits\. Untrack it with git rm --cached t\.jsonl\.$/,
 	);
 });
+
+test("a quoted .env value with a trailing comment is not a change", () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeFileSync(join(root, E), 'ANTHROPIC_API_KEY="sk-1" # work key\n', {
+		mode: 0o600,
+	});
+	const p = planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } }));
+	assert.equal(p.env, undefined);
+});

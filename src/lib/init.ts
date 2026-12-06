@@ -83,11 +83,11 @@ function updateEnv(
 		const re = new RegExp(`^(\\s*(?:export\\s+)?)${k}\\s*=(.*)$`);
 		const i = lines.map((l) => re.test(l)).lastIndexOf(true);
 		const m = lines[i]?.match(re);
-		// The value as dotenv reads it: trimmed, without surrounding quotes, or without a trailing comment when unquoted.
+		// The value as dotenv reads it: trimmed, without surrounding quotes, and without a trailing comment.
 		const raw = m?.[2].trim();
-		const value = /^(["']).*\1$/.test(raw ?? "")
-			? raw?.slice(1, -1)
-			: raw?.replace(/\s+#.*$/, "");
+		const value =
+			raw?.match(/^(["'])(.*?)\1(?:\s+#.*)?$/)?.[2] ??
+			raw?.replace(/\s+#.*$/, "");
 		return { i, prefix: m?.[1] ?? "", value };
 	};
 	for (const [k, v] of Object.entries(set)) {
