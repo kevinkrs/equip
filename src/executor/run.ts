@@ -39,7 +39,7 @@ const RUN_ID = /^[A-Za-z0-9_-]+$/;
 // Wall-clock limit per claude process.
 const TIMEOUT_MS = 30 * 60_000;
 // What a caller may add to each process's env: telemetry to a collector, and the egress proxy.
-const EXTRA_ENV = [
+export const EXTRA_ENV = [
 	"CLAUDE_CODE_ENABLE_TELEMETRY",
 	"CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
 	"OTEL_LOGS_EXPORTER",
@@ -50,7 +50,7 @@ const EXTRA_ENV = [
 	"HTTPS_PROXY",
 	"NO_PROXY",
 ];
-const AUTH = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
+export const AUTH = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const write = (file: string, content: string) => {
 	mkdirSync(dirname(file), { recursive: true });
