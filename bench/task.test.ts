@@ -118,6 +118,18 @@ test("snapshots and mocks go into the test patch", () => {
 	});
 });
 
+test("binary file sections are dropped from both patches", () => {
+	const src = fileDiff("packages/desktop-client/src/a.ts");
+	const png = (name: string, body: string) =>
+		`diff --git a/e2e/${name}.png b/e2e/${name}.png\nindex 1..2 100644\n${body}`;
+	const gitBinary = png("a", "GIT binary patch\nliteral 5\nabcde\n");
+	const differ = png("b", "Binary files a/e2e/b.png and b/e2e/b.png differ\n");
+	assert.deepStrictEqual(splitPatch(src + gitBinary + differ), {
+		source: src,
+		test: "",
+	});
+});
+
 test("pytest -rA summary lines give each test's outcome, xfail counting as a pass", () => {
 	const log = [
 		"tests/t.py::test_a PASSED",

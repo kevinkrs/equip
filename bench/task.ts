@@ -81,7 +81,11 @@ const isTestPath = (path: string) =>
 export const filesOf = (diff: string) =>
 	diff
 		.split(/^(?=diff --git )/m)
-		.filter(Boolean)
+		// gh's PR diff has no full binary index, so a binary section can't apply; only unit tests run, which never need one.
+		.filter(
+			(text) =>
+				text && !/^(GIT binary patch|Binary files .* differ)$/m.test(text),
+		)
 		.map((text) => ({
 			path: text.match(/^diff --git a\/\S+ b\/(\S+)/)?.[1] ?? "",
 			text,
