@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
 	closeSync,
 	constants,
+	fstatSync,
 	mkdirSync,
 	mkdtempSync,
 	openSync,
@@ -12,7 +13,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseSetup } from "#/lib/setup";
 import { mustBeOutside, planRun } from "./claude-code";
 
@@ -39,34 +40,50 @@ const RUN_ID = /^[A-Za-z0-9_-]+$/;
 const TIMEOUT_MS = 30 * 60_000;
 const AUTH = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
-// Agents run with Bash in the repo, so they can plant symlinks in the run record: a path that
-// resolves outside root, or is itself a symlink, is refused instead of written through.
-const writeInside = (root: string, file: string, content: string) => {
+const write = (file: string, content: string) => {
 	mkdirSync(dirname(file), { recursive: true });
-	const dir = realpathSync(dirname(file));
-	if (dir !== root && !dir.startsWith(`${root}${sep}`))
+	writeFileSync(file, content);
+};
+
+// Agents can write into summaries/ (--add-dir), so a planted symlink, hard link or FIFO is
+// unlinked and the file created fresh, never written through; a swapped dir is refused.
+const writeSummary = (
+	dir: string,
+	real: string,
+	name: string,
+	content: string,
+) => {
+	if (realpathSync(dir) !== real)
 		throw new Error(
-			`${file} resolves outside the run record ${root}; refusing to write it`,
+			`${dir} no longer resolves to ${real}; refusing to write summaries`,
 		);
-	let fd: number;
-	try {
-		fd = openSync(
-			file,
-			constants.O_WRONLY |
-				constants.O_CREAT |
-				constants.O_TRUNC |
-				constants.O_NOFOLLOW,
-			0o644,
-		);
-	} catch (e) {
-		if ((e as NodeJS.ErrnoException).code === "ELOOP")
-			throw new Error(
-				`${file} is a symlink; refusing to write the run record through it`,
-			);
-		throw e;
-	}
+	const file = join(dir, name);
+	rmSync(file, { force: true });
+	const fd = openSync(
+		file,
+		constants.O_WRONLY |
+			constants.O_CREAT |
+			constants.O_EXCL |
+			constants.O_NOFOLLOW,
+		0o644,
+	);
 	try {
 		writeFileSync(fd, content);
+	} finally {
+		closeSync(fd);
+	}
+};
+
+// O_NONBLOCK so a FIFO in its place can't block the open; the isFile check refuses it.
+const readRegular = (file: string) => {
+	const fd = openSync(
+		file,
+		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+	);
+	try {
+		if (!fstatSync(fd).isFile())
+			throw new Error(`${file} is not a regular file`);
+		return readFileSync(fd, "utf8");
 	} finally {
 		closeSync(fd);
 	}
@@ -138,10 +155,11 @@ export function runStages(o: {
 		// Not recursive: an existing run is never overwritten.
 		mkdirSync(runDir);
 		// Each process reads it through --add-dir, so it exists from the start.
-		mkdirSync(join(runDir, "summaries"));
-		const root = realpathSync(runDir);
-		const write = (file: string, content: string) =>
-			writeInside(root, file, content);
+		const summaries = join(runDir, "summaries");
+		mkdirSync(summaries);
+		const summariesReal = realpathSync(summaries);
+		const toSummaries = (name: string, content: string) =>
+			writeSummary(summaries, summariesReal, name, content);
 		const setupCopy = join(runDir, "setup.json");
 		const summary: RunSummary = {
 			status: "running",
@@ -155,7 +173,7 @@ export function runStages(o: {
 			write(setupCopy, text);
 			write(join(runDir, "setup.sha256"), `${setupHash}\n`);
 			const checkSetup = (when: string) => {
-				if (sha256(readFileSync(setupCopy, "utf8")) !== setupHash)
+				if (sha256(readRegular(setupCopy)) !== setupHash)
 					throw new Error(`${setupCopy} changed during the run; ${when}`);
 			};
 			const bad = new Set<string>();
@@ -230,11 +248,18 @@ export function runStages(o: {
 						(r.status ? `exit ${r.status}` : "no successful -p result");
 				}
 				if (typeof json?.result === "string")
-					write(join(runDir, "summaries", `${p.agent}.md`), `${json.result}\n`);
+					toSummaries(`${p.agent}.md`, `${json.result}\n`);
 				git("add", "-A");
-				write(
-					join(runDir, "summaries", "diff.patch"),
-					git("diff", "--cached", "--no-ext-diff", "--no-textconv", base_tree),
+				toSummaries(
+					"diff.patch",
+					git(
+						"diff",
+						"--cached",
+						"--text",
+						"--no-ext-diff",
+						"--no-textconv",
+						base_tree,
+					),
 				);
 				record();
 			}

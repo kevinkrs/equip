@@ -374,23 +374,52 @@ test("a process past the timeout is killed and counts as failed", () => {
 	assert.match(row.error ?? "", /SIGKILL/);
 });
 
-test("a symlink an agent plants in the run record is never written through", () => {
+test("a symlink, hard link or FIFO an agent plants in summaries/ is never written through", () => {
 	const outside = mkdtempSync(join(tmpdir(), "orca-run-outside-"));
 	const target = join(outside, "zshrc");
 	writeFileSync(target, "original\n");
-	const file = fixture();
-	file.as("work-1", `ln -s ${target} ${file.runDir}/summaries/work-1.md\n`);
-	assert.throws(() => file.run(), /symlink|outside the run record/);
-	assert.equal(readFileSync(target, "utf8"), "original\n");
-	assert.equal(JSON.parse(file.read(file.runDir, "run.json")).status, "failed");
+	for (const plant of [
+		`ln -s ${target} "$s/work-1.md"`,
+		`ln ${target} "$s/work-1.md"`,
+		`mkfifo "$s/work-1.md" "$s/diff.patch"`,
+	]) {
+		const f = fixture();
+		f.as("work-1", `s=${f.runDir}/summaries\n${plant}\n`);
+		assert.equal(f.run().status, "ok", plant);
+		assert.equal(readFileSync(target, "utf8"), "original\n", plant);
+		assert.equal(
+			f.read(f.runDir, "summaries", "work-1.md"),
+			"done by work-1\n",
+		);
+		assert.match(
+			f.read(f.runDir, "summaries", "diff.patch"),
+			/\+edit by work-1/,
+		);
+	}
 
 	const dir = fixture();
 	dir.as(
 		"work-1",
-		`rm -rf ${dir.runDir}/settings\nln -s ${outside} ${dir.runDir}/settings\n`,
+		`rm -rf ${dir.runDir}/summaries\nln -s ${outside} ${dir.runDir}/summaries\n`,
 	);
-	assert.throws(() => dir.run(), /outside the run record/);
-	assert.ok(!existsSync(join(outside, "test-1.json")));
+	assert.throws(() => dir.run(), /summaries/);
+	assert.ok(!existsSync(join(outside, "work-1.md")));
+	assert.equal(JSON.parse(dir.read(dir.runDir, "run.json")).status, "failed");
+});
+
+test("a FIFO in place of setup.json fails the run instead of hanging it", () => {
+	const f = fixture();
+	f.as("work-1", `rm ${f.runDir}/setup.json\nmkfifo ${f.runDir}/setup.json\n`);
+	assert.throws(() => f.run(), /setup\.json/);
+});
+
+test("diff.patch shows binary files as text", () => {
+	const f = fixture();
+	f.as("work-1", "printf 'a\\0b\\n' >bin.dat\n");
+	f.run();
+	const diff = f.read(f.runDir, "summaries", "diff.patch");
+	assert.ok(!diff.includes("Binary files"), diff);
+	assert.match(diff, /bin\.dat/);
 });
 
 test("an existing run dir is refused and left as it was", () => {
