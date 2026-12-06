@@ -1,8 +1,10 @@
 import { appendFile } from "node:fs/promises";
+import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
 import { tools as anthropicTools, ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { createDeepAgent } from "deepagents";
-import { initChatModel, toolStrategy } from "langchain";
+import { initChatModel, providerStrategy } from "langchain";
+import { z } from "zod";
 import { taskGid, taskUrl, ticketText } from "./asana";
 import { modelName } from "./model";
 import { loadProfile, profileText } from "./profile";
@@ -445,10 +447,10 @@ async function assess(
 	const chat = await chatModel(model);
 	if (config.harness === "model") {
 		const out = await chat
-			// Tool calling is the one structured-output method every provider and local server offers.
+			// Native structured output: current Anthropic models reject the forced tool call of "functionCalling".
 			.withStructuredOutput(Assessment, {
 				includeRaw: true,
-				method: "functionCalling",
+				method: "jsonSchema",
 			})
 			.invoke(
 				[
@@ -470,7 +472,13 @@ async function assess(
 			? [anthropicTools.webSearch_20250305(config.webSearch)]
 			: [],
 		systemPrompt: SYSTEM,
-		responseFormat: toolStrategy(Assessment),
+		// Native too: toolStrategy forces tool_choice "any". The schema is in the strict form
+		// Anthropic accepts, numeric bounds moved into descriptions, as ChatAnthropic's own jsonSchema does.
+		responseFormat: providerStrategy(
+			transformJSONSchema(z.toJSONSchema(Assessment)) as Parameters<
+				typeof providerStrategy
+			>[0],
+		),
 	}).invoke({ messages: [{ role: "user", content }] }, call);
 	return {
 		assessment: Assessment.parse(result.structuredResponse),

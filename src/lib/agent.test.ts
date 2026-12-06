@@ -1,8 +1,12 @@
 import assert from "node:assert";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { ChatAnthropic } from "@langchain/anthropic";
-import { applyRuleset, chatModel, ticketOf } from "./agent";
+import { applyRuleset, chatModel, ticketOf, triage } from "./agent";
 import { taskUrl } from "./asana";
+import { config } from "./settings";
 import type { Assessment } from "./setup";
 
 type P = [
@@ -259,3 +263,78 @@ test("an anthropic: model id resolves to a ChatAnthropic for that model, bundled
 	});
 	assert.equal(await chatModel(given), given);
 });
+
+// Fable 5.2, Opus 5.5 and Sonnet 5.5 reject a forced tool_choice (any or tool) with a 400.
+for (const harness of ["model", "deepagents"] as const)
+	test(`the ${harness} harness asks Anthropic for native structured output, never a forced tool call`, async () => {
+		const assessment = {
+			risk: { score: 1, reason: "copy" },
+			clarity: { score: 5, reason: "exact" },
+			sensitive: [],
+			packages: [
+				{
+					id: "typo",
+					name: "Fix typo",
+					area: "frontend",
+					complexity: 1,
+					reason: "one string",
+					dependsOn: [],
+					files: 1,
+					paths: [],
+					humanHours: 0.1,
+				},
+			],
+		};
+		const bodies: Record<string, unknown>[] = [];
+		const chat = new ChatAnthropic({
+			model: "claude-fable-5-2",
+			apiKey: "sk-ant-test-not-a-key",
+			clientOptions: {
+				fetch: async (_url: unknown, init?: { body?: unknown }) => {
+					bodies.push(JSON.parse(String(init?.body)));
+					return new Response(
+						JSON.stringify({
+							id: "msg_1",
+							type: "message",
+							role: "assistant",
+							model: "claude-fable-5-2",
+							content: [{ type: "text", text: JSON.stringify(assessment) }],
+							stop_reason: "end_turn",
+							stop_sequence: null,
+							usage: { input_tokens: 10, output_tokens: 5 },
+						}),
+						{ headers: { "content-type": "application/json" } },
+					);
+				},
+			},
+		});
+		const saved = { harness: config.harness, webSearch: config.webSearch };
+		Object.assign(config, { harness, webSearch: undefined });
+		try {
+			const r = await triage(
+				"Fix the typo on the login page",
+				mkdtempSync(join(tmpdir(), "agent-")),
+				chat,
+			);
+			assert.equal(r.assessment.packages[0].id, "typo");
+		} finally {
+			Object.assign(config, saved);
+		}
+		assert.ok(bodies.length);
+		for (const b of bodies) {
+			const choice = b.tool_choice as { type?: string } | undefined;
+			assert.ok(
+				!["any", "tool"].includes(choice?.type ?? ""),
+				JSON.stringify(choice),
+			);
+			const format = (
+				b.output_config as { format?: { type: string; schema: object } }
+			)?.format;
+			assert.equal(format?.type, "json_schema");
+			// Anthropic's structured outputs take no numeric bounds; the SDK moves them into descriptions.
+			assert.doesNotMatch(
+				JSON.stringify(format?.schema),
+				/"(minimum|maximum)"/,
+			);
+		}
+	});
