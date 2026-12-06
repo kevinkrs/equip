@@ -1,0 +1,157 @@
+import assert from "node:assert";
+import { test } from "node:test";
+import { collectorUsage, priceRequest } from "./cost";
+
+const str = (stringValue: string) => ({ stringValue });
+const int = (n: number) => ({ intValue: String(n) });
+const attrs = (
+	o: Record<string, { stringValue?: string; intValue?: string }>,
+) => Object.entries(o).map(([key, value]) => ({ key, value }));
+// Claude Code's api_request event: input_tokens is already the uncached part.
+const event = (model: string, t: [number, number, number, number]) => ({
+	body: str("claude_code.api_request"),
+	attributes: attrs({
+		"event.name": str("api_request"),
+		model: str(model),
+		input_tokens: int(t[0]),
+		output_tokens: int(t[1]),
+		cache_read_tokens: int(t[2]),
+		cache_creation_tokens: int(t[3]),
+	}),
+});
+const logs = (resource: Record<string, string>, events: object[]) =>
+	JSON.stringify({
+		resourceLogs: [
+			{
+				resource: {
+					attributes: attrs(
+						Object.fromEntries(
+							Object.entries(resource).map(([k, v]) => [k, str(v)]),
+						),
+					),
+				},
+				scopeLogs: [{ logRecords: events }],
+			},
+		],
+	});
+// An Orca triage chat span: input_tokens is the total, cache reads and writes included.
+const traces = (service: string, spans: object[]) =>
+	JSON.stringify({
+		resourceSpans: [
+			{
+				resource: { attributes: attrs({ "service.name": str(service) }) },
+				scopeSpans: [{ spans }],
+			},
+		],
+	});
+const chat = (model: string, t: [number, number, number, number]) => ({
+	name: `chat ${model}`,
+	attributes: attrs({
+		"gen_ai.operation.name": str("chat"),
+		"gen_ai.request.model": str(model),
+		"gen_ai.usage.input_tokens": int(t[0]),
+		"gen_ai.usage.output_tokens": int(t[1]),
+		"gen_ai.usage.cache_read.input_tokens": int(t[2]),
+		"gen_ai.usage.cache_creation.input_tokens": int(t[3]),
+	}),
+});
+
+test("a request is priced per part at the pinned rates, Haiku's long prompts at the higher ones", () => {
+	const r = {
+		input: 1_000_000,
+		output: 1_000_000,
+		cache_read: 1_000_000,
+		cache_write: 1_000_000,
+	};
+	assert.equal(priceRequest("claude-sonnet-5-5", r), 2 + 10 + 0.1 + 2.5);
+	assert.equal(
+		priceRequest("anthropic:claude-fable-5-2", r),
+		8 + 40 + 0.2 + 10,
+	);
+	assert.equal(priceRequest("claude-opus-5-5-20261101", r), 4 + 20 + 0.2 + 5);
+	// The prompt counts cache reads and writes too: 60k + 50k is over 100k.
+	const long = {
+		input: 60_000,
+		output: 1_000_000,
+		cache_read: 50_000,
+		cache_write: 0,
+	};
+	assert.equal(
+		priceRequest("claude-haiku-5-5", long),
+		(60_000 * 0.5 + 1_000_000 * 2.5 + 50_000 * 0.05) / 1e6,
+	);
+	const short = { ...long, cache_read: 40_000 };
+	assert.equal(
+		priceRequest("claude-haiku-5-5", short),
+		(60_000 * 0.1 + 1_000_000 * 0.5 + 40_000 * 0.01) / 1e6,
+	);
+	assert.equal(priceRequest("gpt-5", r), undefined);
+});
+
+test("collector usage is summed per cell: bench attributes, the orca run id, and the triage service name", () => {
+	const files = {
+		"otel.jsonl": [
+			logs(
+				{
+					"bench.run_id": "r1",
+					"bench.task": "t1",
+					"bench.arm": "A",
+					"bench.rep": "1",
+				},
+				[event("claude-sonnet-5-5", [100, 10, 1000, 200])],
+			),
+			logs({ "orca.run_id": "cell-d", "orca.agent_id": "work-1" }, [
+				event("claude-haiku-5-5", [50, 5, 0, 0]),
+				event("claude-haiku-5-5", [50, 5, 0, 0]),
+			]),
+			traces("orca-triage-cell-d", [
+				chat("claude-fable-5-2", [1000, 100, 600, 300]),
+				{ name: "triage", attributes: [] },
+			]),
+			traces("orca-triage-other", [chat("claude-fable-5-2", [9, 9, 0, 0])]),
+		].join("\n"),
+	};
+	const a = collectorUsage(files, ["bench:r1/t1/A/1"]);
+	assert.deepEqual(a.tokens, {
+		input: 100,
+		output: 10,
+		cache_read: 1000,
+		cache_write: 200,
+	});
+	assert.equal(a.cost_usd, (100 * 2 + 10 * 10 + 1000 * 0.1 + 200 * 2.5) / 1e6);
+	assert.deepEqual(a.unpriced, []);
+
+	const claude = collectorUsage(files, ["orca:cell-d"]);
+	assert.deepEqual(claude.tokens, {
+		input: 100,
+		output: 10,
+		cache_read: 0,
+		cache_write: 0,
+	});
+	const triage = collectorUsage(files, ["svc:orca-triage-cell-d"]);
+	// Uncached input is the total less the cache reads and writes: 1000 - 600 - 300.
+	assert.deepEqual(triage.tokens, {
+		input: 100,
+		output: 100,
+		cache_read: 600,
+		cache_write: 300,
+	});
+	assert.equal(
+		triage.cost_usd,
+		(100 * 8 + 100 * 40 + 600 * 0.2 + 300 * 10) / 1e6,
+	);
+	assert.equal(triage.requests, 1);
+
+	const none = collectorUsage(files, ["svc:nobody"]);
+	assert.equal(none.requests, 0);
+	const odd = collectorUsage(
+		{
+			"otel.jsonl": logs({ "orca.run_id": "x" }, [
+				event("mystery-1", [1, 1, 0, 0]),
+			]),
+		},
+		["orca:x"],
+	);
+	assert.deepEqual(odd.unpriced, ["mystery-1"]);
+	assert.equal(odd.cost_usd, undefined);
+});
