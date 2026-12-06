@@ -779,10 +779,11 @@ export async function runInit(
 				}),
 			),
 		};
+		// The highest tier the id fills: a model that is both light and standard counts as standard.
 		const tierOf = (id: string) =>
 			Object.values(presets)
 				.flatMap((t) => TIERS.filter((n) => t[n] === id))
-				.at(0);
+				.at(-1);
 
 		// Triage model: the flag, else the current one, else the first preset's standard model, else a local server's first model.
 		const hosted = providers.filter((p) => presets[p]);
@@ -869,7 +870,8 @@ export async function runInit(
 			first = await chooseModel();
 		}
 		const triageModel = await settle(first as string, async () => {
-			def = options.find((x) => check(x.id).r?.ok !== false)?.id;
+			const ok = options.filter((x) => check(x.id).r?.ok !== false);
+			def = (ok.find((x) => x.label.startsWith("standard")) ?? ok[0])?.id;
 			if (!listedOnce) showOptions();
 			listedOnce = true;
 			return chooseModel();

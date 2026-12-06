@@ -139,6 +139,14 @@ test("--yes writes the Anthropic preset from an env key, builds the profile, and
 	assert.match(r.out, /Next: orca triage "<ticket link or text>"/);
 });
 
+test("without a terminal, the OpenAI flags name the standard model for triage", async () => {
+	const r = await init(["--provider", "openai", "--tracing", "off"], {
+		env: openai("first"),
+	});
+	assert.equal(r.code, 2);
+	assert.match(r.err, / --triage-model openai:gpt-5\.4-mini /);
+});
+
 test("without a terminal and without --yes, init prints the flags to pass and exits 2", async () => {
 	const r = await init(["--tracing", "off"]);
 	assert.equal(r.code, 2);
@@ -647,6 +655,8 @@ test("the OpenAI preset falls back to the second candidate", async () => {
 		strong: "openai:gpt-6-sol",
 		frontier: "openai:gpt-6-sol",
 	});
+	// The triage default is the standard model, which is also the light one here: no light-tier warning.
+	assert.equal(r.err, "");
 });
 
 test("with --yes, an OpenAI tier with no listed candidate exits 1 and names the flag", async () => {
@@ -1173,7 +1183,7 @@ test("interactive: a failing --triage-model shows the list and has no failing de
 	});
 	assert.match(
 		r.out,
-		/\n {2}1 {2}claude-fable-5-2 {4}frontier\n[\s\S]*Choose 1-4 \[1\]: /,
+		/\n {2}1 {2}claude-fable-5-2 {4}frontier\n[\s\S]*Choose 1-4 \[3\]: /,
 	);
 });
 
