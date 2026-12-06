@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { test } from "node:test";
-import { applyRuleset, ticketOf } from "./agent";
+import { ChatAnthropic } from "@langchain/anthropic";
+import { applyRuleset, chatModel, ticketOf } from "./agent";
 import { taskUrl } from "./asana";
 import type { Assessment } from "./setup";
 
@@ -241,4 +242,20 @@ test("a trivial ticket has nothing lighter and no lighterIf", () => {
 	const plan = applyRuleset(a(1, 5, [["typo", "frontend", 1]]));
 	assert.deepEqual(plan.hardness.lighter, []);
 	assert.deepEqual(plan.lighterIf, []);
+});
+
+test("an anthropic: model id resolves to a ChatAnthropic for that model, bundled, not imported at run time", async () => {
+	// ChatAnthropic wants a key when it is built; a made-up one, never sent.
+	const key = process.env.ANTHROPIC_API_KEY;
+	process.env.ANTHROPIC_API_KEY = "sk-ant-test-not-a-key";
+	const chat = await chatModel("anthropic:claude-haiku-5-5");
+	if (key === undefined) delete process.env.ANTHROPIC_API_KEY;
+	else process.env.ANTHROPIC_API_KEY = key;
+	assert.ok(chat instanceof ChatAnthropic);
+	assert.equal(chat.model, "claude-haiku-5-5");
+	const given = new ChatAnthropic({
+		model: "claude-opus-5-5",
+		apiKey: "sk-ant-test-not-a-key",
+	});
+	assert.equal(await chatModel(given), given);
 });

@@ -8,10 +8,11 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca init [flags]                            set up orca.config.json and .env, asking, or from flags with --yes
 //   orca profile                                 build or refresh the project profile
 //   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project, optionally writing the setup to a file
+//   orca run <setup.json> --record-root <dir>   run a setup's stages with claude from PATH and print the run record
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
 // With VITE_CONVEX_URL set, the result also shows in the web app.
 const usage =
-	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>]";
+	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] | orca run <setup.json> --record-root <dir> [--run-id <id>] [--tier-only]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");
@@ -25,6 +26,12 @@ if (process.argv[2] === "init") {
 			isTTY: !!(process.stdin.isTTY && process.stdout.isTTY),
 		},
 	});
+	process.exit();
+}
+// run reads no team file: the setup already holds every decision.
+if (process.argv[2] === "run") {
+	const { runCommand } = await import("./executor/run-cli");
+	process.exitCode = runCommand(process.argv.slice(3), process.env);
 	process.exit();
 }
 const args = (() => {

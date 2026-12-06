@@ -14,6 +14,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { pkg, setupOf } from "./executor/fixtures";
 
 const repo = new URL("..", import.meta.url).pathname;
 const changes = () =>
@@ -194,4 +195,102 @@ test("an unknown command prints the usage even with a broken team file", () => {
 	const r = run(root, {}, "bogus");
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /^Usage: orca init/);
+});
+
+// orca run in a fresh git repo, with a fake claude first on PATH that fails when $FAIL is a file.
+const runFixture = () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-run-")));
+	const git = (...a: string[]) =>
+		execFileSync("git", a, { cwd: root, encoding: "utf8" });
+	git("init", "-q");
+	writeFileSync(join(root, "README.md"), "hi\n");
+	git("add", "README.md");
+	git(
+		"-c",
+		"user.name=t",
+		"-c",
+		"user.email=t@t",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"-qm",
+		"init",
+	);
+	const tools = mkdtempSync(join(tmpdir(), "cli-run-bin-"));
+	const fail = join(tools, "fail");
+	writeFileSync(
+		join(tools, "claude"),
+		`#!/bin/sh\ncat >/dev/null\n[ -f ${fail} ] && exit 3\necho '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok","total_cost_usd":0.25}'\n`,
+		{ mode: 0o755 },
+	);
+	const setup = join(tools, "setup.json");
+	writeFileSync(setup, JSON.stringify(setupOf([pkg("pay", 2)])));
+	const records = mkdtempSync(join(tmpdir(), "cli-run-records-"));
+	const orca = (env: Record<string, string>, ...args: string[]) =>
+		run(
+			root,
+			{
+				PATH: `${tools}:${process.env.PATH}`,
+				// The runner's config root goes under the same temp dir as the fixtures.
+				TMPDIR: tmpdir(),
+				...env,
+			},
+			"run",
+			...args,
+		);
+	return { orca, setup, records, fail };
+};
+const token = { CLAUDE_CODE_OAUTH_TOKEN: "fake-token" };
+
+test("orca run prints the run summary and exits 0 when every stage is ok", () => {
+	const f = runFixture();
+	const r = f.orca(
+		token,
+		f.setup,
+		"--record-root",
+		f.records,
+		"--run-id",
+		"r1",
+	);
+	assert.equal(r.status, 0, r.stderr);
+	const summary = JSON.parse(r.stdout);
+	assert.equal(summary.status, "ok");
+	assert.deepEqual(
+		summary.rows.map((x: { agent: string }) => x.agent),
+		["work-1", "test-1", "review-1"],
+	);
+	assert.ok(existsSync(join(f.records, "r1", "run.json")));
+});
+
+test("orca run exits 1 when a stage fails, and runs tier-only with --tier-only", () => {
+	const f = runFixture();
+	writeFileSync(f.fail, "");
+	const r = f.orca(token, f.setup, "--record-root", f.records, "--tier-only");
+	assert.equal(r.status, 1);
+	const summary = JSON.parse(r.stdout);
+	assert.equal(summary.status, "failed");
+	assert.deepEqual(
+		summary.rows.map((x: { agent: string }) => x.agent),
+		["tier-only"],
+	);
+	// The generated run id has no colon, so it is a valid directory name everywhere.
+	const [id] = readdirSync(f.records);
+	assert.match(id, /^[A-Za-z0-9_-]+$/);
+});
+
+test("orca run needs exactly one auth variable and a record root", () => {
+	const f = runFixture();
+	for (const env of [{}, { ...token, ANTHROPIC_API_KEY: "k" }]) {
+		const r = f.orca(env, f.setup, "--record-root", f.records);
+		assert.equal(r.status, 2);
+		assert.match(
+			r.stderr,
+			/^orca run needs exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY set\.$/m,
+		);
+		assert.ok(!r.stderr.includes("fake-token") && !r.stderr.includes("=k"));
+	}
+	const r = f.orca(token, f.setup);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /Usage: orca run <setup\.json> --record-root <dir>/);
+	assert.deepEqual(readdirSync(f.records), []);
 });

@@ -34,9 +34,10 @@ import { benchTokens } from "./tokens";
 // bun bench gold [--tasks a,b] [--timeout s]        gold check: test patch fails before, gold + test patch passes after
 // bun bench import actual <pr>           write bench/tasks/actual-<pr>.json from a merged actualbudget/actual PR
 // bun bench sandbox-check                runs bench/sandbox-check.ts (egress and collector check)
-// bun bench run --arms A,B --tasks a,b [--reps n] [--timeout s] [--arm-b-file f] [--claude-bin f]
+// bun bench run --arms A,B --tasks a,b [--reps n] [--timeout s] [--arm-b-file f] [--claude-bin f] [--setup f]
 //                                        claude -p per task × arm × rep in the sandbox, graded offline; needs BENCH_CREDENTIAL.
 //                                        --claude-bin swaps in a fake claude (tests only).
+//                                        --setup gives arms D this setup instead of a paid triage (tests only).
 // bun bench tokens <run-id>              telemetry tokens against modelUsage, 2% per run and token type
 // bun bench pilot [--tasks a,b] [--usage-file f] [--force] [--arm-b-file f] [--claude-bin f]
 //                                        gold, then the pilot plan in one run, then tokens; prints the four gates.
@@ -46,7 +47,7 @@ import { benchTokens } from "./tokens";
 // The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
 const usage =
 	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr> | bench sandbox-check\n" +
-	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path] | bench tokens <run-id>\n" +
+	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path] [--setup path] | bench tokens <run-id>\n" +
 	"  | bench pilot [--tasks a,b] [--usage-file path] [--force] [--timeout seconds] [--arm-b-file path] [--claude-bin path]\n" +
 	"  | bench marker --arm-b-file path [--usage-file path] [--force] [--claude-bin path]";
 
@@ -236,6 +237,7 @@ const args = (() => {
 				reps: { type: "string" },
 				"arm-b-file": { type: "string" },
 				"claude-bin": { type: "string" },
+				setup: { type: "string" },
 				"usage-file": { type: "string" },
 				force: { type: "boolean" },
 			},
@@ -352,6 +354,7 @@ try {
 				timeout: positive(v.timeout, RUN_TIMEOUT, "--timeout"),
 				armBFile: v["arm-b-file"],
 				claudeBin: v["claude-bin"],
+				setup: v.setup,
 			}),
 		);
 	} else if (command === "tokens" && rest.length === 1) {
