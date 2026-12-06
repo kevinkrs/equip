@@ -24,7 +24,7 @@ export type Row = {
 	exit: number | null;
 	cost_usd: number | null;
 	num_turns: number | null;
-	// Why a process failed: the spawn error, the signal, the end of stderr.
+	// Why a process failed: the spawn error, the signal, the -p subtype or error result, the exit code.
 	error: string | null;
 };
 export type RunSummary = {
@@ -237,11 +237,12 @@ export function runStages(o: {
 						[
 							r.error?.message,
 							r.signal && `killed by ${r.signal}`,
-							err.slice(-2000).trim(),
+							json?.subtype !== "success" && json?.subtype,
+							json?.is_error === true && json.result,
+							r.status && `exit ${r.status}`,
 						]
 							.filter(Boolean)
-							.join("\n") ||
-						(r.status ? `exit ${r.status}` : "no successful -p result");
+							.join("; ") || "no successful -p result";
 				}
 				if (typeof json?.result === "string")
 					toSummaries(`${p.agent}.md`, `${json.result}\n`);

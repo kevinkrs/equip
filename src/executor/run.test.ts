@@ -214,6 +214,7 @@ test("is_error and unparsable output count as failures", () => {
 		],
 	);
 	assert.equal(f.read(f.runDir, "summaries", "work-1.md"), "gave up\n");
+	assert.match(summary.rows[0].error ?? "", /gave up/);
 	assert.equal(f.read(f.runDir, "stages", "work-2.json"), "not json\n");
 	assert.ok(!existsSync(join(f.runDir, "summaries", "work-2.md")));
 });
@@ -350,9 +351,10 @@ test("only a success result counts as ok: max turns or an empty object fail", ()
 			["work-3", "skipped", null],
 		],
 	);
+	assert.match(summary.rows[0].error ?? "", /error_max_turns/);
 });
 
-test("a failed process records why: spawn error, signal or stderr", () => {
+test("a failed process records why, and its stderr goes to stages/<agent>.err only", () => {
 	const missing = fixture();
 	const summary = missing.run({ claudeBin: join(missing.log, "no-claude") });
 	assert.equal(summary.rows[0].status, "failed");
@@ -362,7 +364,7 @@ test("a failed process records why: spawn error, signal or stderr", () => {
 	f.as("work-1", "echo boom >&2; exit 2\n");
 	const [row] = f.run().rows;
 	assert.deepStrictEqual([row.status, row.exit], ["failed", 2]);
-	assert.match(row.error ?? "", /boom/);
+	assert.equal(row.error, "exit 2");
 	assert.equal(f.read(f.runDir, "stages", "work-1.err"), "boom\n");
 });
 
