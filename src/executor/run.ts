@@ -1,14 +1,18 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+	closeSync,
+	constants,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { parseSetup } from "#/lib/setup";
 import { planRun } from "./claude-code";
 
@@ -35,9 +39,37 @@ const RUN_ID = /^[A-Za-z0-9_-]+$/;
 const TIMEOUT_MS = 30 * 60_000;
 const AUTH = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
-const write = (file: string, content: string) => {
+// Agents run with Bash in the repo, so they can plant symlinks in the run record: a path that
+// resolves outside root, or is itself a symlink, is refused instead of written through.
+const writeInside = (root: string, file: string, content: string) => {
 	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, content);
+	const dir = realpathSync(dirname(file));
+	if (dir !== root && !dir.startsWith(`${root}${sep}`))
+		throw new Error(
+			`${file} resolves outside the run record ${root}; refusing to write it`,
+		);
+	let fd: number;
+	try {
+		fd = openSync(
+			file,
+			constants.O_WRONLY |
+				constants.O_CREAT |
+				constants.O_TRUNC |
+				constants.O_NOFOLLOW,
+			0o644,
+		);
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ELOOP")
+			throw new Error(
+				`${file} is a symlink; refusing to write the run record through it`,
+			);
+		throw e;
+	}
+	try {
+		writeFileSync(fd, content);
+	} finally {
+		closeSync(fd);
+	}
 };
 
 /** Runs a setup's processes stage by stage and keeps the run record in .orca/runs/<runId>/. */
@@ -109,6 +141,9 @@ export function runStages(o: {
 		}
 		// Not recursive: an existing run is never overwritten.
 		mkdirSync(runDir);
+		const root = realpathSync(runDir);
+		const write = (file: string, content: string) =>
+			writeInside(root, file, content);
 		const setupCopy = join(runDir, "setup.json");
 		const summary: RunSummary = {
 			status: "running",

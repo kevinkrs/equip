@@ -369,3 +369,25 @@ test("a process past the timeout is killed and counts as failed", () => {
 	assert.equal(row.status, "failed");
 	assert.match(row.error ?? "", /SIGKILL/);
 });
+
+test("a symlink an agent plants in the run record is never written through", () => {
+	const outside = mkdtempSync(join(tmpdir(), "orca-run-outside-"));
+	const target = join(outside, "zshrc");
+	writeFileSync(target, "original\n");
+	const file = fixture();
+	file.as(
+		"work-1",
+		`mkdir -p .orca/runs/r1/summaries\nln -s ${target} .orca/runs/r1/summaries/work-1.md\n`,
+	);
+	assert.throws(() => file.run(), /symlink|outside the run record/);
+	assert.equal(readFileSync(target, "utf8"), "original\n");
+	assert.equal(JSON.parse(file.read(file.runDir, "run.json")).status, "failed");
+
+	const dir = fixture();
+	dir.as(
+		"work-1",
+		`rm -rf .orca/runs/r1/settings\nln -s ${outside} .orca/runs/r1/settings\n`,
+	);
+	assert.throws(() => dir.run(), /outside the run record/);
+	assert.ok(!existsSync(join(outside, "test-1.json")));
+});
