@@ -531,7 +531,7 @@ test("a repeated --provider is written once", async () => {
 	assert.deepEqual(config(r.root).providers, ["anthropic"]);
 });
 
-test("env override notes about the existing config come before any other output", async () => {
+test("env override notes are printed against the config being written", async () => {
 	const root = gitRepo();
 	writeFileSync(
 		join(root, "orca.config.json"),
@@ -547,7 +547,7 @@ test("env override notes about the existing config come before any other output"
 	assert.equal(code, 0, both.text());
 	assert.match(
 		both.text(),
-		/^note {2}ORCA_MODEL_STRONG from your environment overrides tiers\.strong/,
+		/^note {2}ORCA_MODEL_STRONG from your environment overrides tiers\.strong in orca\.config\.json \(anthropic:claude-haiku-5-5 instead of anthropic:claude-opus-5-5\)\.$/m,
 	);
 });
 
@@ -813,4 +813,15 @@ test("a lowercase hex key or a pplx- key in a flag is refused as a key", async (
 		assert.equal(r.code, 2, v);
 		assert.match(r.err, /^failed {2}That looks like an API key\./);
 	}
+});
+
+test("notes about the old config are not printed when the run changes it", async () => {
+	const root = gitRepo();
+	writeFileSync(
+		join(root, "orca.config.json"),
+		JSON.stringify({ tracing: { enabled: true, exporter: "otlp" } }),
+	);
+	const r = await init(["--yes", "--force", "--tracing", "off"], { root });
+	assert.equal(r.code, 0, r.err);
+	assert.doesNotMatch(r.err, /Tracing is on/);
 });

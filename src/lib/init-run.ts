@@ -290,10 +290,10 @@ export async function runInit(
 		if (existsSync(envPath))
 			env = { ...parseEnv(readFileSync(envPath, "utf8")), ...env };
 
-		// Env override notes come before any other output; the answers can only add warnings later.
+		// Notes on the environment alone come before any other output; those about the config wait for the new one.
 		let early: string[] = [];
 		try {
-			early = readConfig(env, old).notices;
+			early = readConfig(env).notices;
 		} catch {}
 		for (const n of early) if (!(f.quiet && n.startsWith("note"))) warn(n);
 		if (!f.dir && root !== realpathSync(o.cwd))
