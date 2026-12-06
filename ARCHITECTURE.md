@@ -78,7 +78,7 @@ The team settings live in `orca.config.json` at the repository root, committed; 
 
 The rules rest on published research and vendor measurements, collected in `docs/research/triage-foundations.md` with a verdict per rule and the full source list. That research reviewed ruleset version 3; version 5 adopted its main suggestions: split only independent work, clarify unclear tickets first, and use the strongest model as an advisor that sees the whole ticket. Version 6 drops the advisor, the orchestrator, parallel work and the separate tester, because in benchmark pilot 2 a single standard-tier agent solved all 9 tasks without them; the table below still lists the evidence for those rules.
 
-The research supports the ideas behind the rules. It does not support any specific threshold (risk 4+, complexity 3 to 4, 3+ subagents at once). Those are unmeasured guesses.
+The research supports the ideas behind the rules. It does not support any specific threshold (the light tier at risk and complexity 2 or lower, one review at risk 4, a review loop at risk 5). Those are unmeasured guesses.
 
 | Rule | Evidence | Verdict |
 |---|---|---|

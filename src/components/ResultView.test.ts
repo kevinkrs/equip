@@ -36,13 +36,6 @@ test("every rule is listed once, the pattern first, then by the stage of its fir
 		groups.flatMap((g) => g.decisions.map((d) => d.rule)).sort(),
 		p.decisions.map((d) => d.rule).sort(),
 	);
-	// The worker rule is listed once.
-	assert.strictEqual(
-		groups
-			.flatMap((g) => g.decisions)
-			.filter((d) => d.rule === "S2-standard-worker").length,
-		1,
-	);
 });
 
 test("the lighter text names every driver at the score with its target", () => {
