@@ -459,6 +459,7 @@ type RunOptions = {
 	// Arms D: the orca binary for this task's image, and the --setup seam.
 	orcaBin?: string;
 	setup?: string;
+	dotenv?: string;
 };
 
 // SWE-rebench images are amd64; Actual's are built for the host.
@@ -473,6 +474,8 @@ const buildOrca = (arch: string) => {
 		"build",
 		fileURLToPath(new URL("../src/cli.ts", import.meta.url)),
 		"--compile",
+		// A .env in the task repo is the task's, not orca's config.
+		"--no-compile-autoload-dotenv",
 		`--target=bun-linux-${arch}`,
 		"--outfile",
 		out,
@@ -600,6 +603,21 @@ async function runOrca(
 			"infinity",
 		]);
 		must(["docker", "cp", stage, `${name}:${IN}`]);
+		if (o.dotenv)
+			must([
+				"docker",
+				"exec",
+				"-u",
+				"agent",
+				"-w",
+				img.cwd,
+				name,
+				"sh",
+				"-c",
+				'printf %s "$1" > .env',
+				"sh",
+				o.dotenv,
+			]);
 		for (const s of steps) {
 			const env = { ...s.env, ...dry };
 			const start = performance.now();
@@ -941,6 +959,8 @@ type RunRequest = {
 	claudeBin?: string;
 	// Test seam for arms D: this setup instead of a paid triage.
 	setup?: string;
+	// Test seam for arms D: a .env written into the task repo before orca starts.
+	dotenv?: string;
 	// More identical runs of one arm on one task, `reps` in all, when that task and arm are in the run.
 	spread?: { task: string; arm: string; reps: number };
 };
@@ -1047,6 +1067,7 @@ export async function benchRun(o: RunRequest) {
 					credential,
 					orcaBin: orcaBins?.get(orcaArch(t)),
 					setup: o.setup,
+					dotenv: o.dotenv,
 				});
 			} catch (e) {
 				// One broken run must not cost the rest of the matrix.

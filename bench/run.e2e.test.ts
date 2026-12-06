@@ -110,6 +110,8 @@ test("bench run arm D with the setup seam runs orca in the container, resolves t
 		timeout: 600,
 		claudeBin: fake,
 		setup,
+		// The compiled orca must not load a .env from the task repo it runs in.
+		dotenv: "ORCA_REPO=/nonexistent\n",
 	});
 	const [header, row] = readFileSync(join(runDir, "results.csv"), "utf8")
 		.trim()
