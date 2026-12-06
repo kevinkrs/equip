@@ -80,7 +80,10 @@ function requests(files: Record<string, string>) {
 				}[];
 				resourceSpans?: {
 					resource?: { attributes?: Attribute[] };
-					scopeSpans?: { spans?: { attributes?: Attribute[] }[] }[];
+					scopeSpans?: {
+						scope?: { name?: string };
+						spans?: { attributes?: Attribute[] }[];
+					}[];
 				}[];
 			};
 			try {
@@ -121,7 +124,9 @@ function requests(files: Record<string, string>) {
 			for (const rs of batch.resourceSpans ?? []) {
 				const service = attrs(rs.resource?.attributes)["service.name"];
 				if (!service) continue;
-				for (const ss of rs.scopeSpans ?? [])
+				for (const ss of rs.scopeSpans ?? []) {
+					// Only Orca's own chat spans: the Anthropic SDK traces the same call again.
+					if (ss.scope?.name !== "orca") continue;
 					for (const s of ss.spans ?? []) {
 						const a = attrs(s.attributes);
 						if (a["gen_ai.usage.input_tokens"] === undefined) continue;
@@ -144,6 +149,7 @@ function requests(files: Record<string, string>) {
 							},
 						});
 					}
+				}
 			}
 		}
 	return out;
