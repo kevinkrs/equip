@@ -119,6 +119,8 @@ test("one trace: the steps are children of triage", async () => {
 	}
 	assert.equal(root.attributes["orca.hardness"], 1);
 	assert.equal(root.attributes["orca.pattern"], "solo");
+	assert.equal(root.attributes["orca.reviewers"], 0);
+	assert.equal(root.attributes["orca.advisor"], undefined);
 });
 
 test("the chat span carries the GenAI attributes and no message content", async () => {

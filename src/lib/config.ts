@@ -19,7 +19,7 @@ const maxUses = z.number().int().min(1).max(10);
 
 // Every setting a developer can change, read from the environment. .env.example documents each one.
 const Env = z.object({
-	// Unset, the triage runs on the frontier tier's model.
+	// Unset, the triage runs on the standard tier's model.
 	ORCA_AGENT_MODEL: model.optional(),
 	ORCA_HARNESS: harness.default("deepagents"),
 	ORCA_TRACE_FILE: z.string().optional(),
@@ -194,7 +194,7 @@ export function readConfig(
 		...Object.fromEntries(fromFile.map(([k, , v]) => [k, v])),
 		...set,
 	});
-	const agentModel = e.ORCA_AGENT_MODEL ?? e.ORCA_MODEL_FRONTIER;
+	const agentModel = e.ORCA_AGENT_MODEL ?? e.ORCA_MODEL_STANDARD;
 	const models = {
 		light: e.ORCA_MODEL_LIGHT,
 		standard: e.ORCA_MODEL_STANDARD,
@@ -222,7 +222,7 @@ export function readConfig(
 		const allowed = providers.map((p) =>
 			p === "openai-compatible" ? "openai" : p,
 		);
-		// An unset triage model is the frontier tier's, which is checked on its own row.
+		// An unset triage model is the standard tier's, which is checked on its own row.
 		for (const [k, path] of SETTINGS.filter(([k]) => k.includes("MODEL"))) {
 			const id = e[k] as string | undefined;
 			if (id === undefined || allowed.some((p) => id.startsWith(`${p}:`)))

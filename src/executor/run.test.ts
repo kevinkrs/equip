@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { models, pkg, setupOf } from "./fixtures";
+import { models, parallelOf, pkg, setupOf } from "./fixtures";
 import { runStages } from "./run";
 
 // A fake `claude -p`: it logs what it saw per agent, runs <agent>.sh from its log dir when present
@@ -32,7 +32,10 @@ echo "edit by $agent" >>README.md
 printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"done by %s","total_cost_usd":0.5}\\n' "$agent"
 `;
 
-const fixture = (packages = [pkg("pay", 2)], drop: string[] = []) => {
+const fixture = (
+	setup = setupOf([pkg("pay", 2)], { risk: 4 }),
+	drop: string[] = [],
+) => {
 	const repo = mkdtempSync(join(tmpdir(), "orca-run-repo-"));
 	const log = mkdtempSync(join(tmpdir(), "orca-run-log-"));
 	const git = (...args: string[]) =>
@@ -51,7 +54,6 @@ const fixture = (packages = [pkg("pay", 2)], drop: string[] = []) => {
 		"-qm",
 		"init",
 	);
-	const setup = setupOf(packages);
 	setup.setup.steps = setup.setup.steps.filter((s) => !drop.includes(s.stage));
 	const setupFile = join(log, "setup.json");
 	writeFileSync(setupFile, JSON.stringify(setup));
@@ -79,13 +81,16 @@ const fixture = (packages = [pkg("pay", 2)], drop: string[] = []) => {
 
 // Three workers in two waves without an orchestrator: work-3 depends on work-1.
 const threeWorkers = () =>
-	fixture([pkg("a", 2), pkg("b", 2), pkg("c", 2, ["a"])], ["orchestrate"]);
+	fixture(
+		parallelOf([[pkg("a", 2), pkg("b", 2)], [pkg("c", 2, ["a"])]], { risk: 4 }),
+		["orchestrate"],
+	);
 
 test("a run executes its stages in order and records each process", () => {
 	const f = fixture();
 	const start = f.git("rev-parse", "HEAD").trim();
 	const summary = f.run();
-	assert.deepStrictEqual(f.order(), ["work-1", "test-1", "review-1"]);
+	assert.deepStrictEqual(f.order(), ["work-1", "review-1"]);
 	assert.ok(
 		!existsSync(join(f.repo, ".orca")),
 		"the record stays out of the repo",
@@ -104,7 +109,7 @@ test("a run executes its stages in order and records each process", () => {
 	assert.equal(record.start, start);
 	assert.deepStrictEqual(
 		record.rows,
-		["work-1", "test-1", "review-1"].map((agent) => ({
+		["work-1", "review-1"].map((agent) => ({
 			stage: agent.replace(/-1$/, ""),
 			agent,
 			status: "ok",
@@ -121,11 +126,11 @@ test("a run executes its stages in order and records each process", () => {
 		createHash("sha256").update(setup).digest("hex"),
 	);
 	assert.equal(
-		JSON.parse(f.read(f.runDir, "stages", "test-1.json")).result,
-		"done by test-1",
+		JSON.parse(f.read(f.runDir, "stages", "review-1.json")).result,
+		"done by review-1",
 	);
 	// A quiet process leaves no stderr file.
-	assert.ok(!existsSync(join(f.runDir, "stages", "test-1.err")));
+	assert.ok(!existsSync(join(f.runDir, "stages", "review-1.err")));
 	assert.match(f.read(f.log, "work-1.stdin"), /^# Ticket: Fix pay/);
 });
 
@@ -134,7 +139,7 @@ test("summaries hold each result and the diff since the start, new files include
 	f.run();
 	assert.equal(f.read(f.runDir, "summaries", "work-1.md"), "done by work-1\n");
 	const diff = f.read(f.runDir, "summaries", "diff.patch");
-	assert.match(diff, /\+edit by work-1\n\+edit by test-1\n\+edit by review-1/);
+	assert.match(diff, /\+edit by work-1\n\+edit by review-1/);
 	assert.match(diff, /new file mode[\s\S]*\+new from work-1/);
 	assert.ok(!diff.includes(".orca"), "the run record stays out of the diff");
 	// The runner's own index never touches the repo's index.
@@ -447,7 +452,11 @@ test("a run id that could leave the record root is rejected before anything is w
 test("a skipped worker skips its own dependants too", () => {
 	// Waves: work-1 (a) and work-2 (d), then work-3 (b after a), then work-4 (c after b).
 	const f = fixture(
-		[pkg("a", 2), pkg("d", 2), pkg("b", 2, ["a"]), pkg("c", 2, ["b"])],
+		parallelOf([
+			[pkg("a", 2), pkg("d", 2)],
+			[pkg("b", 2, ["a"])],
+			[pkg("c", 2, ["b"])],
+		]),
 		["orchestrate"],
 	);
 	f.as("work-1", "exit 1\n");
@@ -465,9 +474,9 @@ test("a skipped worker skips its own dependants too", () => {
 });
 
 test("with an orchestrator the work stage is one process with its agents file written", () => {
-	const f = fixture([pkg("a", 2), pkg("b", 2)]);
+	const f = fixture(parallelOf([[pkg("a", 2), pkg("b", 2)]], { risk: 4 }));
 	assert.equal(f.run().status, "ok");
-	assert.deepStrictEqual(f.order(), ["orchestrate-1", "test-1", "review-1"]);
+	assert.deepStrictEqual(f.order(), ["orchestrate-1", "review-1"]);
 	const argv = f.read(f.log, "orchestrate-1.argv").trim().split("\n");
 	assert.equal(argv[argv.indexOf("--agent") + 1], "orchestrate-1");
 	const agents = JSON.parse(f.read(argv[argv.indexOf("--agents") + 1]));
@@ -513,7 +522,7 @@ test("a run.json that can't be written doesn't hide the error that ended the run
 });
 
 test("tierOnly runs the single tier-only worker", () => {
-	const f = fixture([pkg("a", 2), pkg("b", 2)]);
+	const f = fixture(setupOf([pkg("a", 2), pkg("b", 2)]));
 	const summary = f.run({ tierOnly: true });
 	assert.deepStrictEqual(f.order(), ["tier-only"]);
 	assert.deepStrictEqual(

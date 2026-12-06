@@ -36,13 +36,6 @@ test("every rule is listed once, the pattern first, then by the stage of its fir
 		groups.flatMap((g) => g.decisions.map((d) => d.rule)).sort(),
 		p.decisions.map((d) => d.rule).sort(),
 	);
-	// The standard worker rule places workers in two waves but is listed once.
-	assert.strictEqual(
-		groups
-			.flatMap((g) => g.decisions)
-			.filter((d) => d.rule === "S2-standard-worker").length,
-		1,
-	);
 });
 
 test("the lighter text names every driver at the score with its target", () => {
@@ -75,8 +68,8 @@ test("a stale or unknown hash key selects nothing and narrows nothing", () => {
 
 test("the pattern rule is selectable but narrows no agents, an agent narrows to its rule", () => {
 	const p = plan(5, [pkg("a", 5), pkg("b", 3)]);
-	const pattern = resolveSelection(p, "rule:P3-parallel");
-	assert.strictEqual(pattern.rule, "P3-parallel");
+	const pattern = resolveSelection(p, "rule:P2-pipeline");
+	assert.strictEqual(pattern.rule, "P2-pipeline");
 	assert.strictEqual(pattern.narrow, false);
 	const worker = resolveSelection(p, "work-1");
 	assert.strictEqual(worker.agent?.id, "work-1");

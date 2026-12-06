@@ -20,7 +20,7 @@ import {
 
 test("defaults apply when nothing, or only empty values, are set", () => {
 	const c = readConfig({ ORCA_MODEL_LIGHT: "", ORCA_AGENT_MODEL: "" });
-	assert.equal(c.agentModel, "anthropic:claude-fable-5-2");
+	assert.equal(c.agentModel, "anthropic:claude-sonnet-5-5");
 	assert.deepEqual(c.models, {
 		light: "anthropic:claude-haiku-5-5",
 		standard: "anthropic:claude-sonnet-5-5",
@@ -222,18 +222,22 @@ test("an old TRIAGE_ variable warns once that it is no longer read", () => {
 	);
 });
 
-test("the triage model defaults to the frontier tier's model", () => {
-	const fromEnv = readConfig({ ORCA_MODEL_FRONTIER: "openai:gpt-5" });
+test("the triage model defaults to the standard tier's model", () => {
+	const fromEnv = readConfig({ ORCA_MODEL_STANDARD: "openai:gpt-5" });
 	assert.equal(fromEnv.agentModel, "openai:gpt-5");
 	assert.equal(fromEnv.webSearch, undefined);
 	assert.equal(
-		readConfig({}, { tiers: { frontier: "openai:gpt-5" } }).agentModel,
+		readConfig({}, { tiers: { standard: "openai:gpt-5" } }).agentModel,
 		"openai:gpt-5",
+	);
+	assert.equal(
+		readConfig({}, { tiers: { frontier: "openai:o5-pro" } }).agentModel,
+		"anthropic:claude-sonnet-5-5",
 	);
 	assert.equal(
 		readConfig(
 			{},
-			{ triageModel: "openai:o5", tiers: { frontier: "openai:gpt-5" } },
+			{ triageModel: "openai:o5", tiers: { standard: "openai:gpt-5" } },
 		).agentModel,
 		"openai:o5",
 	);
@@ -288,12 +292,12 @@ test("openai-compatible without openai needs OPENAI_BASE_URL, so tickets never r
 	assert.equal(
 		readConfig({ OPENAI_BASE_URL: "http://localhost:11434/v1" }, file)
 			.agentModel,
-		"openai:o5-pro",
+		"openai:gpt-5",
 	);
 	assert.equal(
 		readConfig({}, { ...file, providers: ["openai", "openai-compatible"] })
 			.agentModel,
-		"openai:o5-pro",
+		"openai:gpt-5",
 	);
 	assert.throws(
 		() => readConfig({ OPENAI_BASE_URL: "  " }, file),
@@ -302,7 +306,7 @@ test("openai-compatible without openai needs OPENAI_BASE_URL, so tickets never r
 	assert.equal(
 		readConfig({ OPENAI_API_BASE: "http://localhost:1234/v1" }, file)
 			.agentModel,
-		"openai:o5-pro",
+		"openai:gpt-5",
 	);
 });
 
@@ -310,7 +314,7 @@ test("the base URL guard spares a member whose models are all on other listed pr
 	assert.equal(
 		readConfig({}, { providers: ["anthropic", "openai-compatible"] })
 			.agentModel,
-		"anthropic:claude-fable-5-2",
+		"anthropic:claude-sonnet-5-5",
 	);
 });
 

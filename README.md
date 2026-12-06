@@ -1,6 +1,6 @@
 # Triage agent
 
-Paste an Asana link or describe a task. The agent rates how hard the problem is and proposes the agent setup it deserves: who clarifies, who advises, who orchestrates, who does the heavy lifting, who tests and who reviews. The goal is the best quality for the fewest tokens in the shortest time, so a typo does not get the process a billing migration needs.
+Paste an Asana link or describe a task. The agent rates how hard the problem is and proposes the agent setup it deserves: who clarifies, which model does the work, and who reviews. The goal is the best quality for the fewest tokens in the shortest time, so a typo does not get the process a billing migration needs.
 
 The Asana tasks are mock data in `src/lib/asana.ts`; no Asana account is called.
 
@@ -11,25 +11,21 @@ flowchart TD
     subgraph T [triage: one OpenTelemetry trace]
         F[fetch_asana_ticket<br/>tool: the task's name and description]
         S[assess_ticket<br/>deep agent, may search the web:<br/>risk and clarity 1 to 5, what a mistake could damage,<br/>work packages with complexity and dependencies]
-        R{apply_ruleset v5<br/>tool: fixed rules, every decision records<br/>its rule, its reason and what would make it lighter}
+        R{apply_ruleset v6<br/>tool: fixed rules, every decision records<br/>its rule, its reason and what would make it lighter}
         F --> S --> R
     end
 
     R --> P{Pattern}
     P -->|P1 one package| SOLO[Solo<br/>one agent]
-    P -->|P2 packages depend on each other| PIPE[Pipeline<br/>one agent, in order]
-    P -->|P3 packages are independent| PAR[Parallel<br/>orchestrator and subagents in waves]
+    P -->|P2 more packages| PIPE[Pipeline<br/>one agent, in dependency order]
 
-    SOLO & PIPE & PAR --> X[Setup, stage by stage]
+    SOLO & PIPE --> X[Setup, stage by stage]
     X --> C[Clarify<br/>C1 standard tier: clarity 2 or less]
-    C --> A[Advise<br/>A1 frontier tier: risk 4+, a complexity 5 package,<br/>or complexity 4 work across 3+ areas]
-    A --> O[Orchestrate, parallel only<br/>O1 strong tier: risk 4+, 3+ subagents at once, or 2+ parallel waves<br/>O2 standard tier: otherwise]
-    O --> W[Work<br/>S1 light tier: complexity 1 to 2<br/>S2 standard tier: complexity 3 to 4<br/>S3 strong tier: complexity 5]
-    W --> TE[Test, never skipped<br/>T1 existing checks: risk and complexity 2 or less<br/>T2 new tests: otherwise<br/>T3 end-to-end run: risk 4+ or money, auth, personal data]
-    TE --> V[Review<br/>V1 review loop: risk 4+<br/>V2 one review: otherwise<br/>V3 security review: money, auth, personal data]
+    C --> W[Work, one worker that also runs typecheck, lint<br/>and the touched tests, and adds tests for new behaviour<br/>S1 light tier: risk 2 or less and every package complexity 2 or less<br/>S2 standard tier: otherwise]
+    W --> V[Review, risk 4+ only<br/>V2 one standard-tier review: risk 4<br/>V1 strong-tier review loop: risk 5<br/>money, auth or personal data add a security check to that review]
 
     V --> OUT[Output: hardness 1 to 5 with its drivers,<br/>the setup as steps and agents, the decisions]
-    OUT --> M[(orca.* attributes on the triage span<br/>hardness, pattern, setup, rules, advisor, orchestrator,<br/>workers per model, testers, reviewers, risk, clarity)]
+    OUT --> M[(orca.* attributes on the triage span<br/>hardness, pattern, setup, rules,<br/>workers per model, reviewers, risk, clarity)]
     M --> D[Any OTLP backend<br/>Phoenix, Langfuse, LangSmith]
     B([Button: Setup was too light]) -->|tooLight on the triage row| CX[(Convex)]
 ```
@@ -102,7 +98,7 @@ A personal endpoint or trace file the team turns off gets one note on stderr, e.
 
 | Setting | In `orca.config.json` | What it controls | Default |
 |---|---|---|---|
-| `ORCA_AGENT_MODEL` | `triageModel` | The model that assesses a ticket, as `provider:model-name`. Unset, it is the frontier tier's model, since the triage's quality sets every later decision | the frontier tier's model |
+| `ORCA_AGENT_MODEL` | `triageModel` | The model that assesses a ticket, as `provider:model-name`. Unset, it is the standard tier's model | the standard tier's model |
 | `ORCA_HARNESS` | `harness` | How the assessment runs: `deepagents` (Deep Agents harness, with web search when it is on) or `model` (one plain call to any chat model) | `deepagents` |
 | `ORCA_REPO` | | The repository a ticket lands in | the git root of the working directory, else the working directory |
 | `ORCA_TRACE_FILE` | `tracing.file` | A file that gets one JSON line per triage, for any log or tracing system. From the file, it is relative to the project's root | off |

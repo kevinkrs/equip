@@ -17,7 +17,8 @@ const ROLES: Record<string, { tools: string[]; maxTurns: number }> = {
 	clarifier: { tools: READ, maxTurns: 10 },
 	advisor: { tools: READ, maxTurns: 15 },
 	orchestrator: { tools: ["Agent", ...READ], maxTurns: 60 },
-	worker: { tools: WRITE, maxTurns: 40 },
+	// One worker does the whole ticket plus its checks and tests: the same cap as plain Claude Code in the bench.
+	worker: { tools: WRITE, maxTurns: 100 },
 	tester: { tools: WRITE, maxTurns: 30 },
 	"end-to-end tester": { tools: WRITE, maxTurns: 30 },
 	reviewer: { tools: READ, maxTurns: 15 },
