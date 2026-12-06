@@ -32,6 +32,9 @@ test("a solo setup runs one claude -p per agent with flags from its role", () =>
 		"dontAsk",
 		"--append-system-prompt-file",
 		"/runs/r1/prompts/work-1.md",
+		// The agent may read the earlier stages' summaries, and nothing else of the run record.
+		"--add-dir",
+		"/runs/r1/summaries",
 	]);
 	assert.equal(work?.cwd, "/repo");
 	assert.equal(work?.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
@@ -87,12 +90,17 @@ test("each process allows exactly its role's tools, so -p never needs a prompt",
 	}
 });
 
-test("a relative runDir is resolved against the repo", () => {
-	const [work] = planRun(setupOf([pkg("pay", 2)]), {
-		...opts,
-		runDir: ".orca/runs/r1",
-	});
-	assert.ok("/repo/.orca/runs/r1/prompts/work-1.md" in work.files);
+test("runDir must be absolute and outside the repo", () => {
+	const setup = setupOf([pkg("pay", 2)]);
+	assert.throws(
+		() => planRun(setup, { ...opts, runDir: ".orca/runs/r1" }),
+		/runDir .orca\/runs\/r1 must be an absolute path/,
+	);
+	assert.throws(
+		() => planRun(setup, { ...opts, runDir: "/repo/.orca/runs/r1" }),
+		/runDir \/repo\/.orca\/runs\/r1 must be outside the repo/,
+	);
+	const [work] = planRun(setup, opts);
 	assert.match(work.env.OTEL_RESOURCE_ATTRIBUTES, /orca\.run_id=r1,/);
 });
 

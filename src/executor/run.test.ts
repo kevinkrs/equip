@@ -57,6 +57,7 @@ const fixture = (packages = [pkg("pay", 2)], drop: string[] = []) => {
 	const claudeBin = join(log, "fake-claude.sh");
 	writeFileSync(claudeBin, FAKE.replace("__LOG__", log));
 	chmodSync(claudeBin, 0o755);
+	const recordRoot = mkdtempSync(join(tmpdir(), "orca-run-record-"));
 	const run = (extra: Partial<Parameters<typeof runStages>[0]> = {}) =>
 		runStages({
 			setupFile,
@@ -64,12 +65,13 @@ const fixture = (packages = [pkg("pay", 2)], drop: string[] = []) => {
 			claudeBin,
 			auth: { CLAUDE_CODE_OAUTH_TOKEN: "fake-token" },
 			runId: "r1",
+			recordRoot,
 			...extra,
 		});
 	const as = (agent: string, script: string) =>
 		writeFileSync(join(log, `${agent}.sh`), script);
 	const read = (...p: string[]) => readFileSync(join(...p), "utf8");
-	const runDir = join(repo, ".orca", "runs", "r1");
+	const runDir = join(recordRoot, "r1");
 	const order = () => read(log, "order").trim().split("\n");
 	return { repo, log, setupFile, run, as, read, runDir, order, git };
 };
@@ -83,6 +85,18 @@ test("a run executes its stages in order and records each process", () => {
 	const start = f.git("rev-parse", "HEAD").trim();
 	const summary = f.run();
 	assert.deepStrictEqual(f.order(), ["work-1", "test-1", "review-1"]);
+	assert.ok(
+		!existsSync(join(f.repo, ".orca")),
+		"the record stays out of the repo",
+	);
+	// Agents can read the summaries, and nothing else of the record.
+	for (const agent of f.order()) {
+		const argv = f.read(f.log, `${agent}.argv`).trim().split("\n");
+		assert.deepStrictEqual(
+			argv.filter((a, i) => a === "--add-dir" || argv[i - 1] === "--add-dir"),
+			["--add-dir", join(f.runDir, "summaries")],
+		);
+	}
 	const record = JSON.parse(f.read(f.runDir, "run.json"));
 	assert.deepStrictEqual(record, summary);
 	assert.equal(record.status, "ok");
@@ -160,7 +174,7 @@ test("a process sees only the plan env, PATH, HOME and the auth token", () => {
 
 test("a setup changed during the run stops it before the next stage", () => {
 	const f = fixture();
-	f.as("work-1", 'echo " " >>.orca/runs/r1/setup.json\n');
+	f.as("work-1", `echo " " >>${f.runDir}/setup.json\n`);
 	assert.throws(() => f.run(), /setup\.json changed/);
 	assert.deepStrictEqual(f.order(), ["work-1"]);
 	assert.equal(JSON.parse(f.read(f.runDir, "run.json")).status, "failed");
@@ -213,7 +227,7 @@ test("auth must be exactly one token variable, checked before anything is writte
 		{ ANTHROPIC_API_KEY: "" },
 	])
 		assert.throws(() => f.run({ auth }), /auth must be exactly one of/);
-	assert.ok(!existsSync(join(f.repo, ".orca")));
+	assert.ok(!existsSync(f.runDir));
 	assert.equal(f.run({ auth: { ANTHROPIC_API_KEY: "k" } }).status, "ok");
 });
 
@@ -291,16 +305,7 @@ test("work in the tree before the run stays out of diff.patch", () => {
 	assert.equal(summary.start, f.git("rev-parse", "HEAD").trim());
 });
 
-test("git ignores the run records, so an agent's commit can't pick them up", () => {
-	const f = fixture();
-	f.run();
-	assert.equal(f.read(f.repo, ".orca", "runs", ".gitignore"), "*\n");
-	assert.ok(
-		!f.git("status", "--porcelain", "--untracked-files=all").includes(".orca"),
-	);
-});
-
-test("edits to committed .orca files outside the run records show in the diff", () => {
+test("edits to committed .orca files show in the diff", () => {
 	const f = fixture();
 	mkdirSync(join(f.repo, ".orca"));
 	writeFileSync(join(f.repo, ".orca", "profile.json"), "{}\n");
@@ -320,12 +325,11 @@ test("edits to committed .orca files outside the run records show in the diff", 
 	f.run();
 	const diff = f.read(f.runDir, "summaries", "diff.patch");
 	assert.match(diff, /\.orca\/profile\.json[\s\S]*\+\{"x":1\}/);
-	assert.ok(!diff.includes(".orca/runs"));
 });
 
 test("a setup changed during the last stage fails the run", () => {
 	const f = fixture();
-	f.as("review-1", 'echo " " >>.orca/runs/r1/setup.json\n');
+	f.as("review-1", `echo " " >>${f.runDir}/setup.json\n`);
 	assert.throws(() => f.run(), /setup\.json changed/);
 	assert.equal(JSON.parse(f.read(f.runDir, "run.json")).status, "failed");
 });
@@ -375,10 +379,7 @@ test("a symlink an agent plants in the run record is never written through", () 
 	const target = join(outside, "zshrc");
 	writeFileSync(target, "original\n");
 	const file = fixture();
-	file.as(
-		"work-1",
-		`mkdir -p .orca/runs/r1/summaries\nln -s ${target} .orca/runs/r1/summaries/work-1.md\n`,
-	);
+	file.as("work-1", `ln -s ${target} ${file.runDir}/summaries/work-1.md\n`);
 	assert.throws(() => file.run(), /symlink|outside the run record/);
 	assert.equal(readFileSync(target, "utf8"), "original\n");
 	assert.equal(JSON.parse(file.read(file.runDir, "run.json")).status, "failed");
@@ -386,7 +387,7 @@ test("a symlink an agent plants in the run record is never written through", () 
 	const dir = fixture();
 	dir.as(
 		"work-1",
-		`rm -rf .orca/runs/r1/settings\nln -s ${outside} .orca/runs/r1/settings\n`,
+		`rm -rf ${dir.runDir}/settings\nln -s ${outside} ${dir.runDir}/settings\n`,
 	);
 	assert.throws(() => dir.run(), /outside the run record/);
 	assert.ok(!existsSync(join(outside, "test-1.json")));
@@ -400,11 +401,11 @@ test("an existing run dir is refused and left as it was", () => {
 	assert.equal(f.read(f.runDir, "run.json"), before);
 });
 
-test("a run id that could leave .orca/runs is rejected before anything is written", () => {
+test("a run id that could leave the record root is rejected before anything is written", () => {
 	const f = fixture();
 	for (const runId of ["../x", "a/b", "", "."])
 		assert.throws(() => f.run({ runId }), /run id/);
-	assert.ok(!existsSync(join(f.repo, ".orca")));
+	assert.ok(!existsSync(f.runDir));
 });
 
 test("a skipped worker skips its own dependants too", () => {
@@ -439,4 +440,18 @@ test("with an orchestrator the work stage is one process with its agents file wr
 		"work-1",
 		"work-2",
 	]);
+});
+
+test("a record root inside the repo or relative is refused before anything is written", () => {
+	const f = fixture();
+	assert.throws(
+		() => f.run({ recordRoot: join(f.repo, "records") }),
+		/recordRoot .* must be outside the repo/,
+	);
+	assert.throws(
+		() => f.run({ recordRoot: "records" }),
+		/recordRoot records must be an absolute path/,
+	);
+	assert.ok(!existsSync(join(f.repo, "records")));
+	assert.ok(!existsSync(f.runDir));
 });

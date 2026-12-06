@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { parseSetup } from "#/lib/setup";
-import { planRun } from "./claude-code";
+import { mustBeOutside, planRun } from "./claude-code";
 
 export type Row = {
 	stage: string;
@@ -72,7 +72,7 @@ const writeInside = (root: string, file: string, content: string) => {
 	}
 };
 
-/** Runs a setup's processes stage by stage and keeps the run record in .orca/runs/<runId>/. */
+/** Runs a setup's processes stage by stage and keeps the run record in <recordRoot>/<runId>/. */
 export function runStages(o: {
 	setupFile: string;
 	repo: string;
@@ -80,6 +80,8 @@ export function runStages(o: {
 	// The one auth token variable, resolved by the caller.
 	auth: Record<string, string>;
 	runId: string;
+	// Where run records live: absolute and outside the repo.
+	recordRoot: string;
 	timeoutMs?: number;
 }): RunSummary {
 	if (!RUN_ID.test(o.runId))
@@ -88,6 +90,7 @@ export function runStages(o: {
 	if (keys.length !== 1 || !AUTH.includes(keys[0]) || !o.auth[keys[0]])
 		throw new Error(`auth must be exactly one of ${AUTH.join(", ")}`);
 	const repo = resolve(o.repo);
+	mustBeOutside(repo, o.recordRoot, "recordRoot");
 	const configRoot = mkdtempSync(join(tmpdir(), "orca-run-"));
 	// Holds the private index and each agent's Claude config, transcripts included.
 	try {
@@ -116,14 +119,13 @@ export function runStages(o: {
 				},
 			);
 		const start = git("rev-parse", "HEAD").trim();
-		const paths = ["--", ".", ":(exclude).orca/runs"];
 		// The tree as the run finds it, uncommitted work included, so the diff holds only the run's changes.
-		git("add", "-A", ...paths);
+		git("add", "-A");
 		const base_tree = git("write-tree").trim();
 
 		const text = readFileSync(o.setupFile, "utf8");
 		const setup = parseSetup(JSON.parse(text));
-		const runDir = join(repo, ".orca", "runs", o.runId);
+		const runDir = join(o.recordRoot, o.runId);
 		const setupHash = sha256(text);
 		// Planned before the run dir exists, so a setup the adapter refuses leaves nothing behind.
 		const plan = planRun(setup, {
@@ -132,15 +134,11 @@ export function runStages(o: {
 			configRoot,
 			setupHash,
 		});
-		mkdirSync(dirname(runDir), { recursive: true });
-		// "wx" never follows or replaces an existing path, a planted symlink included.
-		try {
-			writeFileSync(join(dirname(runDir), ".gitignore"), "*\n", { flag: "wx" });
-		} catch (e) {
-			if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-		}
+		mkdirSync(o.recordRoot, { recursive: true });
 		// Not recursive: an existing run is never overwritten.
 		mkdirSync(runDir);
+		// Each process reads it through --add-dir, so it exists from the start.
+		mkdirSync(join(runDir, "summaries"));
 		const root = realpathSync(runDir);
 		const write = (file: string, content: string) =>
 			writeInside(root, file, content);
@@ -233,17 +231,10 @@ export function runStages(o: {
 				}
 				if (typeof json?.result === "string")
 					write(join(runDir, "summaries", `${p.agent}.md`), `${json.result}\n`);
-				git("add", "-A", ...paths);
+				git("add", "-A");
 				write(
 					join(runDir, "summaries", "diff.patch"),
-					git(
-						"diff",
-						"--cached",
-						"--no-ext-diff",
-						"--no-textconv",
-						base_tree,
-						...paths,
-					),
+					git("diff", "--cached", "--no-ext-diff", "--no-textconv", base_tree),
 				);
 				record();
 			}

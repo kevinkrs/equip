@@ -34,7 +34,7 @@ export type Process = {
 
 type Options = {
 	repo: string;
-	// .orca/runs/<run id>, relative to the repo or absolute.
+	// The run record, <recordRoot>/<run id>: absolute and outside the repo.
 	runDir: string;
 	// A fresh absolute directory outside the repo (an OS temp dir); each process gets its own Claude config dir in it.
 	configRoot: string;
@@ -160,15 +160,20 @@ export function planWorker(w: Worker): Process {
 	};
 }
 
+/** Throws unless dir is absolute and outside repo; name labels the error. */
+export function mustBeOutside(repo: string, dir: string, name: string) {
+	if (!isAbsolute(dir))
+		throw new Error(`${name} ${dir} must be an absolute path`);
+	const inRepo = relative(resolve(repo), dir);
+	if (!inRepo.startsWith("..") && !isAbsolute(inRepo))
+		throw new Error(`${name} ${dir} must be outside the repo`);
+}
+
 export function planRun(setup: Setup, opts: Options): Process[] {
 	const repo = resolve(opts.repo);
-	const runDir = resolve(repo, opts.runDir);
-	const { configRoot } = opts;
-	if (!isAbsolute(configRoot))
-		throw new Error(`configRoot ${configRoot} must be an absolute path`);
-	const inRepo = relative(repo, configRoot);
-	if (!inRepo.startsWith("..") && !isAbsolute(inRepo))
-		throw new Error(`configRoot ${configRoot} must be outside the repo`);
+	const { configRoot, runDir } = opts;
+	mustBeOutside(repo, configRoot, "configRoot");
+	mustBeOutside(repo, runDir, "runDir");
 
 	const ticket = `# Ticket: ${setup.ticket.title}\n\n${setup.ticket.text}\n`;
 	const processes: Process[] = [];
@@ -184,8 +189,8 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 		prompt: string | null,
 		task: string,
 		tools = roleOf(a).tools,
-	): Process =>
-		planWorker({
+	): Process => {
+		const p = planWorker({
 			stage,
 			agent: a.id,
 			model: claudeModel(a),
@@ -203,6 +208,10 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 				"orca.setup_hash": opts.setupHash,
 			},
 		});
+		// The one part of the run record an agent may read.
+		p.argv.push("--add-dir", join(runDir, "summaries"));
+		return p;
+	};
 
 	const steps = setup.setup.steps;
 	if (!steps.some((s) => s.agents.length))
