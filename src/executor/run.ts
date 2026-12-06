@@ -36,7 +36,6 @@ export function runStages(o: {
 	// The one auth token variable, resolved by the caller.
 	auth: Record<string, string>;
 	runId: string;
-	tierOnly?: boolean;
 }): RunSummary {
 	if (!RUN_ID.test(o.runId))
 		throw new Error(`run id ${JSON.stringify(o.runId)} must match ${RUN_ID}`);
@@ -72,7 +71,6 @@ export function runStages(o: {
 		runDir,
 		configRoot,
 		setupHash,
-		tierOnly: o.tierOnly,
 	});
 
 	const summary: RunSummary = { status: "running", start, rows: [] };
