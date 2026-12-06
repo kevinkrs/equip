@@ -1,12 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import {
-	parseResult,
-	type Result,
-	TOKEN_TYPES,
-	type Usage,
-	usageOf,
-} from "./run";
+import { parseResult, type Result } from "#/executor/claude-code";
+import { TOKEN_TYPES, type Usage, usageOf } from "./run";
 
 // modelUsage leaves out the permission classifier (auto mode, never on under dontAsk).
 // The auto_mode* query_source names are read from the 2.1.337 binary; the docs do not list them.

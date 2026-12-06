@@ -1,56 +1,8 @@
 import assert from "node:assert";
 import { test } from "node:test";
-import { applyRuleset } from "#/lib/agent";
-import { type Assessment, parseSetup, SETUP_SCHEMA } from "#/lib/setup";
 import { planRun, planWorker } from "./claude-code";
+import { models, pkg, setupOf } from "./fixtures";
 
-const models = {
-	light: "anthropic:claude-haiku-5-5",
-	standard: "anthropic:claude-sonnet-5-5",
-	strong: "anthropic:claude-opus-5-5",
-	frontier: "anthropic:claude-fable-5-2",
-};
-const pkg = (
-	id: string,
-	complexity: number,
-	dependsOn: string[] = [],
-): Assessment["packages"][number] => ({
-	id,
-	name: `Package ${id}`,
-	area: "backend",
-	complexity,
-	reason: "",
-	dependsOn,
-	files: 1,
-	paths: [`src/${id}.ts`],
-	humanHours: 1,
-});
-const setupOf = (
-	packages: Assessment["packages"],
-	{ risk = 2, clarity = 4, tiers = models } = {},
-) => {
-	const assessment: Assessment = {
-		risk: { score: risk, reason: "r" },
-		clarity: { score: clarity, reason: "c" },
-		sensitive: [],
-		packages,
-	};
-	return parseSetup({
-		schema: SETUP_SCHEMA,
-		ruleset: "5",
-		ticket: { source: "text", title: "Fix pay", text: "Fix pay\n\nDetails" },
-		project: { name: "shop", profileHash: "ab12" },
-		assessment,
-		...applyRuleset(assessment, tiers),
-		triage: {
-			model: "anthropic:claude-sonnet-5",
-			harness: "model",
-			inputTokens: 1,
-			outputTokens: 1,
-			seconds: 1,
-		},
-	});
-};
 const opts = {
 	repo: "/repo",
 	runDir: "/runs/r1",
@@ -80,6 +32,9 @@ test("a solo setup runs one claude -p per agent with flags from its role", () =>
 		"dontAsk",
 		"--append-system-prompt-file",
 		"/runs/r1/prompts/work-1.md",
+		// The agent may read the earlier stages' summaries, and nothing else of the run record.
+		"--add-dir",
+		"/runs/r1/summaries",
 	]);
 	assert.equal(work?.cwd, "/repo");
 	assert.equal(work?.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
@@ -135,12 +90,17 @@ test("each process allows exactly its role's tools, so -p never needs a prompt",
 	}
 });
 
-test("a relative runDir is resolved against the repo", () => {
-	const [work] = planRun(setupOf([pkg("pay", 2)]), {
-		...opts,
-		runDir: ".orca/runs/r1",
-	});
-	assert.ok("/repo/.orca/runs/r1/prompts/work-1.md" in work.files);
+test("runDir must be absolute and outside the repo", () => {
+	const setup = setupOf([pkg("pay", 2)]);
+	assert.throws(
+		() => planRun(setup, { ...opts, runDir: ".orca/runs/r1" }),
+		/runDir .orca\/runs\/r1 must be an absolute path/,
+	);
+	assert.throws(
+		() => planRun(setup, { ...opts, runDir: "/repo/.orca/runs/r1" }),
+		/runDir \/repo\/.orca\/runs\/r1 must be outside the repo/,
+	);
+	const [work] = planRun(setup, opts);
 	assert.match(work.env.OTEL_RESOURCE_ATTRIBUTES, /orca\.run_id=r1,/);
 });
 
@@ -347,6 +307,26 @@ test("an orchestrate step, not the pattern, makes work one orchestrator process"
 		planRun(setup, opts).map((p) => p.agent),
 		["work-1", "work-2", "test-1", "review-1"],
 	);
+});
+
+test("without an orchestrator a work process waits only for the earlier-wave workers it depends on", () => {
+	const setup = setupOf([pkg("a", 2), pkg("b", 2), pkg("c", 2, ["a"])]);
+	setup.setup.steps = setup.setup.steps.filter(
+		(s) => s.stage !== "orchestrate",
+	);
+	assert.deepStrictEqual(
+		planRun(setup, opts).map((p) => [p.agent, p.after]),
+		[
+			["work-1", []],
+			["work-2", []],
+			["work-3", ["work-1"]],
+			["test-1", []],
+			["review-1", []],
+		],
+	);
+	const orchestrated = setupOf([pkg("a", 2), pkg("b", 2), pkg("c", 2, ["a"])]);
+	for (const p of planRun(orchestrated, opts))
+		assert.deepStrictEqual(p.after, []);
 });
 
 test("a setup the executor cannot run is refused with a clear error", () => {

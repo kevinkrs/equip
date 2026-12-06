@@ -1,4 +1,12 @@
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import {
+	basename,
+	dirname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+} from "node:path";
 import { modelName } from "#/lib/model";
 import { AGENT_ID, type Agent, type Setup, Tier } from "#/lib/setup";
 
@@ -28,11 +36,13 @@ export type Process = {
 	stdin: string;
 	// Path to content, written by the runner before it starts the process.
 	files: Record<string, string>;
+	// Ids of earlier processes this one depends on; it is skipped when one of them fails.
+	after: string[];
 };
 
 type Options = {
 	repo: string;
-	// .orca/runs/<run id>, relative to the repo or absolute.
+	// The run record, <recordRoot>/<run id>: absolute and outside the repo.
 	runDir: string;
 	// A fresh absolute directory outside the repo (an OS temp dir); each process gets its own Claude config dir in it.
 	configRoot: string;
@@ -74,6 +84,22 @@ const brief = (setup: Setup, a: Agent) =>
 					`Package ${p.id}: ${p.name} (${p.area}). Likely paths: ${p.paths.join(", ") || "unknown"}.`,
 			),
 	].join("\n");
+
+type Step = Setup["setup"]["steps"][number];
+
+// A worker waits only for workers of earlier waves, so a cycle inside one wave cannot deadlock.
+// i is the worker's wave index; -1 (not a work step) and 0 wait for nothing.
+const dependsOn = (setup: Setup, waves: Step[], i: number, w: Agent) => {
+	if (i <= 0) return [];
+	const deps = setup.assessment.packages
+		.filter((p) => w.packages.includes(p.id))
+		.flatMap((p) => p.dependsOn);
+	return waves
+		.slice(0, i)
+		.flatMap((s) => s.agents)
+		.filter((e) => e.packages.some((p) => deps.includes(p)))
+		.map((e) => e.id);
+};
 
 export type Worker = {
 	stage: string;
@@ -138,18 +164,32 @@ export function planWorker(w: Worker): Process {
 		},
 		stdin: w.task,
 		files,
+		after: [],
 	};
+}
+
+/** Throws unless dir is absolute and outside repo; name labels the error. */
+// The real path of p, or of its nearest existing parent joined with the rest, so a symlinked repo path can't hide overlap.
+const real = (p: string): string => {
+	const abs = resolve(p);
+	if (existsSync(abs)) return realpathSync(abs);
+	const parent = dirname(abs);
+	return parent === abs ? abs : join(real(parent), basename(abs));
+};
+
+export function mustBeOutside(repo: string, dir: string, name: string) {
+	if (!isAbsolute(dir))
+		throw new Error(`${name} ${dir} must be an absolute path`);
+	const inRepo = relative(real(repo), real(dir));
+	if (!inRepo.startsWith("..") && !isAbsolute(inRepo))
+		throw new Error(`${name} ${dir} must be outside the repo`);
 }
 
 export function planRun(setup: Setup, opts: Options): Process[] {
 	const repo = resolve(opts.repo);
-	const runDir = resolve(repo, opts.runDir);
-	const { configRoot } = opts;
-	if (!isAbsolute(configRoot))
-		throw new Error(`configRoot ${configRoot} must be an absolute path`);
-	const inRepo = relative(repo, configRoot);
-	if (!inRepo.startsWith("..") && !isAbsolute(inRepo))
-		throw new Error(`configRoot ${configRoot} must be outside the repo`);
+	const { configRoot, runDir } = opts;
+	mustBeOutside(repo, configRoot, "configRoot");
+	mustBeOutside(repo, runDir, "runDir");
 
 	const ticket = `# Ticket: ${setup.ticket.title}\n\n${setup.ticket.text}\n`;
 	const processes: Process[] = [];
@@ -165,8 +205,8 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 		prompt: string | null,
 		task: string,
 		tools = roleOf(a).tools,
-	): Process =>
-		planWorker({
+	): Process => {
+		const p = planWorker({
 			stage,
 			agent: a.id,
 			model: claudeModel(a),
@@ -184,6 +224,10 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 				"orca.setup_hash": opts.setupHash,
 			},
 		});
+		// The one part of the run record an agent may read.
+		p.argv.push("--add-dir", join(runDir, "summaries"));
+		return p;
+	};
 
 	const steps = setup.setup.steps;
 	if (!steps.some((s) => s.agents.length))
@@ -224,15 +268,17 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 	for (const step of steps) {
 		if (step.stage === "work" && orchestrate) continue;
 		if (step !== orchestrate) {
-			for (const a of step.agents)
-				processes.push(
-					planFor(
-						step.stage,
-						a,
-						`${system(a, roleOf(a).tools)}${earlier()}`,
-						`${ticket}\n${brief(setup, a)}\n`,
-					),
+			const wave = workSteps.indexOf(step);
+			for (const a of step.agents) {
+				const p = planFor(
+					step.stage,
+					a,
+					`${system(a, roleOf(a).tools)}${earlier()}`,
+					`${ticket}\n${brief(setup, a)}\n`,
 				);
+				p.after = dependsOn(setup, workSteps, wave, a);
+				processes.push(p);
+			}
 			continue;
 		}
 		// The orchestrate step and the work waves become one work process, run by the orchestrator.
@@ -241,21 +287,14 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 		const workers = workSteps.flatMap((s) => s.agents);
 		if (!workers.length)
 			throw new Error(`orchestrator ${orchestrator.id} has no workers`);
-		// A worker waits only for workers of earlier waves, so a cycle inside one wave cannot deadlock.
-		const order = workSteps.flatMap((wave, i) => {
-			const before = workSteps.slice(0, i).flatMap((s) => s.agents);
-			return wave.agents.map((w) => {
-				const deps = setup.assessment.packages
-					.filter((p) => w.packages.includes(p.id))
-					.flatMap((p) => p.dependsOn);
-				const after = before
-					.filter((e) => e.packages.some((p) => deps.includes(p)))
-					.map((e) => e.id);
+		const order = workSteps.flatMap((wave, i) =>
+			wave.agents.map((w) => {
+				const after = dependsOn(setup, workSteps, i, w);
 				return after.length
 					? `- ${w.id} starts once ${after.join(", ")} have succeeded.`
 					: `- ${w.id} can start right away.`;
-			});
-		});
+			}),
+		);
 		const definition = (a: Agent, tools: string[], prompt: string) => ({
 			description: `${a.role} ${a.id}`,
 			prompt,
@@ -314,3 +353,32 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 	}
 	return processes;
 }
+
+type ModelUsage = Record<
+	string,
+	{
+		inputTokens?: number;
+		outputTokens?: number;
+		cacheReadInputTokens?: number;
+		cacheCreationInputTokens?: number;
+	}
+>;
+/** The JSON `claude -p --output-format json` prints. */
+export type Result = {
+	type?: string;
+	subtype?: string;
+	is_error?: boolean;
+	result?: string;
+	session_id?: string;
+	total_cost_usd?: number;
+	num_turns?: number;
+	modelUsage?: ModelUsage;
+};
+export const parseResult = (text: string): Result | undefined => {
+	try {
+		const r = JSON.parse(text);
+		return r && typeof r === "object" ? r : undefined;
+	} catch {
+		return undefined;
+	}
+};
