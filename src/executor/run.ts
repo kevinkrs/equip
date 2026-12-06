@@ -38,6 +38,18 @@ export type RunSummary = {
 const RUN_ID = /^[A-Za-z0-9_-]+$/;
 // Wall-clock limit per claude process.
 const TIMEOUT_MS = 30 * 60_000;
+// What a caller may add to each process's env: telemetry to a collector, and the egress proxy.
+const EXTRA_ENV = [
+	"CLAUDE_CODE_ENABLE_TELEMETRY",
+	"CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+	"OTEL_LOGS_EXPORTER",
+	"OTEL_METRICS_EXPORTER",
+	"OTEL_TRACES_EXPORTER",
+	"OTEL_EXPORTER_OTLP_PROTOCOL",
+	"OTEL_EXPORTER_OTLP_ENDPOINT",
+	"HTTPS_PROXY",
+	"NO_PROXY",
+];
 const AUTH = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const write = (file: string, content: string) => {
@@ -100,7 +112,13 @@ export function runStages(o: {
 	// Where run records live: absolute and outside the repo.
 	recordRoot: string;
 	timeoutMs?: number;
+	// One worker at the work stage's highest tier, no other stages.
+	tierOnly?: boolean;
+	// Names from EXTRA_ENV only; the plan's own env wins over them.
+	extraEnv?: Record<string, string>;
 }): RunSummary {
+	for (const k of Object.keys(o.extraEnv ?? {}))
+		if (!EXTRA_ENV.includes(k)) throw new Error(`extraEnv may not set ${k}`);
 	if (!RUN_ID.test(o.runId))
 		throw new Error(`run id ${JSON.stringify(o.runId)} must match ${RUN_ID}`);
 	const keys = Object.keys(o.auth);
@@ -150,6 +168,7 @@ export function runStages(o: {
 			runDir,
 			configRoot,
 			setupHash,
+			tierOnly: o.tierOnly,
 		});
 		mkdirSync(o.recordRoot, { recursive: true });
 		// Not recursive: an existing run is never overwritten.
@@ -210,6 +229,7 @@ export function runStages(o: {
 					killSignal: "SIGKILL",
 					// Never process.env: the plan's env, the two variables a process needs, and the token.
 					env: {
+						...o.extraEnv,
 						...p.env,
 						PATH: process.env.PATH ?? "",
 						HOME: process.env.HOME ?? "",

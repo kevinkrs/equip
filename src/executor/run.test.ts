@@ -511,3 +511,44 @@ test("a run.json that can't be written doesn't hide the error that ended the run
 	);
 	assert.throws(() => f.run(), /git/);
 });
+
+test("tierOnly runs the single tier-only worker", () => {
+	const f = fixture([pkg("a", 2), pkg("b", 2)]);
+	const summary = f.run({ tierOnly: true });
+	assert.deepStrictEqual(f.order(), ["tier-only"]);
+	assert.deepStrictEqual(
+		summary.rows.map((r) => [r.stage, r.agent, r.status]),
+		[["work", "tier-only", "ok"]],
+	);
+});
+
+test("extraEnv passes only the telemetry and proxy allowlist through", () => {
+	const f = fixture();
+	f.run({
+		extraEnv: {
+			CLAUDE_CODE_ENABLE_TELEMETRY: "1",
+			OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
+			HTTPS_PROXY: "http://proxy:3128",
+		},
+	});
+	const env = f.read(f.log, "work-1.env");
+	assert.match(env, /^CLAUDE_CODE_ENABLE_TELEMETRY=1$/m);
+	assert.match(env, /^OTEL_EXPORTER_OTLP_ENDPOINT=http:\/\/collector:4318$/m);
+	assert.match(env, /^HTTPS_PROXY=http:\/\/proxy:3128$/m);
+	// The plan's own attributes are never replaced.
+	assert.match(env, /^OTEL_RESOURCE_ATTRIBUTES=orca\.run_id=r1,/m);
+	for (const name of [
+		"OTEL_RESOURCE_ATTRIBUTES",
+		"CLAUDE_CONFIG_DIR",
+		"ANTHROPIC_BASE_URL",
+		"NODE_OPTIONS",
+		"PATH",
+	]) {
+		const g = fixture();
+		assert.throws(
+			() => g.run({ extraEnv: { [name]: "x" } }),
+			new RegExp(`extraEnv may not set ${name}`),
+		);
+		assert.ok(!existsSync(g.runDir));
+	}
+});
