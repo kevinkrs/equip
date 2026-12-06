@@ -98,7 +98,7 @@ A personal endpoint or trace file the team turns off gets one note on stderr, e.
 
 | Setting | In `orca.config.json` | What it controls | Default |
 |---|---|---|---|
-| `ORCA_AGENT_MODEL` | `triageModel` | The model that assesses a ticket, as `provider:model-name`. Unset, it is the frontier tier's model, since the triage's quality sets every later decision | the frontier tier's model |
+| `ORCA_AGENT_MODEL` | `triageModel` | The model that assesses a ticket, as `provider:model-name`. Unset, it is the standard tier's model | the standard tier's model |
 | `ORCA_HARNESS` | `harness` | How the assessment runs: `deepagents` (Deep Agents harness, with web search when it is on) or `model` (one plain call to any chat model) | `deepagents` |
 | `ORCA_REPO` | | The repository a ticket lands in | the git root of the working directory, else the working directory |
 | `ORCA_TRACE_FILE` | `tracing.file` | A file that gets one JSON line per triage, for any log or tracing system. From the file, it is relative to the project's root | off |
