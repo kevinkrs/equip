@@ -18,7 +18,7 @@ import {
 	type SpanExporter,
 	TracerProvider,
 } from "@opentelemetry/sdk-trace";
-import { config } from "./config";
+import { config } from "./settings";
 
 // config.ts decides whether OTLP runs. The exporter reads the endpoint and OTEL_EXPORTER_OTLP_HEADERS itself.
 export function startTracing(

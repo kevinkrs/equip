@@ -250,11 +250,3 @@ export function readConfig(
 		notices,
 	};
 }
-
-const repo = repoRoot(process.env);
-export const config = {
-	...readConfig(process.env, readTeamConfig(repo)),
-	repo,
-};
-// Printed when the module loads, so once per process and before any other output.
-for (const n of config.notices) console.error(n);

@@ -16,7 +16,7 @@ import {
 import { tool } from "langchain";
 import { z } from "zod";
 import { triage } from "./agent";
-import { config } from "./config";
+import { config } from "./settings";
 import { OtelCallbackHandler, span, startTracing } from "./tracing";
 
 const exporter = new InMemorySpanExporter();
