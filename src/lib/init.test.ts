@@ -17,13 +17,19 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
 	type Answers,
-	envTracked,
+	ENV_FILE,
+	envTracked as envTrackedAt,
 	isGitRepo,
-	planFiles,
+	planFiles as planFilesAt,
 	summary,
 	upToDate,
 	writeFiles,
 } from "./init";
+
+// The sandbox the tests may run in refuses any file named .env, so they use another name.
+const E = "fixture.env";
+const planFiles = (root: string, a: Answers) => planFilesAt(root, a, E);
+const envTracked = (root: string) => envTrackedAt(root, E);
 
 const gitRepo = () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "init-")));
@@ -61,36 +67,36 @@ test("a new config is planned in memory and written only by writeFiles", () => {
 			"    tiers             Anthropic preset",
 			"    tracing           off",
 			"",
-			"  .env                adds ANTHROPIC_API_KEY",
-			"                      file mode 600, adds .env to .gitignore",
+			"  fixture.env         adds ANTHROPIC_API_KEY",
+			"                      file mode 600, adds fixture.env to .gitignore",
 			"",
-			"  .gitignore          adds .env, other lines unchanged",
+			"  .gitignore          adds fixture.env, other lines unchanged",
 		].join("\n"),
 	);
 	assert.deepEqual(writeFiles(p), [
 		"ok  Wrote .gitignore",
 		"ok  Wrote orca.config.json",
-		"ok  Wrote .env (mode 600)",
+		"ok  Wrote fixture.env (mode 600)",
 	]);
 	const config = JSON.parse(
 		readFileSync(join(root, "orca.config.json"), "utf8"),
 	);
 	assert.equal(config.triageModel, "anthropic:claude-fable-5-2");
 	assert.match(config.$schema, /orca-config-1\.json$/);
-	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), ".env\n");
+	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), "fixture.env\n");
 	assert.deepEqual(readdirSync(root).sort(), [
-		".env",
 		".git",
 		".gitignore",
+		"fixture.env",
 		"orca.config.json",
 	]);
 });
 
 test(".env keeps every line it doesn't own, updates its own in place, and gets mode 600", () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), "node_modules\n.env");
+	writeFileSync(join(root, ".gitignore"), "node_modules\nfixture.env");
 	writeFileSync(
-		join(root, ".env"),
+		join(root, E),
 		"# mine\nVITE_CONVEX_URL=http://127.0.0.1:3210\nexport OPENAI_API_KEY=old\nFOO=bar",
 		{ mode: 0o644 },
 	);
@@ -107,18 +113,18 @@ test(".env keeps every line it doesn't own, updates its own in place, and gets m
 	assert.equal(p.gitignore, undefined);
 	assert.match(
 		summary(p, { tiers: "custom", baseUrl: "http://localhost:11434/v1" }),
-		/providers {9}openai-compatible \(http:\/\/localhost:11434\/v1\)\n[\s\S]*\.env {16}updates OPENAI_API_KEY, adds OPENAI_BASE_URL, other lines unchanged\n {22}file mode 600, already in \.gitignore/,
+		/providers {9}openai-compatible \(http:\/\/localhost:11434\/v1\)\n[\s\S]*fixture\.env {9}updates OPENAI_API_KEY, adds OPENAI_BASE_URL, other lines unchanged\n {22}file mode 600, already in \.gitignore/,
 	);
 	assert.ok(!summary(p, { tiers: "custom" }).includes("sk-new"));
 	writeFiles(p);
 	assert.equal(
-		readFileSync(join(root, ".env"), "utf8"),
+		readFileSync(join(root, E), "utf8"),
 		"# mine\nVITE_CONVEX_URL=http://127.0.0.1:3210\nexport OPENAI_API_KEY=sk-new\nFOO=bar\nOPENAI_BASE_URL=http://localhost:11434/v1\n",
 	);
-	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
+	assert.equal(statSync(join(root, E)).mode & 0o777, 0o600);
 	assert.equal(
 		readFileSync(join(root, ".gitignore"), "utf8"),
-		"node_modules\n.env",
+		"node_modules\nfixture.env",
 	);
 });
 
@@ -164,8 +170,8 @@ test("unchecked values are marked in the summary", () => {
 test("a tracked .env is detected", () => {
 	const root = gitRepo();
 	assert.equal(envTracked(root), false);
-	writeFileSync(join(root, ".env"), "X=1\n");
-	execFileSync("git", ["add", "-f", ".env"], { cwd: root });
+	writeFileSync(join(root, E), "X=1\n");
+	execFileSync("git", ["add", "-f", E], { cwd: root });
 	assert.equal(envTracked(root), true);
 });
 
@@ -188,14 +194,14 @@ test("a failed rename leaves no temp file, and .env is renamed last", () => {
 test("an existing .env that is not ignored gets its .gitignore line and mode 600 even when no line changes", () => {
 	const root = gitRepo();
 	writeFiles(planFiles(root, answers()));
-	writeFileSync(join(root, ".env"), "FOO=1\n", { mode: 0o644 });
+	writeFileSync(join(root, E), "FOO=1\n", { mode: 0o644 });
 	const p = planFiles(root, answers());
 	assert.equal(upToDate(p), false);
-	assert.match(summary(p, { tiers: "x" }), /\.gitignore {10}adds \.env/);
+	assert.match(summary(p, { tiers: "x" }), /\.gitignore {10}adds fixture\.env/);
 	writeFiles(p);
-	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), ".env\n");
-	assert.equal(readFileSync(join(root, ".env"), "utf8"), "FOO=1\n");
-	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
+	assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), "fixture.env\n");
+	assert.equal(readFileSync(join(root, E), "utf8"), "FOO=1\n");
+	assert.equal(statSync(join(root, E)).mode & 0o777, 0o600);
 	assert.ok(upToDate(planFiles(root, answers())));
 });
 
@@ -203,11 +209,11 @@ test("a symlinked .env or orca.config.json is refused, naming the keys and the l
 	const root = gitRepo();
 	const outside = realpathSync(mkdtempSync(join(tmpdir(), "init-out-")));
 	writeFileSync(join(outside, "env"), "FOO=1\n");
-	symlinkSync(join(outside, "env"), join(root, ".env"));
+	symlinkSync(join(outside, "env"), join(root, E));
 	assert.throws(
 		() => planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } })),
 		{
-			message: `failed  .env is a symlink, so orca init won't write through it.\nWriting through a link could change a file outside this repo.\nAdd ANTHROPIC_API_KEY to ${join(outside, "env")} yourself, or replace the link with a file.`,
+			message: `failed  fixture.env is a symlink, so orca init won't write through it.\nWriting through a link could change a file outside this repo.\nAdd ANTHROPIC_API_KEY to ${join(outside, "env")} yourself, or replace the link with a file.`,
 		},
 	);
 	assert.doesNotThrow(() => planFiles(root, answers()));
@@ -223,9 +229,9 @@ test("a symlinked .env or orca.config.json is refused, naming the keys and the l
 
 test(".env updates the last of duplicate keys, keeps CRLF, and counts a quoted equal value as unchanged", () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), ".env\n");
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
 	writeFileSync(
-		join(root, ".env"),
+		join(root, E),
 		'A=1\r\nOPENAI_API_KEY="first"\r\nOPENAI_API_KEY=old\r\nOPENAI_BASE_URL="http://x/v1"\r\n',
 		{ mode: 0o600 },
 	);
@@ -238,7 +244,7 @@ test(".env updates the last of duplicate keys, keeps CRLF, and counts a quoted e
 	assert.deepEqual(p.env?.changes, ["updates OPENAI_API_KEY"]);
 	writeFiles(p);
 	assert.equal(
-		readFileSync(join(root, ".env"), "utf8"),
+		readFileSync(join(root, E), "utf8"),
 		'A=1\r\nOPENAI_API_KEY="first"\r\nOPENAI_API_KEY=sk-new\r\nOPENAI_BASE_URL="http://x/v1"\r\n',
 	);
 });
@@ -289,13 +295,10 @@ test("a local server without a key gets the OPENAI_API_KEY=local placeholder in 
 	);
 	assert.match(
 		summary(p, { tiers: "custom" }),
-		/\n {2}\.env {16}adds OPENAI_API_KEY=local \(a placeholder: the OpenAI client needs a key, your local server ignores it\)\n/,
+		/\n {2}fixture\.env {9}adds OPENAI_API_KEY=local \(a placeholder: the OpenAI client needs a key, your local server ignores it\)\n/,
 	);
 	writeFiles(p);
-	assert.equal(
-		readFileSync(join(root, ".env"), "utf8"),
-		"OPENAI_API_KEY=local\n",
-	);
+	assert.equal(readFileSync(join(root, E), "utf8"), "OPENAI_API_KEY=local\n");
 });
 
 test("an unchanged symlinked orca.config.json is left as the link", () => {
@@ -313,7 +316,7 @@ test("an unchanged symlinked orca.config.json is left as the link", () => {
 
 test("a trailing comment on an unquoted .env value is not a change, and stays", () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".env"), "ANTHROPIC_API_KEY=sk-1 # work key\n", {
+	writeFileSync(join(root, E), "ANTHROPIC_API_KEY=sk-1 # work key\n", {
 		mode: 0o600,
 	});
 	const p = planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } }));
@@ -322,12 +325,12 @@ test("a trailing comment on an unquoted .env value is not a change, and stays", 
 
 test("a loose .env mode with no line change is fixed in place, without a rewrite", () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), ".env\n");
-	writeFileSync(join(root, ".env"), "FOO=1\n", { mode: 0o644 });
-	const ino = statSync(join(root, ".env")).ino;
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeFileSync(join(root, E), "FOO=1\n", { mode: 0o644 });
+	const ino = statSync(join(root, E)).ino;
 	writeFiles(planFiles(root, answers()));
-	assert.equal(statSync(join(root, ".env")).ino, ino);
-	assert.equal(statSync(join(root, ".env")).mode & 0o777, 0o600);
+	assert.equal(statSync(join(root, E)).ino, ino);
+	assert.equal(statSync(join(root, E)).mode & 0o777, 0o600);
 });
 
 test("the file exporter's trace path goes into .gitignore with .env, skipping what is ignored", () => {
@@ -341,16 +344,20 @@ test("the file exporter's trace path goes into .gitignore with .env, skipping wh
 	);
 	assert.match(
 		summary(p, { tiers: "x" }),
-		/\n {2}\.gitignore {10}adds \.env, \.orca\/traces\.jsonl, other lines unchanged$/,
+		/\n {2}\.gitignore {10}adds fixture\.env, \.orca\/traces\.jsonl, other lines unchanged$/,
 	);
 	writeFiles(p);
 	assert.equal(
 		readFileSync(join(root, ".gitignore"), "utf8"),
-		".env\n.orca/traces.jsonl\n",
+		"fixture.env\n.orca/traces.jsonl\n",
 	);
 	const again = planFiles(
 		root,
 		answers({ tracing: { enabled: true, exporter: "file" } }),
 	);
 	assert.equal(again.gitignore, undefined);
+});
+
+test("the env file is .env unless a caller names another", () => {
+	assert.equal(ENV_FILE, ".env");
 });

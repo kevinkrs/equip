@@ -46,8 +46,10 @@ const git = (cwd: string, ...args: string[]) => {
 };
 export const isGitRepo = (dir: string) =>
 	git(dir, "rev-parse", "--is-inside-work-tree");
-export const envTracked = (root: string) =>
-	git(root, "ls-files", "--error-unmatch", ".env");
+// The env file's name; tests pass another, since the sandbox they run in may not read a .env.
+export const ENV_FILE = ".env";
+export const envTracked = (root: string, envFile = ENV_FILE) =>
+	git(root, "ls-files", "--error-unmatch", envFile);
 
 const read = (path: string) =>
 	existsSync(path) ? readFileSync(path, "utf8") : undefined;
@@ -130,7 +132,7 @@ function refuseLink(path: string, name: string, what: string) {
 }
 
 // Everything init would write, in memory; nothing touches the disk until writeFiles.
-export function planFiles(root: string, a: Answers) {
+export function planFiles(root: string, a: Answers, envFile = ENV_FILE) {
 	const configPath = join(root, CONFIG_FILE);
 	const before = read(configPath);
 	const old: TeamConfig | undefined =
@@ -148,7 +150,7 @@ export function planFiles(root: string, a: Answers) {
 		.filter((k) => was[k] !== now[k])
 		.map((k) => [k, was[k], now[k]] as const);
 
-	const envPath = join(root, ".env");
+	const envPath = join(root, envFile);
 	const envBefore = read(envPath);
 	const env = updateEnv(envBefore ?? "", a.env, a.localKey);
 	// An existing .env with a looser mode is rewritten too, so it ends at 600.
@@ -158,10 +160,10 @@ export function planFiles(root: string, a: Answers) {
 		(statSync(envPath).mode & 0o777) !== 0o600;
 	const write = old === undefined || diff.length > 0;
 	if (write) refuseLink(configPath, CONFIG_FILE, "the config");
-	if (env.keys.length) refuseLink(envPath, ".env", env.keys.join(", "));
+	if (env.keys.length) refuseLink(envPath, envFile, env.keys.join(", "));
 	// .env, and a trace file the file exporter writes, each unless git already ignores it.
 	const ignore = [
-		(envBefore !== undefined || env.keys.length) && ".env",
+		(envBefore !== undefined || env.keys.length) && envFile,
 		a.tracing.enabled &&
 			a.tracing.exporter === "file" &&
 			(a.tracing.file ?? `.${NAME}/traces.jsonl`),
@@ -170,6 +172,7 @@ export function planFiles(root: string, a: Answers) {
 	const gitignoreBefore = read(gitignorePath);
 	return {
 		root,
+		envFile,
 		config: {
 			path: configPath,
 			exists: old !== undefined,
@@ -248,15 +251,15 @@ export function summary(
 			...(p.env.changes.length
 				? [
 						file(
-							".env",
+							p.envFile,
 							`${p.env.changes.join(", ")}${p.env.exists ? ", other lines unchanged" : ""}`,
 						),
 						file(
 							"",
-							`file mode 600, ${p.gitignore?.adds.includes(".env") ? "adds .env to .gitignore" : "already in .gitignore"}`,
+							`file mode 600, ${p.gitignore?.adds.includes(p.envFile) ? `adds ${p.envFile} to .gitignore` : "already in .gitignore"}`,
 						),
 					]
-				: [file(".env", "sets file mode 600, other lines unchanged")]),
+				: [file(p.envFile, "sets file mode 600, other lines unchanged")]),
 		);
 	if (p.gitignore)
 		out.push(
@@ -276,7 +279,7 @@ export function writeFiles(p: Plan) {
 	const files = [
 		p.gitignore && { ...p.gitignore, name: ".gitignore", mode: 0o644 },
 		p.config.write && { ...p.config, name: CONFIG_FILE, mode: 0o644 },
-		p.env?.keys.length && { ...p.env, name: ".env", mode: 0o600 },
+		p.env?.keys.length && { ...p.env, name: p.envFile, mode: 0o600 },
 	].filter((f) => !!f);
 	if (p.env && !p.env.keys.length) chmodSync(p.env.path, 0o600);
 	const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
@@ -289,8 +292,8 @@ export function writeFiles(p: Plan) {
 			writeFileSync(join(dir, f.name), f.text, { mode: f.mode });
 		return files.map((f) => {
 			renameSync(join(dir, f.name), f.path);
-			if (f.name === ".env") chmodSync(f.path, 0o600);
-			return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}${f.name === ".env" ? " (mode 600)" : ""}`;
+			if (f.name === p.envFile) chmodSync(f.path, 0o600);
+			return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}${f.name === p.envFile ? " (mode 600)" : ""}`;
 		});
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
