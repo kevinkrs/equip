@@ -1,5 +1,5 @@
 import { appendFile } from "node:fs/promises";
-import { tools as anthropicTools } from "@langchain/anthropic";
+import { tools as anthropicTools, ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { createDeepAgent } from "deepagents";
 import { initChatModel, toolStrategy } from "langchain";
@@ -421,6 +421,19 @@ const tokens = (messages: Usage[]) => ({
 	),
 });
 
+/**
+ * The chat model for a model id. Anthropic is built here, not through initChatModel: that imports
+ * the provider package by a name known only at run time, which a compiled binary doesn't bundle.
+ */
+export async function chatModel(
+	model: string | BaseChatModel,
+): Promise<BaseChatModel> {
+	if (typeof model !== "string") return model;
+	if (model.startsWith("anthropic:"))
+		return new ChatAnthropic({ model: model.slice("anthropic:".length) });
+	return initChatModel(model);
+}
+
 // Two ways to get the assessment: the Deep Agents harness (tools, web search), or one plain call to any chat model.
 async function assess(
 	ticket: string,
@@ -429,8 +442,8 @@ async function assess(
 ) {
 	const content = `Project profile:\n${profile}\n\nTicket:\n${ticket}`;
 	const call = { callbacks: [new OtelCallbackHandler()] };
+	const chat = await chatModel(model);
 	if (config.harness === "model") {
-		const chat = typeof model === "string" ? await initChatModel(model) : model;
 		const out = await chat
 			// Tool calling is the one structured-output method every provider and local server offers.
 			.withStructuredOutput(Assessment, {
@@ -450,7 +463,8 @@ async function assess(
 		};
 	}
 	const result = await createDeepAgent({
-		model,
+		// An instance, so deepagents doesn't call initChatModel on a string either.
+		model: chat,
 		// Calls to the hosted web search show up inside the model run of the trace.
 		tools: config.webSearch
 			? [anthropicTools.webSearch_20250305(config.webSearch)]
