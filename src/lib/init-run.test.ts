@@ -1257,3 +1257,25 @@ test("interactive: a base URL that only looks local asks before sending the env 
 		/\nUse OPENAI_API_KEY from your environment\? \[Y\/n\] n\nAPI key, if the server needs one/,
 	);
 });
+
+test("interactive: the sample triage gets the root env file and the repo of --dir", async () => {
+	const seenEnv: Record<string, string>[] = [];
+	const fake: SampleTriage = async (_root, _model, e) => {
+		seenEnv.push(e);
+		return { triage: { inputTokens: 1, outputTokens: 1, seconds: 1 } };
+	};
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeFileSync(join(root, E), "SAMPLE_VAR=from-root\n", { mode: 0o600 });
+	const cwd = realpathSync(mkdtempSync(join(tmpdir(), "init-cwd-")));
+	const r = await init(["--dir", root], {
+		root,
+		cwd,
+		isTTY: true,
+		lines: ["1", "", "", "", "", "", "y"],
+		sampleTriage: fake,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.equal(seenEnv[0]?.SAMPLE_VAR, "from-root");
+	assert.equal(seenEnv[0]?.ORCA_REPO, root);
+});

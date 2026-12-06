@@ -371,8 +371,10 @@ export async function runInit(
 				: {};
 		// The root's .env, which a run from a subfolder doesn't load, counts as the environment.
 		const envPath = join(root, envName);
-		if (existsSync(envPath))
-			env = { ...parseEnv(readFileSync(envPath, "utf8")), ...env };
+		const fileEnv = existsSync(envPath)
+			? parseEnv(readFileSync(envPath, "utf8"))
+			: {};
+		env = { ...fileEnv, ...env };
 
 		// Notes on the environment alone come before any other output; those about the config wait for the new one.
 		let early: string[] = [];
@@ -1036,7 +1038,13 @@ export async function runInit(
 					const { triage } = await (o.sampleTriage ?? sampleTriage)(
 						root,
 						answers.triageModel,
-						localKey ? { ...set, OPENAI_API_KEY: "local" } : set,
+						// The triage loads neither the root's env file nor --dir's config by itself.
+						{
+							...fileEnv,
+							...set,
+							...(localKey && { OPENAI_API_KEY: "local" }),
+							ORCA_REPO: root,
+						},
 					);
 					const n = (x: number) => x.toLocaleString("en-US");
 					say(
