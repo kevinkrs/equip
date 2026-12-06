@@ -6,7 +6,7 @@ dist
 .env.*
 !.env.example
 .bench
-.claude/worktrees
+.claude/
 .DS_Store
 *.jsonl
 PRODUCT.md
