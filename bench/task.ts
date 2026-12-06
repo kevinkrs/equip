@@ -78,22 +78,30 @@ const isTestPath = (path: string) =>
 	/\.(test|spec)\.[cm]?[jt]sx?$|\.snap$/.test(path) ||
 	/(^|\/)(__tests__|__snapshots__|__mocks__)\//.test(path);
 
+const isBinary = (text: string) =>
+	/^(GIT binary patch|Binary files .* differ)$/m.test(text);
+const isE2eSnapshot = (path: string) =>
+	path.includes("/e2e/") && path.includes("-snapshots/");
+
 export const filesOf = (diff: string) =>
 	diff
 		.split(/^(?=diff --git )/m)
-		// gh's PR diff has no full binary index, so a binary section can't apply; only unit tests run, which never need one.
-		.filter(
-			(text) =>
-				text && !/^(GIT binary patch|Binary files .* differ)$/m.test(text),
-		)
+		.filter(Boolean)
 		.map((text) => ({
 			path: text.match(/^diff --git a\/\S+ b\/(\S+)/)?.[1] ?? "",
 			text,
-		}));
+		}))
+		// gh's PR diff has no full binary index, so a binary section can't apply; e2e snapshots never run here.
+		.filter((f) => !(isBinary(f.text) && isE2eSnapshot(f.path)));
 
 /** Splits a unified git diff into the source part (gold patch) and the test part. */
-export const splitPatch = (diff: string) => {
+export const splitPatch = (diff: string, pr?: string) => {
 	const files = filesOf(diff);
+	const binary = files.find((f) => isBinary(f.text));
+	if (binary)
+		throw new Error(
+			`#${pr}: binary file ${binary.path} can't be imported from the PR diff`,
+		);
 	const pick = (wantTest: boolean) =>
 		files
 			.filter((f) => isTestPath(f.path) === wantTest)

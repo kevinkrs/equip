@@ -118,15 +118,31 @@ test("snapshots and mocks go into the test patch", () => {
 	});
 });
 
-test("binary file sections are dropped from both patches", () => {
+const binaryDiff = (path: string, body: string) =>
+	`diff --git a/${path} b/${path}\nindex 1..2 100644\n${body}`;
+
+test("binary e2e snapshots are dropped from both patches", () => {
 	const src = fileDiff("packages/desktop-client/src/a.ts");
-	const png = (name: string, body: string) =>
-		`diff --git a/e2e/${name}.png b/e2e/${name}.png\nindex 1..2 100644\n${body}`;
-	const gitBinary = png("a", "GIT binary patch\nliteral 5\nabcde\n");
-	const differ = png("b", "Binary files a/e2e/b.png and b/e2e/b.png differ\n");
+	const dir = "packages/desktop-client/e2e/a.test.ts-snapshots";
+	const gitBinary = binaryDiff(
+		`${dir}/a.png`,
+		"GIT binary patch\nliteral 5\nabcde\n",
+	);
+	const differ = binaryDiff(
+		`${dir}/b.png`,
+		`Binary files a/${dir}/b.png and b/${dir}/b.png differ\n`,
+	);
 	assert.deepStrictEqual(splitPatch(src + gitBinary + differ), {
 		source: src,
 		test: "",
+	});
+});
+
+test("any other binary file fails the split with its path", () => {
+	const path = "packages/loot-core/src/mocks/files/data.xlsx";
+	const xlsx = binaryDiff(path, "GIT binary patch\nliteral 5\nabcde\n");
+	assert.throws(() => splitPatch(fileDiff("src/a.ts") + xlsx, "9481"), {
+		message: `#9481: binary file ${path} can't be imported from the PR diff`,
 	});
 });
 
