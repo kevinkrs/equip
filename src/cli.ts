@@ -5,13 +5,28 @@ import { parseArgs } from "node:util";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
 
 // Runs from inside the project a ticket lands in, as orca after bun link, or as bun <this repo>/src/cli.ts:
+//   orca init [flags]                            set up orca.config.json and .env, asking, or from flags with --yes
 //   orca profile                                 build or refresh the project profile
 //   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project, optionally writing the setup to a file
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
 // With VITE_CONVEX_URL set, the result also shows in the web app.
 const usage =
-	"Usage: orca profile | orca triage [--] <ticket link or text> [--out <file>]";
-const { config } = await import("./lib/settings");
+	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>]";
+// init comes first: it must run without loading the team file it is about to write.
+if (process.argv[2] === "init") {
+	const { runInit } = await import("./lib/init-run");
+	process.exitCode = await runInit(process.argv.slice(3), {
+		cwd: process.cwd(),
+		env: process.env,
+		io: {
+			input: process.stdin,
+			out: process.stdout,
+			err: process.stderr,
+			isTTY: !!(process.stdin.isTTY && process.stdout.isTTY),
+		},
+	});
+	process.exit();
+}
 const args = (() => {
 	try {
 		return parseArgs({
@@ -28,11 +43,13 @@ const [command, ...rest] = args?.positionals ?? [];
 const out = args?.values.out;
 
 if (command === "profile" && !rest.length && out === undefined) {
+	const { config } = await import("./lib/settings");
 	const p = await writeProfile(config.repo);
 	console.log(
 		`Wrote ${resolve(config.repo, PROFILE_PATH)}: ${p.name}, ${p.files} files, ${p.areas.length} areas, ${p.tests.files} test files.`,
 	);
 } else if (command === "triage" && rest.length && out !== "") {
+	const { config } = await import("./lib/settings");
 	const { triage } = await import("./lib/agent");
 	const { recordTriage } = await import("./lib/store");
 	const { flushTracing } = await import("./lib/tracing");

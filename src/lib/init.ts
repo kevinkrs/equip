@@ -102,8 +102,11 @@ function updateEnv(
 			keys.push(k);
 		}
 	}
-	if (localKey && at("OPENAI_API_KEY").i === -1) {
-		lines.push("OPENAI_API_KEY=local");
+	// An empty value, as copied from .env.example, counts as missing.
+	const key = at("OPENAI_API_KEY");
+	if (localKey && !key.value) {
+		if (key.i === -1) lines.push("OPENAI_API_KEY=local");
+		else lines[key.i] = `${key.prefix}OPENAI_API_KEY=local`;
 		keys.push("OPENAI_API_KEY");
 		changes.push(
 			"adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
@@ -132,9 +135,21 @@ function refuseLink(path: string, name: string, what: string) {
 }
 
 // Everything init would write, in memory; nothing touches the disk until writeFiles.
-export function planFiles(root: string, a: Answers, envFile = ENV_FILE) {
+// replace: the current orca.config.json could not be read, and --force replaces it.
+export function planFiles(
+	root: string,
+	a: Answers,
+	replace = false,
+	envFile = ENV_FILE,
+) {
 	const configPath = join(root, CONFIG_FILE);
-	const before = read(configPath);
+	if (replace && statSync(configPath, { throwIfNoEntry: false })?.isDirectory())
+		throw new Refusal(
+			`failed  ${CONFIG_FILE} is a directory, so ${NAME} init won't replace it.\nMove it away, then run ${NAME} init again.`,
+		);
+	// A file --force replaces is never read: it may be unreadable.
+	const existed = existsSync(configPath);
+	const before = replace ? undefined : read(configPath);
 	const old: TeamConfig | undefined =
 		before === undefined ? undefined : JSON.parse(before);
 	const config = {
@@ -188,7 +203,8 @@ export function planFiles(root: string, a: Answers, envFile = ENV_FILE) {
 				: undefined,
 		config: {
 			path: configPath,
-			exists: old !== undefined,
+			exists: existed,
+			replaced: replace && existed,
 			write,
 			value: config,
 			text: `${JSON.stringify(config, null, 2)}\n`,
@@ -223,9 +239,14 @@ export function summary(
 	const c = p.config.value;
 	const t = c.tracing;
 	const out = [`Ready to write in ${p.root}`, ""];
-	if (!p.config.exists)
+	if (!p.config.exists || p.config.replaced)
 		out.push(
-			file(CONFIG_FILE, "new, commit this"),
+			file(
+				CONFIG_FILE,
+				p.config.replaced
+					? "replaced (the old file could not be read)"
+					: "new, commit this",
+			),
 			row(
 				"providers",
 				c.providers

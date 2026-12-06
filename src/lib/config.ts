@@ -78,6 +78,10 @@ export type TeamConfig = z.output<typeof TeamConfig>;
 export const teamConfigJsonSchema = () =>
 	`${JSON.stringify(z.toJSONSchema(TeamConfig, { io: "input" }), null, 2)}\n`;
 
+// The base URL LangChain's openai provider uses: OPENAI_API_BASE first, then OPENAI_BASE_URL.
+export const openaiBase = (env: Record<string, string | undefined>) =>
+	(env.OPENAI_API_BASE || env.OPENAI_BASE_URL)?.trim() || undefined;
+
 export function repoRoot(
 	env: Record<string, string | undefined>,
 	cwd = process.cwd(),
@@ -210,7 +214,7 @@ export function readConfig(
 			[agentModel, ...Object.values(models)].some((id) =>
 				id.startsWith("openai:"),
 			) &&
-			!(env.OPENAI_API_BASE || env.OPENAI_BASE_URL)?.trim()
+			!openaiBase(env)
 		)
 			throw say(
 				"providers lists openai-compatible but not openai, so OPENAI_BASE_URL must be set",

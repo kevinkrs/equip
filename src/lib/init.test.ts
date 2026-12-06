@@ -28,7 +28,8 @@ import {
 
 // The sandbox the tests may run in refuses any file named .env, so they use another name.
 const E = "fixture.env";
-const planFiles = (root: string, a: Answers) => planFilesAt(root, a, E);
+const planFiles = (root: string, a: Answers, replace = false) =>
+	planFilesAt(root, a, replace, E);
 const envTracked = (root: string) => envTrackedAt(root, E);
 
 const gitRepo = () => {
@@ -356,6 +357,23 @@ test("the file exporter's trace path goes into .gitignore with .env, skipping wh
 		answers({ tracing: { enabled: true, exporter: "file" } }),
 	);
 	assert.equal(again.gitignore, undefined);
+});
+
+test("an empty OPENAI_API_KEY= line counts as missing and gets the placeholder", () => {
+	const root = gitRepo();
+	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeFileSync(join(root, E), "A=1\nOPENAI_API_KEY=\nB=2\n", {
+		mode: 0o600,
+	});
+	const p = planFiles(
+		root,
+		answers({ providers: ["openai-compatible"], localKey: true }),
+	);
+	writeFiles(p);
+	assert.equal(
+		readFileSync(join(root, E), "utf8"),
+		"A=1\nOPENAI_API_KEY=local\nB=2\n",
+	);
 });
 
 test("the env file is .env unless a caller names another", () => {
