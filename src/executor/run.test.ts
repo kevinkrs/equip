@@ -9,7 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { models, pkg, setupOf } from "./fixtures";
 import { runStages } from "./run";
@@ -236,4 +236,18 @@ test("an error during the run leaves run.json failed with the error", () => {
 	const record = JSON.parse(f.read(f.runDir, "run.json"));
 	assert.equal(record.status, "failed");
 	assert.match(record.error, /git/);
+});
+
+test("the config root is removed after an ok run and after a failed one", () => {
+	const configRoot = (f: ReturnType<typeof fixture>) =>
+		dirname(
+			f.read(f.log, "work-1.env").match(/^CLAUDE_CONFIG_DIR=(.*)$/m)?.[1] ?? "",
+		);
+	const ok = fixture();
+	ok.run();
+	assert.ok(!existsSync(configRoot(ok)));
+	const failed = fixture();
+	failed.as("work-1", "rm -rf .git\n");
+	assert.throws(() => failed.run());
+	assert.ok(!existsSync(configRoot(failed)));
 });
