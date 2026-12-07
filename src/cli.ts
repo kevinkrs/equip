@@ -64,7 +64,9 @@ if (command === "profile" && !rest.length && out === undefined) {
 	const run = () => triage(input, config.repo);
 	const url = process.env.ORCA_CONVEX_URL;
 	try {
-		const t = await (url ? recordTriage(url, input, run) : run());
+		const t = await (url
+			? recordTriage(url, input, run, (m) => console.error(m))
+			: run());
 		const json = JSON.stringify(t, null, 2);
 		console.log(json);
 		// The setup is already on stdout, so a failed write is not a failed triage.
