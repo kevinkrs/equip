@@ -50,6 +50,32 @@ for (const out of [["--out=x.json"], ["--out", "x.json"]])
 		assert.match(r.stderr, /No mock Asana task/);
 	});
 
+// bun loads the project's own .env (a Convex app, say): its VITE_CONVEX_URL is not Orca's and must not be written to.
+test("the project's VITE_CONVEX_URL is ignored", () => {
+	const r = run(
+		mkdtempSync(join(tmpdir(), "cli-")),
+		{ VITE_CONVEX_URL: "http://127.0.0.1:9" },
+		"triage",
+		"https://app.asana.com/0/0/9999",
+	);
+	assert.equal(r.status, 1);
+	assert.equal(r.stderr, "Triage failed: No mock Asana task with id 9999\n");
+});
+
+test("an unreachable ORCA_CONVEX_URL is a warning, not the triage's failure", () => {
+	const r = run(
+		mkdtempSync(join(tmpdir(), "cli-")),
+		{ ORCA_CONVEX_URL: "http://127.0.0.1:9" },
+		"triage",
+		"https://app.asana.com/0/0/9999",
+	);
+	assert.equal(r.status, 1);
+	assert.match(
+		r.stderr,
+		/^warning {2}Could not record the triage in Convex at http:\/\/127\.0\.0\.1:9: .*\nTriage failed: No mock Asana task with id 9999\n$/,
+	);
+});
+
 test("ticket text starting with - is read after --", () => {
 	const r = cli("triage", "--", "- https://app.asana.com/0/0/9999");
 	assert.doesNotMatch(r.stderr, /Usage:/);

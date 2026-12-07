@@ -47,7 +47,7 @@ orca triage "<link or text>" --out=setup.json # also write the setup to a file
 - **`orca init`** asks for the providers, checks each key with `GET /v1/models` (no paid call), then the triage model, the tier models and tracing. It writes nothing before you confirm the summary: `orca.config.json` at the git root (or `--dir`), the keys you typed, a base URL and a personal OTLP endpoint into `.env` (mode 600, other lines kept, `.env` added to `.gitignore`), and the project profile. A key already in your environment is not copied. At the end it offers a sample triage, the only step that calls a model (once, default No). For CI: `orca init --yes`, with `--provider`, `--base-url`, `--triage-model`, `--tier light=<id>`, `--tracing`, `--skip-checks`, `--force` and `--quiet`; keys come only from the environment. Exit codes: 0 written or up to date, 1 a failed check with `--yes` or a failed write, 2 a usage error or a question without a terminal, 130 Ctrl+C.
 - **The project profile** is a plain scan of the repository, no model call: stack, package manager, dependencies, areas with their file and test counts, test commands, and agent docs such as `AGENTS.md` or `CLAUDE.md`. It is stored at the project's git root as `.orca/profile.json`, built on the first triage if missing, and meant to be committed so the team reuses it.
 - **Settings** come from the team's `orca.config.json` at the project's git root and the personal `.env` in the working directory (see Configuration). `ORCA_REPO` points at another directory if needed.
-- **The web app** shows every triage on its canvas and can start one. A triage started on the canvas runs against the git root of the directory the dev server runs from, or `ORCA_REPO`. With `VITE_CONVEX_URL` set, each triage from the CLI also appears on the canvas.
+- **The web app** shows every triage on its canvas and can start one. A triage started on the canvas runs against the git root of the directory the dev server runs from, or `ORCA_REPO`. With `ORCA_CONVEX_URL` set, each triage from the CLI also appears on the canvas. The CLI never reads `VITE_CONVEX_URL`, which in a project's own `.env` belongs to that project's app.
 - **Per work package,** the triage estimates the files it changes, the areas it likely touches, and the hours a developer would need. These are the signals the research finds best at predicting agent success. They are recorded and not used by the rules.
 
 ## Output
@@ -109,7 +109,8 @@ A personal endpoint or trace file the team turns off gets one note on stderr, e.
 | `OTEL_EXPORTER_OTLP_HEADERS` | | Headers for the OTLP backend, e.g. its API key, as `key=value` pairs | none |
 | `OTEL_SERVICE_NAME` | | The service name on every span | `orca` |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | | Milliseconds one export may take, retries included. The CLI waits for the export before it exits, so this caps the wait when the backend is down; the web app does not wait | `10000` |
-| `VITE_CONVEX_URL` | | Where the triaged tickets are stored | none; optional for the CLI, needed by the web app |
+| `VITE_CONVEX_URL` | | Where the web app stores triaged tickets | none; needed by the web app |
+| `ORCA_CONVEX_URL` | | Where the CLI records its triages for the canvas. If Convex can't be reached, the CLI warns and still prints the setup | none; the CLI records nothing |
 
 Rules pick a tier, not a model, so a team on another provider, or a mix of providers, only changes the tier settings. The web search is Anthropic's hosted tool and is switched off automatically when the triage model is not an `anthropic:` model.
 

@@ -10,7 +10,7 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project, optionally writing the setup to a file
 //   orca run <setup.json> --record-root <dir>   run a setup's stages with claude from PATH and print the run record
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
-// With VITE_CONVEX_URL set, the result also shows in the web app.
+// With ORCA_CONVEX_URL set, the result also shows in the web app. Not VITE_CONVEX_URL: that is the project's own app.
 const usage =
 	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] | orca run <setup.json> --record-root <dir> [--run-id <id>] [--tier-only]";
 // init comes first: it must run without loading the team file it is about to write.
@@ -62,7 +62,7 @@ if (command === "profile" && !rest.length && out === undefined) {
 	const { flushTracing } = await import("./lib/tracing");
 	const input = rest.join(" ");
 	const run = () => triage(input, config.repo);
-	const url = process.env.VITE_CONVEX_URL;
+	const url = process.env.ORCA_CONVEX_URL;
 	try {
 		const t = await (url ? recordTriage(url, input, run) : run());
 		const json = JSON.stringify(t, null, 2);
