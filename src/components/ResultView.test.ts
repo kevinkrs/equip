@@ -4,9 +4,11 @@ import { applyRuleset } from "../lib/agent";
 import type { Assessment } from "../lib/setup";
 import {
 	driverRows,
+	isCompact,
 	lighterText,
 	resolveSelection,
 	rulesByStage,
+	ticketLink,
 } from "./ResultView";
 
 const pkg = (id: string, complexity: number, dependsOn: string[] = []) => ({
@@ -107,4 +109,39 @@ test("the lighter text follows the score, not the target list", () => {
 		}),
 		"Hardness 1 is the lowest level.",
 	);
+});
+
+test("only an https ticket link is offered", () => {
+	const ticket = (url?: string) => ({
+		source: "asana",
+		title: "t",
+		text: "t",
+		url,
+	});
+	assert.strictEqual(
+		ticketLink(ticket("https://app.asana.com/0/0/1")),
+		"https://app.asana.com/0/0/1",
+	);
+	assert.strictEqual(ticketLink(ticket("javascript:alert(1)")), undefined);
+	assert.strictEqual(
+		ticketLink(ticket("http://app.asana.com/0/0/1")),
+		undefined,
+	);
+	assert.strictEqual(ticketLink(ticket()), undefined);
+});
+
+test("a setup of one or two agents is compact, three or more is not", () => {
+	assert.strictEqual(isCompact(plan(2, [pkg("a", 2)])), true);
+	// v6: clarify first, one worker, one reviewer.
+	const three = applyRuleset({
+		risk: { score: 5, reason: "r" },
+		clarity: { score: 1, reason: "c" },
+		sensitive: [],
+		packages: [pkg("a", 3)],
+	});
+	assert.strictEqual(
+		three.setup.steps.reduce((n, s) => n + s.agents.length, 0),
+		3,
+	);
+	assert.strictEqual(isCompact(three), false);
 });
