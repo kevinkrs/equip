@@ -229,26 +229,26 @@ test("every agent has a unique id, the rule that placed it, and package ids", ()
 // Ruleset v7: the complex branch. P's last slot is the package's humanHours.
 const triggers: [string, Assessment, boolean][] = [
 	[
-		"15.5 h across 2 areas is simple",
+		"29.5 h across 2 areas is simple",
 		a(2, 4, [
-			["a", "backend", 3, [], 8],
-			["b", "data", 3, [], 7.5],
+			["a", "backend", 3, [], 15],
+			["b", "data", 3, [], 14.5],
 		]),
 		false,
 	],
 	[
-		"16 h across 2 areas is complex",
+		"30 h across 2 areas is complex",
 		a(2, 4, [
-			["a", "backend", 3, [], 8],
-			["b", "data", 3, [], 8],
+			["a", "backend", 3, [], 15],
+			["b", "data", 3, [], 15],
 		]),
 		true,
 	],
 	[
-		"16 h in 1 area is simple",
+		"30 h in 1 area is simple",
 		a(2, 4, [
-			["a", "backend", 3, [], 8],
-			["b", "backend", 3, [], 8],
+			["a", "backend", 3, [], 15],
+			["b", "backend", 3, [], 15],
 		]),
 		false,
 	],
@@ -291,24 +291,24 @@ test("the complex decision names the numbers of each trigger that holds", () => 
 			4,
 			4,
 			[
-				["pay", "backend", 4, [], 10],
-				["ui", "frontend", 2, [], 6],
+				["pay", "backend", 4, [], 20],
+				["ui", "frontend", 2, [], 10],
 			],
 			["money"],
 		),
 	).decisions.find((d) => d.rule === "K-complex");
 	assert.equal(
 		both?.because,
-		"the packages add up to 16 h across 2 areas, and a package is complexity 4/5 at risk 4/5 and a mistake could damage money",
+		"the packages add up to 30 h across 2 areas, and a package is complexity 4/5 at risk 4/5 and a mistake could damage money",
 	);
-	assert.match(both?.lighterIf ?? "", /under 16 h/);
+	assert.match(both?.lighterIf ?? "", /under 30 h/);
 	const size = applyRuleset(
 		a(2, 4, [
-			["a", "backend", 3, [], 8],
-			["b", "data", 3, [], 8],
+			["a", "backend", 3, [], 15],
+			["b", "data", 3, [], 15],
 		]),
 	).decisions.find((d) => d.rule === "K-complex");
-	assert.equal(size?.because, "the packages add up to 16 h across 2 areas");
+	assert.equal(size?.because, "the packages add up to 30 h across 2 areas");
 });
 
 test("a complex ticket runs clarify, design, work, review, design review, each new step a strong reviewer on its packages", () => {
@@ -365,8 +365,8 @@ test("a complex ticket runs clarify, design, work, review, design review, each n
 
 test("K1 adds the design stop only when money or auth is flagged, for the complexity-4 packages", () => {
 	const big: P[] = [
-		["api", "backend", 4, [], 10],
-		["db", "data", 2, [], 8],
+		["api", "backend", 4, [], 20],
+		["db", "data", 2, [], 10],
 	];
 	assert.equal(stepOf(applyRuleset(a(2, 4, big)), "design"), undefined);
 	assert.equal(
@@ -380,8 +380,8 @@ test("K1 adds the design stop only when money or auth is flagged, for the comple
 		);
 	// Money on a complex ticket without a complexity-4 package leaves nothing to design.
 	const flat: P[] = [
-		["api", "backend", 3, [], 10],
-		["db", "data", 2, [], 8],
+		["api", "backend", 3, [], 20],
+		["db", "data", 2, [], 10],
 	];
 	assert.equal(
 		stepOf(applyRuleset(a(2, 4, flat, ["money"])), "design"),
@@ -391,8 +391,8 @@ test("K1 adds the design stop only when money or auth is flagged, for the comple
 
 test("K4 reviews the complexity-4 packages, or all of them on money, auth or personal data, but not production data", () => {
 	const big: P[] = [
-		["api", "backend", 4, [], 10],
-		["db", "data", 2, [], 8],
+		["api", "backend", 4, [], 20],
+		["db", "data", 2, [], 10],
 	];
 	const review = (s: Assessment["sensitive"]) => {
 		const agent = stepOf(applyRuleset(a(2, 4, big, s)), "review");
@@ -406,8 +406,8 @@ test("K4 reviews the complexity-4 packages, or all of them on money, auth or per
 
 test("K4 falls back to v6's review rule when no package qualifies", () => {
 	const small: P[] = [
-		["api", "backend", 3, [], 10],
-		["db", "data", 2, [], 8],
+		["api", "backend", 3, [], 20],
+		["db", "data", 2, [], 10],
 	];
 	const risk4 = applyRuleset(a(4, 4, small));
 	assert.equal(stepOf(risk4, "review")?.rule, "V2-single-review");
@@ -422,9 +422,9 @@ test("K4 falls back to v6's review rule when no package qualifies", () => {
 test("K3 reviews the design of the frontend packages only", () => {
 	const plan = applyRuleset(
 		a(2, 4, [
-			["api", "backend", 3, [], 6],
-			["form", "frontend", 2, [], 5],
-			["list", "frontend", 2, [], 5],
+			["api", "backend", 3, [], 10],
+			["form", "frontend", 2, [], 10],
+			["list", "frontend", 2, [], 10],
 		]),
 	);
 	assert.deepEqual(stepOf(plan, "design-review")?.packages, ["form", "list"]);

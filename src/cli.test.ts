@@ -671,7 +671,7 @@ test("triage names each step on stderr as it starts, then the time; --quiet keep
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(
 		r.stderr,
-		/^Reading project profile…\nAssessing with .+…\nApplying ruleset v\d+…\nDone in \d+\.\d s\nSetup saved: .+\nNext: orca run\n$/,
+		/^Reading project profile…\nAssessing with .+…\nApplying ruleset v\d+(\.\d+)?…\nDone in \d+\.\d s\nSetup saved: .+\nNext: orca run\n$/,
 	);
 	r = await triageCli("shop", {}, "--quiet");
 	assert.equal(r.status, 0, r.stderr);

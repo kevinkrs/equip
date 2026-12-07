@@ -11,7 +11,7 @@ flowchart TD
     subgraph T [triage: one OpenTelemetry trace]
         F[fetch_asana_ticket<br/>tool: the task's name and description]
         S[assess_ticket<br/>deep agent, may search the web:<br/>risk and clarity 1 to 5, what a mistake could damage,<br/>work packages with complexity and dependencies]
-        R{apply_ruleset v7<br/>tool: fixed rules, every decision records<br/>its rule, its reason and what would make it lighter}
+        R{apply_ruleset v7.1<br/>tool: fixed rules, every decision records<br/>its rule, its reason and what would make it lighter}
         F --> S --> R
     end
 
@@ -23,7 +23,7 @@ flowchart TD
     X --> C[Clarify<br/>C1 standard tier: clarity 2 or less]
     C --> W[Work, one worker that also runs typecheck, lint<br/>and the touched tests, and adds tests for new behaviour<br/>S1 light tier: risk 2 or less and every package complexity 2 or less<br/>S2 standard tier: otherwise]
     W --> V[Review, risk 4+ only<br/>V2 one standard-tier review: risk 4<br/>V1 strong-tier review loop: risk 5<br/>money, auth or personal data add a security check to that review]
-    X --> K[Complex ticket only: 16+ h across 2+ areas,<br/>or complexity 4+ on money or auth at risk 4+<br/>K1 strong design stop before the work: complexity 4+ on money or auth<br/>K4 strong review instead of V1/V2: complexity 4+, or all on money, auth or personal data<br/>K3 strong design review: frontend packages]
+    X --> K[Complex ticket only: 30+ h across 2+ areas,<br/>or complexity 4+ on money or auth at risk 4+<br/>K1 strong design stop before the work: complexity 4+ on money or auth<br/>K4 strong review instead of V1/V2: complexity 4+, or all on money, auth or personal data<br/>K3 strong design review: frontend packages]
 
     V --> OUT[Output: hardness 1 to 5 with its drivers,<br/>the setup as steps and agents, the decisions]
     OUT --> M[(orca.* attributes on the triage span<br/>hardness, pattern, setup, rules,<br/>workers per model, reviewers, risk, clarity)]

@@ -43,7 +43,7 @@ function wavesOf(packages: Package[]): Package[][] {
 
 // The model only assesses. The setup comes from these rules, so it can never deviate from them,
 // and every decision records the rule, its reason and what would make the setup lighter.
-export const RULESET_VERSION = "7";
+export const RULESET_VERSION = "7.1";
 export function applyRuleset(
 	{ risk, clarity, sensitive, packages }: Assessment,
 	models: Record<Tier, string> = config.models,
@@ -87,7 +87,7 @@ export function applyRuleset(
 	const hours = packages.reduce((n, p) => n + p.humanHours, 0);
 	const areas = new Set(packages.map((p) => p.area)).size;
 	const moneyOrAuth = sensitive.filter((x) => x === "money" || x === "auth");
-	const bySize = hours >= 16 && areas >= 2;
+	const bySize = hours >= 30 && areas >= 2;
 	const byRisk = hardest >= 4 && moneyOrAuth.length > 0 && risk.score >= 4;
 	const complex = bySize || byRisk;
 	const strong = modelName(models.strong);
@@ -105,7 +105,7 @@ export function applyRuleset(
 			]
 				.filter(Boolean)
 				.join(", and "),
-			"under 16 h or one area, and no complexity-4 package on money or auth at risk 4+, keeps the simple setup",
+			"under 30 h or one area, and no complexity-4 package on money or auth at risk 4+, keeps the simple setup",
 		);
 
 	if (clarity.score <= 2)
