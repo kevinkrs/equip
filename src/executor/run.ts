@@ -105,7 +105,7 @@ const readRegular = (file: string) => {
 };
 
 // Agent output can carry escape sequences (a prompt-injected command, say); none reach the terminal.
-export const isControl = (c: string) => {
+const isControl = (c: string) => {
 	const n = c.charCodeAt(0);
 	return n < 0x20 || (n >= 0x7f && n < 0xa0);
 };

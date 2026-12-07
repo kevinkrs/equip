@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { models, parallelOf, pkg, setupOf } from "./fixtures";
-import { isControl, runStages } from "./run";
+import { runStages } from "./run";
 
 // A fake `claude -p`: it logs what it saw per agent, runs <agent>.sh from its log dir when present
 // (to fail, print bad JSON or tamper), else edits the repo and prints a canned -p JSON.
@@ -707,7 +707,28 @@ test("progress lines carry no terminal control characters and no heredoc body", 
 	const lines: string[] = [];
 	await f.run({ progress: (l) => lines.push(l) });
 	const all = lines.join("\n");
-	assert.ok(!lines.some((l) => [...l].some(isControl)), JSON.stringify(all));
+	// C0 and C1 control characters, ESC (0x1b) among them, checked independently of run.ts.
+	const control = (c: string) => {
+		const n = c.charCodeAt(0);
+		return n <= 0x1f || (n >= 0x7f && n <= 0x9f);
+	};
+	assert.ok(!lines.some((l) => [...l].some(control)), JSON.stringify(all));
 	assert.ok(!all.includes("SECRET"));
 	assert.ok(lines.includes("work-1  Bash cat > src/config.ts"), all);
+});
+
+test("a process that dies by a signal keeps its last stderr and result line", async () => {
+	const f = fixture();
+	f.as(
+		"work-1",
+		`printf '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"r","total_cost_usd":0.2}\\n'\nfor i in $(seq 1 2000); do echo "line $i of the crash report" >&2; done\nkill -ABRT $$\n`,
+	);
+	const [row] = (await f.run()).rows;
+	assert.equal(row.status, "failed");
+	assert.match(row.error ?? "", /SIGABRT/);
+	assert.equal(row.cost_usd, 0.2);
+	assert.match(
+		f.read(f.runDir, "stages", "work-1.err"),
+		/line 2000 of the crash report\n$/,
+	);
 });
