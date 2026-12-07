@@ -313,51 +313,6 @@
 					"humanHours": 3.5
 				}
 			]
-		},
-		"v6": {
-			"setup": {
-				"pattern": "pipeline",
-				"summary": "1 claude-sonnet-5-5 worker",
-				"waves": 4,
-				"steps": [
-					{
-						"stage": "work",
-						"label": "Work",
-						"agents": [
-							{
-								"id": "work-1",
-								"rule": "S2-standard-worker",
-								"role": "worker",
-								"tier": "standard",
-								"model": "anthropic:claude-sonnet-5-5",
-								"title": "5 packages in order",
-								"does": "Extend TagMultiAutocomplete (tags, inputProps, embedded, order-preserving value) (frontend), then Tag split grouping in report data (exact tag-set buckets, drill-down, scope filter) (backend), then TagScopeSelector component with popover, Apply and change detection (frontend), then Add Tag split option to custom report UI, persistence, stale-tag warning (frontend), then Unit tests and release note (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
-								"because": "risk is 2/5 and the hardest package is 4/5",
-								"packages": [
-									"tag-multi-autocomplete",
-									"tag-grouping-data",
-									"tag-scope-selector",
-									"report-ui-integration",
-									"tests-release-note"
-								]
-							}
-						]
-					}
-				]
-			},
-			"decisions": [
-				{
-					"rule": "P2-pipeline",
-					"decision": "One agent works through the packages in order",
-					"because": "one agent keeps the context across the packages"
-				},
-				{
-					"rule": "S2-standard-worker",
-					"decision": "claude-sonnet-5-5 does the work",
-					"because": "risk is 2/5 and the hardest package is 4/5",
-					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
-				}
-			]
 		}
 	},
 	{
