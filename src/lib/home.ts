@@ -76,7 +76,7 @@ const readSetupFile = (path: string) => {
 	}
 };
 
-// Saved files never change, so each is parsed once per process; null marks one that doesn't parse.
+// Saved files never change, so each parsed setup is cached once per process; a file that fails to parse is read again on the next poll.
 const listed = new Map<string, { title: string; score: number }>();
 
 // The UI's list: the repo's saved setups that parse, newest first, by file name without .json.
@@ -85,7 +85,6 @@ export function listSetups(repo: string, home = homedir()) {
 	return savedFiles(dir).flatMap((f) => {
 		const path = join(dir, f);
 		if (!listed.has(path)) {
-			// Only parsed setups are cached: a file caught mid-write is read again on the next poll.
 			const setup = readSetupFile(path);
 			if (setup)
 				listed.set(path, {
