@@ -97,19 +97,23 @@ if (
 	const say = quiet ? undefined : (line: string) => console.error(line);
 	const began = Date.now();
 	let saved: string | undefined;
-	let printed = false;
+	let next = "orca run";
 	try {
 		const t = await triage(input, config.repo, undefined, say);
 		say?.(`Done in ${((Date.now() - began) / 1000).toFixed(1)} s`);
 		const json = JSON.stringify(t, null, 2);
 		if (handoff) {
-			const { handoffCommand } = await import("./executor/handoff");
+			const { handoffCommand, needsPlugin } = await import(
+				"./executor/handoff"
+			);
 			try {
 				console.log(handoffCommand(t));
-				printed = true;
+				next = "run the command above in a terminal at your repo root";
 			} catch (e) {
 				console.error(`No handoff: ${e instanceof Error ? e.message : e}`);
 				process.exitCode = 1;
+				// orca run would skip the design OK.
+				if (needsPlugin(t)) next = "/orca";
 			}
 		} else console.log(json);
 		// The setup is printed (or, with --handoff, saved below), so a failed copy is not a failed triage.
@@ -137,10 +141,7 @@ if (
 		await flushTracing();
 	}
 	// Last on stderr, after any tracing warning: the setup just saved is the repo's newest.
-	if (saved)
-		console.error(
-			`Setup saved: ${saved}\nNext: ${printed ? "run the command above in a terminal at your repo root" : "orca run"}`,
-		);
+	if (saved) console.error(`Setup saved: ${saved}\nNext: ${next}`);
 } else {
 	console.error(usage);
 	process.exitCode = 2;

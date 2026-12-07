@@ -441,30 +441,38 @@ test("orca run without any saved setup says to triage first", () => {
 	assert.match(r.stderr, /No setups in .* yet\. Run orca triage first\./);
 });
 
+const typo = {
+	risk: { score: 1, reason: "copy" },
+	clarity: { score: 5, reason: "exact" },
+	sensitive: [] as string[],
+	packages: [
+		{
+			id: "typo",
+			name: "Fix typo",
+			area: "frontend",
+			complexity: 1,
+			reason: "one string",
+			dependsOn: [] as string[],
+			files: 1,
+			paths: [] as string[],
+			humanHours: 0.1,
+		},
+	],
+};
+
 // orca triage in a fresh git repo against a fake Anthropic API that answers one small assessment.
-const triageCli = async (
+const triageCli = (
+	dirName: string,
+	env: Record<string, string>,
+	...args: string[]
+) => triageWith(typo, dirName, env, ...args);
+
+const triageWith = async (
+	assessment: typeof typo,
 	dirName: string,
 	env: Record<string, string>,
 	...args: string[]
 ) => {
-	const assessment = {
-		risk: { score: 1, reason: "copy" },
-		clarity: { score: 5, reason: "exact" },
-		sensitive: [],
-		packages: [
-			{
-				id: "typo",
-				name: "Fix typo",
-				area: "frontend",
-				complexity: 1,
-				reason: "one string",
-				dependsOn: [],
-				files: 1,
-				paths: [],
-				humanHours: 0.1,
-			},
-		],
-	};
 	const server = createServer((_req, res) => {
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end(
@@ -628,6 +636,30 @@ test("a setup the handoff refuses says why and points to orca run, not to a comm
 	assert.equal(r.stdout, "");
 	assert.match(r.stderr, /No handoff: .*Anthropic models only/);
 	assert.match(r.stderr, /Setup saved: .+\nNext: orca run\n$/);
+});
+
+test("a complex setup the handoff refuses points to /orca, because orca run skips the design OK", async () => {
+	const pay = {
+		...typo.packages[0],
+		id: "pay",
+		area: "backend",
+		complexity: 4,
+	};
+	const r = await triageWith(
+		{
+			...typo,
+			risk: { score: 4, reason: "money" },
+			sensitive: ["money"],
+			packages: [pay],
+		},
+		"shop",
+		{},
+		"--handoff",
+	);
+	assert.equal(r.status, 1, r.stderr);
+	assert.equal(r.stdout, "");
+	assert.match(r.stderr, /No handoff: This setup has a design stop/);
+	assert.match(r.stderr, /Setup saved: .+\nNext: \/orca\n$/);
 });
 
 test("a blank ticket prints the usage instead of a paid triage", () => {
