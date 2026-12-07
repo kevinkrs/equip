@@ -456,6 +456,8 @@ test("orca run without any saved setup says to triage first", () => {
 });
 
 // orca triage in a fresh git repo against a fake Anthropic API that answers one small assessment.
+// A ticket of - comes from stdin; this one would run commands if it reached a shell.
+const STDIN_TICKET = "Fix the typo $(touch pwned) `touch pwned2`";
 const triageCli = async (
 	dirName: string,
 	env: Record<string, string>,
@@ -513,7 +515,7 @@ const triageCli = async (
 				[
 					new URL("cli.ts", import.meta.url).pathname,
 					"triage",
-					"Fix the typo",
+					...(args[0] === "-" ? [] : ["Fix the typo"]),
 					...args,
 				],
 				{
@@ -527,6 +529,7 @@ const triageCli = async (
 					},
 				},
 			);
+			child.stdin.end(args[0] === "-" ? STDIN_TICKET : "");
 			let stdout = "";
 			let stderr = "";
 			child.stdout.on("data", (d) => (stdout += d));
@@ -642,4 +645,32 @@ test("a setup the handoff refuses says why and points to orca run, not to a comm
 	assert.equal(r.stdout, "");
 	assert.match(r.stderr, /No handoff: .*Anthropic models only/);
 	assert.match(r.stderr, /Setup saved: .+\nNext: orca run\n$/);
+});
+
+test("triage --plugin - reads the ticket from stdin and prints the plan the /orca skill runs", async () => {
+	const r = await triageCli("shop", {}, "-", "--plugin");
+	assert.equal(r.status, 0, r.stderr);
+	const plan = JSON.parse(r.stdout);
+	assert.equal(plan.worker.model, "haiku");
+	assert.equal(plan.reviewer, null);
+	assert.ok(
+		plan.worker.prompt.endsWith(`<ticket>\n${STDIN_TICKET}\n</ticket>`),
+	);
+	assert.match(
+		plan.summary,
+		/^Worker: haiku \(the setup asks for claude-haiku-5-5\)$/m,
+	);
+	assert.ok(
+		!existsSync(join(r.root, "pwned")) && !existsSync(join(r.root, "pwned2")),
+	);
+	assert.match(
+		r.stderr,
+		/Next: confirm the setup in your Claude Code session\n$/,
+	);
+});
+
+test("--handoff and --plugin together print the usage", () => {
+	const r = cli("triage", "Fix the typo", "--handoff", "--plugin");
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /Usage:/);
 });

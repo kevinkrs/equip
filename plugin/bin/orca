@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the clone this plugin sits in; needs bun on PATH.
+exec bun "$(dirname "$0")/../../src/cli.ts" "$@"
