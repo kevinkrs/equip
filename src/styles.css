@@ -75,7 +75,7 @@ select.control {
 button.control {
   cursor: pointer;
 }
-button.control:hover:not(:disabled),
+button.control:hover:not(:disabled, [aria-disabled="true"]),
 .control:focus-visible {
   border-color: var(--line-strong);
   background: var(--panel-raised);
@@ -97,7 +97,7 @@ button.control-primary:disabled {
   color: #fff;
   font-weight: 700;
 }
-button.control-primary:hover:not(:disabled) {
+button.control-primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: linear-gradient(180deg, #4a80ff, #2c62e8);
 }
 
@@ -471,8 +471,10 @@ button.handoff-btn[aria-disabled="true"] {
   height: 10lh;
   resize: vertical;
 }
-.chain[data-compact] {
-  grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr);
+@media (min-width: 1024px) {
+  .chain[data-compact] {
+    grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr);
+  }
 }
 .chain[data-compact] .agents-col {
   border-right: 0;
@@ -502,9 +504,7 @@ button.handoff-btn[aria-disabled="true"] {
   }
   .rules-fold > summary {
     position: relative;
-    display: flex;
-    align-items: center;
-    min-height: 32px;
+    padding-block: 6px;
   }
 }
 

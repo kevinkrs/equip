@@ -10,7 +10,7 @@ const sentence = (s: string) => cap(s) + (/[.!?]$/.test(s) ? "" : ".");
 const tokens = (n: number) =>
 	n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 
-// One or two agents fill no three columns: the rules fold away and the graph is not offered.
+// One or two agents fill no three columns: the rules fold away.
 export const isCompact = (t: Pick<Triage, "setup">) =>
 	t.setup.steps.reduce((n, s) => n + s.agents.length, 0) <= 2;
 

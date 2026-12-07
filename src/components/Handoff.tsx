@@ -9,8 +9,8 @@ type Built = { command: string; prompt: string } | { error: string };
 export function Handoff({ t }: { t: Triage }) {
 	const [built, setBuilt] = useState<Built>();
 	const [copied, setCopied] = useState<"command" | "json">();
-	// The text that could not be copied, offered for a manual copy; tries re-selects it after each failure.
-	const [failed, setFailed] = useState<{ text: string; tries: number }>();
+	// The text that could not be copied, offered for a manual copy; a new object re-selects it after each failure.
+	const [failed, setFailed] = useState<{ text: string }>();
 	const manual = useRef<HTMLTextAreaElement>(null);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -47,7 +47,7 @@ export function Handoff({ t }: { t: Triage }) {
 			timer.current = setTimeout(() => setCopied(undefined), 2000);
 		} catch {
 			setCopied(undefined);
-			setFailed((f) => ({ text, tries: (f?.tries ?? 0) + 1 }));
+			setFailed({ text });
 		}
 	};
 
