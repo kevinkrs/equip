@@ -504,8 +504,9 @@ export const triage = (
 			setup: setup.summary,
 			rules: plan.decisions.map((d) => d.rule),
 			clarify_first: model("clarify") !== "none",
-			reviewers:
-				setup.steps.find((s) => s.stage === "review")?.agents.length ?? 0,
+			reviewers: setup.steps
+				.flatMap((s) => s.agents)
+				.filter((a) => a.role === "reviewer").length,
 			waves: setup.waves,
 			...workers,
 			risk: assessment.risk.score,
