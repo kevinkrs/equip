@@ -37,17 +37,25 @@ export function runCommand(
 		io.err(RUN_USAGE);
 		return 2;
 	}
-	const auth = AUTH.filter((k) => env[k]);
-	if (auth.length !== 1) {
-		io.err(`orca run needs exactly one of ${AUTH.join(" or ")} set.`);
+	// The subscription token wins: a project's .env often holds an API key for the triage as well.
+	const auth = AUTH.find((k) => env[k]);
+	if (!auth) {
+		io.err(
+			"orca run needs CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` for a Claude subscription) or ANTHROPIC_API_KEY.",
+		);
 		return 2;
 	}
+	io.err(
+		auth === "CLAUDE_CODE_OAUTH_TOKEN"
+			? "billing: Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)"
+			: "billing: API key (ANTHROPIC_API_KEY)",
+	);
 	try {
 		const summary = runStages({
 			setupFile: resolve(setupFile),
 			repo: repoRoot(env),
 			claudeBin: "claude",
-			auth: { [auth[0]]: env[auth[0]] as string },
+			auth: { [auth]: env[auth] as string },
 			runId:
 				a.values["run-id"] ?? new Date().toISOString().replace(/[:.]/g, "-"),
 			recordRoot: resolve(recordRoot),

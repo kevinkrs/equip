@@ -29,6 +29,8 @@ export type Row = {
 };
 export type RunSummary = {
 	status: "running" | "ok" | "failed";
+	// On a subscription, each row's cost_usd is Claude Code's list-price estimate, not a charge.
+	billing: "subscription: cost_usd is an estimate" | "API key";
 	start: string;
 	base_tree: string;
 	rows: Row[];
@@ -182,6 +184,10 @@ export function runStages(o: {
 		const setupCopy = join(runDir, "setup.json");
 		const summary: RunSummary = {
 			status: "running",
+			billing:
+				keys[0] === "CLAUDE_CODE_OAUTH_TOKEN"
+					? "subscription: cost_usd is an estimate"
+					: "API key",
 			start,
 			base_tree,
 			rows: [],
