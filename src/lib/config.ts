@@ -20,14 +20,21 @@ export function addEnv(env: Record<string, string | undefined>, text: string) {
 }
 
 // Adds the file's values to env; the process environment wins. Returns the error to print, if any.
+// A file others can read is not loaded; init, which repairs its mode, passes loose to go on without it.
 export function loadUserEnv(
-	env: Record<string, string | undefined> = process.env,
-	home = homedir(),
+	env: Record<string, string | undefined>,
+	home: string,
+	loose = false,
 ) {
 	const path = userEnvPath(home);
 	try {
-		if (statSync(path).mode & 0o077)
-			return `${USER_ENV} must be private: run chmod 600 ${USER_ENV}`;
+		const stat = statSync(path);
+		if (stat.isDirectory())
+			return `${USER_ENV} is a folder: Orca reads it as a file. Move it away, then put your settings in a file there.`;
+		if (stat.mode & 0o077)
+			return loose
+				? undefined
+				: `${USER_ENV} must be private: run chmod 600 ${USER_ENV} (or orca init)`;
 		addEnv(env, readFileSync(path, "utf8"));
 	} catch (e) {
 		// No file, or ~/.orca is not a folder: nothing to load.

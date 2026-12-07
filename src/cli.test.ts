@@ -1,12 +1,15 @@
 import assert from "node:assert";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -143,6 +146,43 @@ test("orca ignores the working directory's env files and reads ~/.orca/.env", ()
 	r = profile();
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stdout, new RegExp(`^Wrote ${join(other, ".orca")}`));
+});
+
+test("a ~/.orca/.env others can read stops every command but init, which makes it private", () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	const home = realpathSync(mkdtempSync(join(tmpdir(), "cli-home-")));
+	mkdirSync(join(home, ".orca"));
+	writeFileSync(userEnvPath(home), "ANTHROPIC_API_KEY=sk-file-test\n", {
+		mode: 0o644,
+	});
+	chmodSync(userEnvPath(home), 0o644);
+	let r = run(root, { HOME: home }, "profile");
+	assert.equal(r.status, 1);
+	assert.equal(
+		r.stderr,
+		"~/.orca/.env must be private: run chmod 600 ~/.orca/.env (or orca init)\n",
+	);
+	r = run(
+		root,
+		{ HOME: home },
+		"init",
+		"--yes",
+		"--provider",
+		"anthropic",
+		"--skip-checks",
+	);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(statSync(userEnvPath(home)).mode & 0o777, 0o600);
+	assert.ok(!(r.stdout + r.stderr).includes("sk-file-test"));
+	rmSync(userEnvPath(home));
+	mkdirSync(userEnvPath(home));
+	r = run(root, { HOME: home }, "profile");
+	assert.equal(r.status, 1);
+	assert.equal(
+		r.stderr,
+		"~/.orca/.env is a folder: Orca reads it as a file. Move it away, then put your settings in a file there.\n",
+	);
 });
 
 // Spawned without blocking, so the fake /v1/models server in this process can answer.

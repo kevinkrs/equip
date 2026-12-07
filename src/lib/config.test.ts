@@ -405,8 +405,10 @@ test("~/.orca/.env loads KEY=VALUE lines under the process environment, only whi
 	chmodSync(file, 0o644);
 	assert.equal(
 		loadUserEnv(env, home),
-		"~/.orca/.env must be private: run chmod 600 ~/.orca/.env",
+		"~/.orca/.env must be private: run chmod 600 ~/.orca/.env (or orca init)",
 	);
+	// init goes on without it, and repairs the mode itself.
+	assert.equal(loadUserEnv(env, home, true), undefined);
 	assert.deepEqual(env, { KEEP: "shell" });
 	chmodSync(file, 0o600);
 	assert.equal(loadUserEnv(env, home), undefined);

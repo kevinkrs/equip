@@ -1,4 +1,5 @@
 #!/usr/bin/env -S bun --no-env-file
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { loadUserEnv } from "./lib/config";
@@ -16,7 +17,11 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
 // Settings come from the environment and ~/.orca/.env, then orca.config.json at the project's root.
 // No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by orca.
-const envError = loadUserEnv();
+const envError = loadUserEnv(
+	process.env,
+	homedir(),
+	process.argv[2] === "init",
+);
 if (envError) {
 	console.error(envError);
 	process.exit(1);
