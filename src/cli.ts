@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
@@ -8,14 +7,15 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca init [flags]                            set up orca.config.json and .env, asking, or from flags with --yes
 //   orca profile                                 build or refresh the project profile
 //   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.orca/setups, and --out writes a copy;
-//                                                --handoff prints the claude command that runs the setup in your own session;
-//                                                --plugin prints the plan the /orca skill runs; a ticket of - is read from stdin
+//                                                --handoff prints the claude command that runs the setup in your own session
+//   orca prompt                                  print the triage instructions, profile and schema for the /orca skill's session
+//   orca plan -                                  read the session's assessment JSON on stdin; print the plan the /orca skill runs
 //   orca run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
 //                                                without a path, the repo's newest saved setup or the one whose name matches
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
 // With ORCA_CONVEX_URL set, the result also shows in the web app. Not VITE_CONVEX_URL: that is the project's own app.
 const usage =
-	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff | --plugin] | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet]";
+	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | orca prompt | orca plan - | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");
@@ -31,6 +31,12 @@ if (process.argv[2] === "init") {
 	});
 	process.exit();
 }
+// The /orca skill's commands: the session triages, so no model key is needed.
+if (process.argv[2] === "prompt" || process.argv[2] === "plan") {
+	const { sessionCommand } = await import("./lib/session-triage");
+	process.exitCode = await sessionCommand(process.argv.slice(2));
+	process.exit();
+}
 // run reads no team file: the setup already holds every decision.
 if (process.argv[2] === "run") {
 	const { runCommand } = await import("./executor/run-cli");
@@ -44,7 +50,6 @@ const args = (() => {
 				out: { type: "string" },
 				quiet: { type: "boolean" },
 				handoff: { type: "boolean" },
-				plugin: { type: "boolean" },
 			},
 			allowPositionals: true,
 			strict: true,
@@ -58,19 +63,14 @@ const [command, ...rest] = args?.positionals ?? [];
 const out = args?.values.out;
 const quiet = args?.values.quiet;
 const handoff = args?.values.handoff;
-const plugin = args?.values.plugin;
-// - keeps the ticket out of the shell line: the /orca skill writes it to a file and pipes it in.
-const text = rest.join(" ");
-const input =
-	command === "triage" && text === "-" ? readFileSync(0, "utf8") : text;
+const input = rest.join(" ");
 
 if (
 	command === "profile" &&
 	!rest.length &&
 	out === undefined &&
 	!quiet &&
-	!handoff &&
-	!plugin
+	!handoff
 ) {
 	const { config } = await import("./lib/settings");
 	const p = await writeProfile(config.repo);
@@ -79,9 +79,9 @@ if (
 	);
 } else if (
 	command === "triage" &&
-	input.trim() &&
-	out !== "" &&
-	!(handoff && plugin)
+	// "-" was the plugin's stdin form; it never reads stdin now, so it must not become a paid triage of "-".
+	!["", "-"].includes(input.trim()) &&
+	out !== ""
 ) {
 	const { config } = await import("./lib/settings");
 	const { triage } = await import("./lib/agent");
@@ -100,21 +100,17 @@ if (
 			: run());
 		say?.(`Done in ${((Date.now() - began) / 1000).toFixed(1)} s`);
 		const json = JSON.stringify(t, null, 2);
-		if (handoff || plugin) {
-			const { handoffCommand, pluginPlan } = await import("./executor/handoff");
+		if (handoff) {
+			const { handoffCommand } = await import("./executor/handoff");
 			try {
-				console.log(
-					handoff ? handoffCommand(t) : JSON.stringify(pluginPlan(t), null, 2),
-				);
+				console.log(handoffCommand(t));
 				printed = true;
 			} catch (e) {
-				console.error(
-					`No ${handoff ? "handoff" : "plan"}: ${e instanceof Error ? e.message : e}`,
-				);
+				console.error(`No handoff: ${e instanceof Error ? e.message : e}`);
 				process.exitCode = 1;
 			}
 		} else console.log(json);
-		// The setup is printed (or, with --handoff or --plugin, saved below), so a failed copy is not a failed triage.
+		// The setup is printed (or, with --handoff, saved below), so a failed copy is not a failed triage.
 		if (out)
 			try {
 				writeCopy(out, json);
@@ -139,16 +135,10 @@ if (
 		await flushTracing();
 	}
 	// Last on stderr, after any tracing warning: the setup just saved is the repo's newest.
-	// A refused plan already named what to use instead.
-	const next = printed
-		? handoff
-			? "run the command above in a terminal at your repo root"
-			: "confirm the setup in your Claude Code session"
-		: plugin
-			? undefined
-			: "orca run";
 	if (saved)
-		console.error(`Setup saved: ${saved}${next ? `\nNext: ${next}` : ""}`);
+		console.error(
+			`Setup saved: ${saved}\nNext: ${printed ? "run the command above in a terminal at your repo root" : "orca run"}`,
+		);
 } else {
 	console.error(usage);
 	process.exitCode = 2;

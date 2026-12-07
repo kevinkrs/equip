@@ -65,7 +65,7 @@ export function handoffPrompt(setup: Setup, asSubagent = false) {
 					"- Before you change any code, list your open questions about the ticket and wait for my answers.",
 				]
 			: []),
-		"- Finish every package. A package is done when its tests pass and typecheck and lint are clean.",
+		"- Finish every package. A package is done when it meets the repository's definition of done in AGENTS.md or CLAUDE.md, if there is one; otherwise when its tests pass and typecheck and lint are clean.",
 		"- Stay inside these packages. List anything else you notice at the end; don't change it.",
 		...(order
 			? [`- Start the workers with the Agent tool in this order: ${order}`]
@@ -134,7 +134,7 @@ export function pluginPlan(setup: Setup) {
 	const steps = setup.setup.steps;
 	if (steps.some((s) => s.stage === "orchestrate"))
 		throw new Error(
-			"The plugin runs setups with one worker, and this one has an orchestrator. Use orca triage --handoff for it.",
+			"The plugin runs setups with one worker, and this one has an orchestrator. Use orca run for it.",
 		);
 	if (
 		steps.filter((s) => s.stage === "work").flatMap((s) => s.agents).length !==
@@ -152,6 +152,7 @@ export function pluginPlan(setup: Setup) {
 	return {
 		summary: [
 			`Orca setup: hardness ${setup.hardness.score}/5, ${setup.setup.pattern}`,
+			`Triaged by: ${oneLine(setup.triage.model)} (${oneLine(setup.triage.harness)})`,
 			`Worker: ${uses(lead)}`,
 			`Reviewer: ${reviewer ? uses(reviewer) : "none"}`,
 			`Questions before work: ${clarify ? "yes" : "no"}`,
