@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { modelName } from "../lib/model";
 import type { Agent, Triage } from "./graph";
+import { Handoff } from "./Handoff";
 
 // The ruleset writes its reasons as sentence fragments.
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -240,6 +241,7 @@ export function ResultView({
 					)}
 					<p className="text-[var(--muted)]">{sentence(setup.summary)}</p>
 				</div>
+				<Handoff t={t} />
 				<p className="cost">
 					Triage <b>{modelName(t.triage.model)}</b> ·{" "}
 					<b>{tokens(t.triage.inputTokens + t.triage.outputTokens)}</b> tokens ·{" "}
