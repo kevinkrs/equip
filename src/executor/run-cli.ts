@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { statSync } from "node:fs";
+import { basename, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { repoRoot } from "#/lib/config";
 import { findSetup, orcaDir } from "#/lib/home";
@@ -53,9 +53,14 @@ export function runCommand(
 	);
 	const repo = repoRoot(env);
 	const home = env.HOME || undefined;
-	// A path that exists runs as given; otherwise the repo's saved setups are searched.
+	// A file runs as given; a path that isn't one is an error; anything else names a saved setup.
 	let setupFile = given;
-	if (!given || !existsSync(given)) {
+	const isFile = given && statSync(given, { throwIfNoEntry: false })?.isFile();
+	if (given && !isFile && given.includes(sep)) {
+		io.err(`No such file: ${given}`);
+		return 2;
+	}
+	if (!isFile) {
 		const found = findSetup(given, repo, home);
 		if ("error" in found) {
 			io.err(found.error);

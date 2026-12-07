@@ -144,3 +144,21 @@ test("a repo without setups says to triage first", () => {
 		error: `No setups in ${orcaDir("setups", "/work/shop", home)} yet. Run orca triage first.`,
 	});
 });
+
+test("a name ending in .json only matches a whole file name, never part of one", () => {
+	const s = setups("2026-12-07T09-00-00-000Z-improve-onboarding-setup.json");
+	assert.match(
+		(s.find("setup.json") as { error: string }).error,
+		/^No setup matches "setup\.json"/,
+	);
+	assert.deepEqual(s.find("onboarding-setup"), {
+		path: join(s.dir, "2026-12-07T09-00-00-000Z-improve-onboarding-setup.json"),
+	});
+});
+
+test("only files named as triage saves them count; a hand-copied setup.json is not the newest", () => {
+	const s = setups("2026-12-07T09-00-00-000Z-real.json", "mine.json");
+	assert.deepEqual(s.find(), {
+		path: join(s.dir, "2026-12-07T09-00-00-000Z-real.json"),
+	});
+});

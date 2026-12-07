@@ -350,7 +350,7 @@ test("orca run with only an API key bills the API key", () => {
 	assert.equal(JSON.parse(r.stdout).billing, "API key");
 });
 
-test("orca run without auth says how to get a subscription token, and needs a record root", () => {
+test("orca run without auth says how to get a subscription token", () => {
 	const f = runFixture();
 	const r = f.orca({}, f.setup, "--record-root", f.records);
 	assert.equal(r.status, 2);
@@ -383,10 +383,11 @@ const savedSetups = (root: string, ...names: string[]) => {
 	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
 	const dir = orcaDir("setups", root, home);
 	mkdirSync(dir, { recursive: true });
-	for (const n of names)
+	// Each file holds a different package, so a test can tell which one ran.
+	for (const [i, n] of names.entries())
 		writeFileSync(
 			join(dir, n),
-			JSON.stringify(setupOf([pkg("pay", 2)], { risk: 4 })),
+			JSON.stringify(setupOf([pkg(`pay${i}`, 2)], { risk: 4 })),
 		);
 	return { home, dir };
 };
@@ -408,6 +409,10 @@ test("orca run with no setup runs the repo's newest one and says which", () => {
 		),
 		readFileSync(join(s.dir, "2026-12-07T10-00-00-000Z-new.json"), "utf8"),
 	);
+	assert.notEqual(
+		readFileSync(join(s.dir, "2026-12-07T10-00-00-000Z-new.json"), "utf8"),
+		readFileSync(join(s.dir, "2026-12-07T09-00-00-000Z-old.json"), "utf8"),
+	);
 });
 
 test("orca run <name> picks a saved setup by part of its name; an ambiguous name lists the matches", () => {
@@ -424,6 +429,21 @@ test("orca run <name> picks a saved setup by part of its name; an ambiguous name
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /"fix" matches several setups/);
 	assert.match(r.stderr, /fix-checkout\.json\n.*fix-login\.json/s);
+});
+
+test("a folder with the name's name doesn't hide the saved setup; a missing path is not a name", () => {
+	const f = runFixture();
+	const s = savedSetups(f.root, "2026-12-07T09-00-00-000Z-fix-checkout.json");
+	mkdirSync(join(f.root, "checkout"));
+	let r = f.orca({ ...token, HOME: s.home }, "checkout", "--run-id", "r1");
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(
+		r.stderr,
+		/^setup: 2026-12-07T09-00-00-000Z-fix-checkout\.json\n/m,
+	);
+	r = f.orca({ ...token, HOME: s.home }, "../gone/setup.json");
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /No such file: \.\.\/gone\/setup\.json/);
 });
 
 test("orca run without any saved setup says to triage first", () => {

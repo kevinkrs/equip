@@ -51,6 +51,9 @@ export function saveSetup(
 	return path;
 }
 
+// How saveSetup names a file; anything else in the folder is ignored.
+const SAVED = /^\d{4}-\d\d-\d\dT[\w-]*\.json$/;
+
 // The repo's setup that `orca run` means: the newest with no name, else the one name picks out.
 export function findSetup(
 	name: string | undefined,
@@ -62,7 +65,7 @@ export function findSetup(
 	try {
 		// File names start with the ISO time, so newest first is a reverse sort.
 		files = readdirSync(dir)
-			.filter((f) => f.endsWith(".json"))
+			.filter((f) => SAVED.test(f))
 			.sort()
 			.reverse();
 	} catch {
@@ -74,7 +77,8 @@ export function findSetup(
 	if (name === undefined) return { path: join(dir, files[0]) };
 	const exact = files.find((f) => f === name || f === `${name}.json`);
 	if (exact) return { path: join(dir, exact) };
-	const hits = files.filter((f) => f.includes(name));
+	// Against the name without .json, so "setup.json" never matches part of "…-onboarding-setup.json".
+	const hits = files.filter((f) => f.slice(0, -5).includes(name));
 	if (hits.length === 1) return { path: join(dir, hits[0]) };
 	if (hits.length)
 		return {
