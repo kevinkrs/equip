@@ -18,17 +18,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, test } from "node:test";
-import { userEnvPath } from "./config";
+import { envAt, homeOf, writeEnv } from "./fixtures";
 import { runInit, type SampleTriage } from "./init-run";
 import { writeProfile } from "./profile";
 
-// Each repo gets its own temp home next to it, so no test touches the real ~/.orca/.env.
-const homeOf = (root: string) => `${root}-home`;
-const envAt = (root: string) => userEnvPath(homeOf(root));
-const writeEnv = (root: string, text: string, mode = 0o600) => {
-	mkdirSync(dirname(envAt(root)), { recursive: true, mode: 0o700 });
-	writeFileSync(envAt(root), text, { mode });
-};
 const KEY = "sk-ant-test-SECRET-9f3a";
 const ANTHROPIC = [
 	"claude-haiku-5-5",

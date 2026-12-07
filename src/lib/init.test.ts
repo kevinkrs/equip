@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { userEnvPath } from "./config";
+import { envAt, homeOf, writeEnv } from "./fixtures";
 import {
 	type Answers,
 	isGitRepo,
@@ -25,13 +25,6 @@ import {
 	writeFiles,
 } from "./init";
 
-// Each repo gets its own temp home next to it, so no test touches the real ~/.orca/.env.
-const homeOf = (root: string) => `${root}-home`;
-const envAt = (root: string) => userEnvPath(homeOf(root));
-const writeEnv = (root: string, text: string, mode = 0o600) => {
-	mkdirSync(dirname(envAt(root)), { recursive: true, mode: 0o700 });
-	writeFileSync(envAt(root), text, { mode });
-};
 const planFiles = (root: string, a: Answers, replace = false) =>
 	planFilesAt(root, a, replace, envAt(root));
 
@@ -185,19 +178,6 @@ test("a ~/.orca that can't be created leaves no temp folder in .git", () => {
 	assert.deepEqual(readdirSync(root), [".git"]);
 });
 
-test("an existing ~/.orca/.env gets mode 600 even when no line changes, and the repo gets no .gitignore", () => {
-	const root = gitRepo();
-	writeFiles(planFiles(root, answers()));
-	writeEnv(root, "FOO=1\n", 0o644);
-	const p = planFiles(root, answers());
-	assert.equal(upToDate(p), false);
-	assert.equal(p.gitignore, undefined);
-	writeFiles(p);
-	assert.equal(readFileSync(envAt(root), "utf8"), "FOO=1\n");
-	assert.equal(statSync(envAt(root)).mode & 0o777, 0o600);
-	assert.ok(upToDate(planFiles(root, answers())));
-});
-
 test("a symlinked ~/.orca/.env or orca.config.json is refused, naming the keys and the link target", () => {
 	const root = gitRepo();
 	const outside = realpathSync(mkdtempSync(join(tmpdir(), "init-out-")));
@@ -315,11 +295,17 @@ test("a trailing comment on an unquoted ~/.orca/.env value is not a change, and 
 
 test("a loose ~/.orca/.env mode with no line change is fixed in place, without a rewrite", () => {
 	const root = gitRepo();
+	writeFiles(planFiles(root, answers()));
 	writeEnv(root, "FOO=1\n", 0o644);
 	const ino = statSync(envAt(root)).ino;
-	writeFiles(planFiles(root, answers()));
+	const p = planFiles(root, answers());
+	assert.equal(upToDate(p), false);
+	assert.equal(p.gitignore, undefined);
+	writeFiles(p);
 	assert.equal(statSync(envAt(root)).ino, ino);
 	assert.equal(statSync(envAt(root)).mode & 0o777, 0o600);
+	assert.equal(readFileSync(envAt(root), "utf8"), "FOO=1\n");
+	assert.ok(upToDate(planFiles(root, answers())));
 });
 
 test("the file exporter's trace path goes into .gitignore, skipping what is ignored", () => {
