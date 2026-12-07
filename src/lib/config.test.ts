@@ -6,6 +6,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ import {
 	readTeamConfig,
 	repoRoot,
 	teamConfigJsonSchema,
+	userEnvPath,
 } from "./config";
 
 test("defaults apply when nothing, or only empty values, are set", () => {
@@ -181,7 +183,7 @@ test("a malformed team file names the file and the setting", () => {
 test("tracing on without an endpoint warns once and stays off", () => {
 	const file = { tracing: { enabled: true, exporter: "otlp" as const } };
 	assert.deepEqual(readConfig({}, file).notices, [
-		"warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or set tracing.exporter to file with tracing.file in orca.config.json.",
+		"warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.orca/.env, or set tracing.exporter to file with tracing.file in orca.config.json.",
 	]);
 	assert.deepEqual(
 		readConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:6006" }, file)
@@ -383,22 +385,26 @@ test("a team trace file resolves against the repo root, an env one against the w
 	]);
 });
 
-test("~/.orca/env loads KEY=VALUE lines under the process environment, only while private", () => {
+test("~/.orca/.env loads KEY=VALUE lines under the process environment, only while private", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
 	const env: Record<string, string | undefined> = { KEEP: "shell" };
 	assert.equal(loadUserEnv(env, home), undefined);
 	assert.deepEqual(env, { KEEP: "shell" });
+	// ~/.orca as a file, not a folder, has no env file either.
+	writeFileSync(join(home, ".orca"), "");
+	assert.equal(loadUserEnv(env, home), undefined);
+	rmSync(join(home, ".orca"));
 	mkdirSync(join(home, ".orca"));
-	const file = join(home, ".orca/env");
+	const file = userEnvPath(home);
 	writeFileSync(
 		file,
-		'# a comment\n\nA=1\nB="two words"\nC=\'$A\'\nD=$A\nKEEP=file\n',
+		"# a comment\n\nA=1\nB=\"two words\"\nC='$A'\nD=$A\nKEEP=file\n",
 		{ mode: 0o644 },
 	);
 	chmodSync(file, 0o644);
 	assert.equal(
 		loadUserEnv(env, home),
-		"~/.orca/env must be private: run chmod 600 ~/.orca/env",
+		"~/.orca/.env must be private: run chmod 600 ~/.orca/.env",
 	);
 	assert.deepEqual(env, { KEEP: "shell" });
 	chmodSync(file, 0o600);

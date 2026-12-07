@@ -11,8 +11,8 @@ export const CONFIG_FILE = `${NAME}.config.json`;
 
 // The personal env file: keys, endpoints and ORCA_* overrides. The CLI's shebang turns off Bun's .env
 // autoload, so a .env in the repo orca runs in is never read.
-export const USER_ENV = "~/.orca/env";
-export const userEnvPath = (home = homedir()) => join(home, ".orca", "env");
+export const USER_ENV = "~/.orca/.env";
+export const userEnvPath = (home = homedir()) => join(home, ".orca", ".env");
 
 // Adds the file's values to env; the process environment wins. Returns the error to print, if any.
 export function loadUserEnv(
@@ -20,12 +20,17 @@ export function loadUserEnv(
 	home = homedir(),
 ) {
 	const path = userEnvPath(home);
-	const mode = statSync(path, { throwIfNoEntry: false })?.mode;
-	if (mode === undefined) return;
-	if (mode & 0o077)
-		return `${USER_ENV} must be private: run chmod 600 ${USER_ENV}`;
-	for (const [k, v] of Object.entries(parseEnv(readFileSync(path, "utf8"))))
-		env[k] ??= v;
+	try {
+		if (statSync(path).mode & 0o077)
+			return `${USER_ENV} must be private: run chmod 600 ${USER_ENV}`;
+		for (const [k, v] of Object.entries(parseEnv(readFileSync(path, "utf8"))))
+			env[k] ??= v;
+	} catch (e) {
+		// No file, or ~/.orca is not a folder: nothing to load.
+		const code = (e as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") return;
+		return `Could not read ${USER_ENV}: ${code ?? (e as Error).message}`;
+	}
 }
 
 const model = z
@@ -91,7 +96,7 @@ export const TeamConfig = z.strictObject({
 			maxUses: maxUses.optional(),
 		})
 		.optional(),
-	// The OTLP endpoint is personal and stays in .env; the file only says whether the team traces, and how.
+	// The OTLP endpoint is personal and stays in ~/.orca/.env; the file only says whether the team traces, and how.
 	tracing: Tracing.optional(),
 });
 export type TeamConfig = z.output<typeof TeamConfig>;
@@ -208,7 +213,7 @@ export function readConfig(
 		);
 	if (t?.enabled && t.exporter === "otlp" && !endpoint)
 		notices.push(
-			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,
+			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.orca/.env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,
 		);
 
 	const e = Env.parse({

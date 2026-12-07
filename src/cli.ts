@@ -4,8 +4,8 @@ import { parseArgs } from "node:util";
 import { loadUserEnv } from "./lib/config";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
 
-// Runs from inside the project a ticket lands in, as orca after bun link, or as bun <this repo>/src/cli.ts:
-//   orca init [flags]                            set up orca.config.json and ~/.orca/env, asking, or from flags with --yes
+// Runs from inside the project a ticket lands in, as orca after bun link, or as bun --no-env-file <this repo>/src/cli.ts:
+//   orca init [flags]                            set up orca.config.json and ~/.orca/.env, asking, or from flags with --yes
 //   orca profile                                 build or refresh the project profile
 //   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.orca/setups, and --out writes a copy;
 //                                                --handoff prints the claude command that runs the setup in your own session
@@ -14,8 +14,8 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
 //                                                without a path, the repo's newest saved setup or the one whose name matches
 //   orca ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
-// Settings come from the environment and ~/.orca/env, then orca.config.json at the project's root.
-// No .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by orca.
+// Settings come from the environment and ~/.orca/.env, then orca.config.json at the project's root.
+// No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by orca.
 const envError = loadUserEnv();
 if (envError) {
 	console.error(envError);

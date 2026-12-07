@@ -15,14 +15,20 @@ import {
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, test } from "node:test";
+import { userEnvPath } from "./config";
 import { runInit, type SampleTriage } from "./init-run";
 import { writeProfile } from "./profile";
 
-// The sandbox the tests may run in refuses any file named .env, so they use another name.
-const E = "fixture.env";
+// Each repo gets its own temp home next to it, so no test touches the real ~/.orca/.env.
+const homeOf = (root: string) => `${root}-home`;
+const envAt = (root: string) => userEnvPath(homeOf(root));
+const writeEnv = (root: string, text: string, mode = 0o600) => {
+	mkdirSync(dirname(envAt(root)), { recursive: true, mode: 0o700 });
+	writeFileSync(envAt(root), text, { mode });
+};
 const KEY = "sk-ant-test-SECRET-9f3a";
 const ANTHROPIC = [
 	"claude-haiku-5-5",
@@ -119,7 +125,7 @@ async function init(
 		env: o.env ?? env,
 		io: { input, out: out.s, err: err.s, isTTY: o.isTTY ?? false },
 		localServers: o.localServers ?? [],
-		envFile: E,
+		home: homeOf(root),
 		sampleTriage: o.sampleTriage,
 		asanaFetch: o.asanaFetch ?? noAsana,
 	});
@@ -244,19 +250,6 @@ test("outside a git repository init exits 2", async () => {
 	assert.deepEqual(files(dir), []);
 });
 
-test("a tracked .env stops init with exit 1 before anything is written", async () => {
-	const root = gitRepo();
-	writeFileSync(join(root, E), "FOO=1\n");
-	execFileSync("git", ["add", E], { cwd: root });
-	const r = await init(["--yes"], { root });
-	assert.equal(r.code, 1);
-	assert.equal(
-		r.err,
-		"failed  fixture.env is tracked by git, so a key written there would be committed.\nUntrack it with git rm --cached fixture.env, then run orca init again.\n",
-	);
-	assert.deepEqual(files(root), [".git", "fixture.env"]);
-});
-
 test("an existing config that differs needs --force with --yes; the diff is printed and a rerun is up to date", async () => {
 	const root = gitRepo();
 	const before = JSON.stringify({ triageModel: "anthropic:claude-opus-5-5" });
@@ -316,12 +309,9 @@ test("a light triage model warns on stderr, a standard one doesn't", async () =>
 	);
 });
 
-test("--yes with an OpenAI-compatible base URL saves it to .env with mode 600, keeping other lines", async () => {
+test("--yes with an OpenAI-compatible base URL saves it to ~/.orca/.env with mode 600, keeping other lines", async () => {
 	const root = gitRepo();
-	writeFileSync(
-		join(root, E),
-		"# personal\nVITE_CONVEX_URL=http://127.0.0.1:3210\n",
-	);
+	writeEnv(root, "# personal\nVITE_CONVEX_URL=http://127.0.0.1:3210\n", 0o644);
 	writeFileSync(join(root, ".gitignore"), "node_modules\n");
 	const r = await init(
 		["--yes", "--provider", "openai-compatible", "--base-url", local],
@@ -334,20 +324,19 @@ test("--yes with an OpenAI-compatible base URL saves it to .env with mode 600, k
 	);
 	assert.equal(config(root).triageModel, "openai:llama3.2:latest");
 	assert.equal(
-		readFileSync(join(root, E), "utf8"),
+		readFileSync(envAt(root), "utf8"),
 		`# personal\nVITE_CONVEX_URL=http://127.0.0.1:3210\nOPENAI_BASE_URL=${local}\nOPENAI_API_KEY=local\n`,
 	);
-	assert.equal(statSync(join(root, E)).mode & 0o777, 0o600);
+	assert.equal(statSync(envAt(root)).mode & 0o777, 0o600);
 	assert.equal(
 		readFileSync(join(root, ".gitignore"), "utf8"),
-		"node_modules\nfixture.env\n",
+		"node_modules\n",
 	);
 });
 
 test("openai-compatible without a key writes the placeholder only where no key exists", async () => {
 	const root = gitRepo();
-	writeFileSync(join(root, E), "OPENAI_API_KEY=mine\n");
-	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
+	writeEnv(root, "OPENAI_API_KEY=mine\n");
 	const args = [
 		"--yes",
 		"--provider",
@@ -358,13 +347,13 @@ test("openai-compatible without a key writes the placeholder only where no key e
 	const kept = await init(args, { root, env: {} });
 	assert.equal(kept.code, 0, kept.err);
 	assert.equal(
-		readFileSync(join(root, E), "utf8"),
+		readFileSync(envAt(root), "utf8"),
 		`OPENAI_API_KEY=mine\nOPENAI_BASE_URL=${local}\n`,
 	);
 	const fromEnv = await init(args, { env: { OPENAI_API_KEY: "sk-env" } });
 	assert.equal(fromEnv.code, 0, fromEnv.err);
 	assert.doesNotMatch(
-		readFileSync(join(fromEnv.root, E), "utf8"),
+		readFileSync(envAt(fromEnv.root), "utf8"),
 		/OPENAI_API_KEY/,
 	);
 });
@@ -445,7 +434,7 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"",
 			"Send traces to an OTLP backend (Langfuse, LangSmith, Phoenix)? [y/N] ",
 			"",
-			"note  Asana links need ASANA_TOKEN in fixture.env: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.",
+			"note  Asana links need ASANA_TOKEN in ~/.orca/.env: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.",
 			"note  GitHub issue links aren't supported yet: paste the ticket text.",
 			"",
 			`Ready to write in ${r.root}`,
@@ -456,15 +445,12 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"    tiers             Anthropic preset",
 			"    tracing           off",
 			"",
-			"  fixture.env         adds OPENAI_BASE_URL, adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
-			"                      file mode 600, adds fixture.env to .gitignore",
-			"",
-			"  .gitignore          adds fixture.env, other lines unchanged",
+			"  ~/.orca/.env        adds OPENAI_BASE_URL, adds OPENAI_API_KEY=local (a placeholder: the OpenAI client needs a key, your local server ignores it)",
+			"                      file mode 600, outside the repo",
 			"",
 			"Write these files? [Y/n]: ",
-			"ok  Wrote .gitignore",
 			"ok  Wrote orca.config.json",
-			"ok  Wrote fixture.env (mode 600)",
+			"ok  Wrote ~/.orca/.env (mode 600)",
 			"Building the repo profile (no model call)…",
 			`ok  Wrote ${join(r.root, ".orca/profile.json")}: ${r.root.split("/").at(-1)}, 0 files, 0 areas, 0 test files.`,
 			"",
@@ -482,7 +468,7 @@ test("interactive: detected key and local server are preselected; Enter through 
 	]);
 });
 
-test("interactive: a typed key is checked, echoed by its last 4 characters only, and saved to .env with mode 600", async () => {
+test("interactive: a typed key is checked, echoed by its last 4 characters only, and saved to ~/.orca/.env with mode 600", async () => {
 	const r = await tty(["1", "sk-typed-abcd1234", "", "", "", "", ""], {
 		env: { ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL },
 	});
@@ -491,12 +477,14 @@ test("interactive: a typed key is checked, echoed by its last 4 characters only,
 		r.out,
 		/Anthropic API key \(input hidden\): \nok {2}Key …1234 works with Anthropic \(4 models available\)\./,
 	);
-	assert.match(r.out, / {2}fixture\.env {9}adds ANTHROPIC_API_KEY\n/);
+	assert.match(r.out, / {2}~\/\.orca\/\.env {8}adds ANTHROPIC_API_KEY\n/);
 	assert.equal(
-		readFileSync(join(r.root, E), "utf8"),
+		readFileSync(envAt(r.root), "utf8"),
 		"ANTHROPIC_API_KEY=sk-typed-abcd1234\n",
 	);
-	assert.equal(statSync(join(r.root, E)).mode & 0o777, 0o600);
+	assert.equal(statSync(envAt(r.root)).mode & 0o777, 0o600);
+	assert.equal(statSync(dirname(envAt(r.root))).mode & 0o777, 0o700);
+	assert.deepEqual(files(r.root), [".git", ".orca", "orca.config.json"]);
 });
 
 test("interactive: a rejected key asks again with Design's copy, and the third failure names Ctrl+C", async () => {
@@ -585,7 +573,7 @@ test("interactive: an existing config shows its diff and Enter on Update keeps i
 	assert.equal(readFileSync(join(root, "orca.config.json"), "utf8"), before);
 });
 
-test("interactive: tracing with an OTLP endpoint saves the endpoint to .env", async () => {
+test("interactive: tracing with an OTLP endpoint saves the endpoint to ~/.orca/.env", async () => {
 	const r = await tty([
 		"1",
 		"",
@@ -600,7 +588,7 @@ test("interactive: tracing with an OTLP endpoint saves the endpoint to .env", as
 	assert.equal(r.code, 0, r.err);
 	assert.deepEqual(config(r.root).tracing, { enabled: true, exporter: "otlp" });
 	assert.equal(
-		readFileSync(join(r.root, E), "utf8"),
+		readFileSync(envAt(r.root), "utf8"),
 		"OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:6006\n",
 	);
 });
@@ -715,7 +703,7 @@ test("a key-shaped flag value or argument exits 2 and is never echoed", async ()
 		assert.equal(r.code, 2, args.join(" "));
 		assert.equal(
 			r.err,
-			"failed  That looks like an API key. Keys go in fixture.env or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.\n",
+			"failed  That looks like an API key. Keys go in ~/.orca/.env or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.\n",
 		);
 		assert.doesNotMatch(r.out + r.err, /SECRET|A1b2/);
 		assert.deepEqual(files(r.root), [".git"]);
@@ -772,7 +760,7 @@ test("--yes with no keys preselects a running local server", async () => {
 	assert.equal(r.code, 0, r.err);
 	assert.deepEqual(config(r.root).providers, ["openai-compatible"]);
 	assert.match(
-		readFileSync(join(r.root, E), "utf8"),
+		readFileSync(envAt(r.root), "utf8"),
 		new RegExp(`^OPENAI_BASE_URL=${local}$`, "m"),
 	);
 });
@@ -865,11 +853,12 @@ test("an unreadable orca.config.json exits 1 without --force, and --force replac
 	assert.equal(config(root).triageModel, "anthropic:claude-sonnet-5-5");
 });
 
-test("a symlinked .env is refused with exit 1 and nothing written", async () => {
+test("a symlinked ~/.orca/.env is refused with exit 1 and nothing written", async () => {
 	const root = gitRepo();
 	const outside = realpathSync(mkdtempSync(join(tmpdir(), "init-out-")));
 	writeFileSync(join(outside, "env"), "");
-	symlinkSync(join(outside, "env"), join(root, E));
+	mkdirSync(dirname(envAt(root)), { recursive: true });
+	symlinkSync(join(outside, "env"), envAt(root));
 	const r = await init(
 		["--yes", "--provider", "openai-compatible", "--base-url", local],
 		{ root, env: {} },
@@ -877,9 +866,9 @@ test("a symlinked .env is refused with exit 1 and nothing written", async () => 
 	assert.equal(r.code, 1);
 	assert.match(
 		r.err,
-		/^failed {2}fixture\.env is a symlink, so orca init won't write through it\.\n/,
+		/^failed {2}~\/\.orca\/\.env is a symlink, so orca init won't write through it\.\n/,
 	);
-	assert.deepEqual(files(root), [".git", "fixture.env"]);
+	assert.deepEqual(files(root), [".git"]);
 	assert.equal(readFileSync(join(outside, "env"), "utf8"), "");
 });
 
@@ -995,12 +984,9 @@ test("an OPENAI_API_BASE that differs from the checked base URL stops init", asy
 	);
 });
 
-test("from a subfolder, the root .env counts as the environment", async () => {
+test("from a subfolder, ~/.orca/.env counts as the environment", async () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
-	writeFileSync(join(root, E), `OPENAI_BASE_URL=${local}\n`, {
-		mode: 0o600,
-	});
+	writeEnv(root, `OPENAI_BASE_URL=${local}\n`);
 	mkdirSync(join(root, "sub"));
 	const r = await init(
 		["--yes", "--provider", "openai-compatible", "--triage-model", "qwen3:8b"],
@@ -1012,7 +998,7 @@ test("from a subfolder, the root .env counts as the environment", async () => {
 	);
 	assert.equal(r.code, 0, r.err);
 	assert.match(
-		readFileSync(join(root, E), "utf8"),
+		readFileSync(envAt(root), "utf8"),
 		new RegExp(`^OPENAI_BASE_URL=${local}\\nOPENAI_API_KEY=local\\n$`),
 	);
 });
@@ -1051,7 +1037,7 @@ test("--provider openai-compatible, or one in the old config, probes local serve
 	});
 	assert.equal(flag.code, 0, flag.err);
 	assert.match(
-		readFileSync(join(flag.root, E), "utf8"),
+		readFileSync(envAt(flag.root), "utf8"),
 		new RegExp(`^OPENAI_BASE_URL=${local}$`, "m"),
 	);
 	const root = gitRepo();
@@ -1066,7 +1052,7 @@ test("--provider openai-compatible, or one in the old config, probes local serve
 	});
 	assert.equal(old.code, 0, old.err);
 	assert.match(
-		readFileSync(join(root, E), "utf8"),
+		readFileSync(envAt(root), "utf8"),
 		new RegExp(`^OPENAI_BASE_URL=${local}$`, "m"),
 	);
 });
@@ -1182,7 +1168,7 @@ test("interactive: a typed key that a shell key overrides warns, and a short key
 	assert.match(r.out, /\nok {2}Key works with Anthropic/);
 	assert.match(
 		r.err,
-		/^warning {2}ANTHROPIC_API_KEY in your shell overrides fixture\.env\. Unset it, or the old key keeps being used\.$/m,
+		/^warning {2}ANTHROPIC_API_KEY in your shell overrides ~\/\.orca\/\.env\. Unset it, or the old key keeps being used\.$/m,
 	);
 });
 
@@ -1290,15 +1276,14 @@ test("interactive: a base URL that only looks local asks before sending the env 
 	);
 });
 
-test("interactive: the sample triage gets the root env file and the repo of --dir", async () => {
+test("interactive: the sample triage gets ~/.orca/.env and the repo of --dir", async () => {
 	const seenEnv: Record<string, string>[] = [];
 	const fake: SampleTriage = async (_root, _model, e) => {
 		seenEnv.push(e);
 		return { triage: { inputTokens: 1, outputTokens: 1, seconds: 1 } };
 	};
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
-	writeFileSync(join(root, E), "SAMPLE_VAR=from-root\n", { mode: 0o600 });
+	writeEnv(root, "SAMPLE_VAR=from-root\n");
 	const cwd = realpathSync(mkdtempSync(join(tmpdir(), "init-cwd-")));
 	const r = await init(["--dir", root], {
 		root,
@@ -1356,7 +1341,7 @@ test("interactive: the sample triage uses a typed key, and init warns that the s
 	assert.equal(seenEnv[0]?.ANTHROPIC_API_KEY, "sk-typed-abcd1234");
 	assert.match(
 		r.err,
-		/^warning {2}ANTHROPIC_API_KEY in your shell overrides fixture\.env\./m,
+		/^warning {2}ANTHROPIC_API_KEY in your shell overrides ~\/\.orca\/\.env\./m,
 	);
 });
 
@@ -1407,18 +1392,17 @@ test("interactive: a typed base URL wins over the shell's in the sample, with a 
 	assert.equal(s.seen[0]?.OPENAI_API_KEY, "lm-secret");
 	assert.match(
 		r.err,
-		/^warning {2}OPENAI_BASE_URL in your shell overrides fixture\.env\./m,
+		/^warning {2}OPENAI_BASE_URL in your shell overrides ~\/\.orca\/\.env\./m,
 	);
 });
 
 test("interactive: a rejected env-file key replaced by a typed one is used by the sample, with no shell warning", async () => {
 	const s = sampleSpy();
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
-	writeFileSync(join(root, E), "ANTHROPIC_API_KEY=bad\n", { mode: 0o600 });
+	writeEnv(root, "ANTHROPIC_API_KEY=bad\n");
 	const r = await tty(["1", "", "sk-typed-new1234", "", "", "", "", "y"], {
 		root,
-		// Bun loads the cwd's .env into the environment, so the file's value is there too.
+		// The CLI loads ~/.orca/.env into the environment, so the file's value is there too.
 		env: {
 			ANTHROPIC_API_KEY: "bad",
 			ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL,
@@ -1446,15 +1430,14 @@ test("interactive: a failed check that asked nothing asks next time instead of r
 
 test("interactive: a rejected env-file key that the user skips is replaced by the placeholder", async () => {
 	const root = gitRepo();
-	writeFileSync(join(root, ".gitignore"), "fixture.env\n");
-	writeFileSync(join(root, E), "OPENAI_API_KEY=bad\n", { mode: 0o600 });
+	writeEnv(root, "OPENAI_API_KEY=bad\n");
 	const r = await tty(["3", ...Array(14).fill("")], {
 		root,
 		env: { OPENAI_API_KEY: "bad" },
 		localServers: [["Ollama", local]],
 	});
 	assert.equal(r.code, 0, r.err);
-	assert.match(readFileSync(join(root, E), "utf8"), /^OPENAI_API_KEY=local$/m);
+	assert.match(readFileSync(envAt(root), "utf8"), /^OPENAI_API_KEY=local$/m);
 });
 
 test("interactive: a rejected shell key that the user skips warns that it keeps winning", async () => {
@@ -1465,7 +1448,7 @@ test("interactive: a rejected shell key that the user skips warns that it keeps 
 	assert.equal(r.code, 0, r.err);
 	assert.match(
 		r.err,
-		/^warning {2}OPENAI_API_KEY in your shell overrides fixture\.env\./m,
+		/^warning {2}OPENAI_API_KEY in your shell overrides ~\/\.orca\/\.env\./m,
 	);
 });
 
@@ -1506,9 +1489,9 @@ test("interactive: a working ASANA_TOKEN is checked against Asana and named", as
 const enter = ["", "", "", "", "", "", ""];
 
 test("interactive: a rejected token warns with the place it came from, and the files are still written", async () => {
-	// From the .env file only.
+	// From ~/.orca/.env only.
 	let root = gitRepo();
-	writeFileSync(join(root, E), `ASANA_TOKEN=${ASANA}\n`, { mode: 0o600 });
+	writeEnv(root, `ASANA_TOKEN=${ASANA}\n`);
 	let r = await tty(enter, {
 		root,
 		asanaFetch: asanaAnswer(401, {}).fetcher,
@@ -1516,12 +1499,12 @@ test("interactive: a rejected token warns with the place it came from, and the f
 	assert.equal(r.code, 0, r.err);
 	assert.match(
 		r.err,
-		/^warning {2}Asana answered 401: check ASANA_TOKEN in fixture\.env\. Until then, paste the ticket text\.$/m,
+		/^warning {2}Asana answered 401: check ASANA_TOKEN in ~\/\.orca\/\.env\. Until then, paste the ticket text\.$/m,
 	);
 	assert.ok(existsSync(join(r.root, "orca.config.json")));
 	// From the shell, which wins over the file: editing the file would change nothing.
 	root = gitRepo();
-	writeFileSync(join(root, E), "ASANA_TOKEN=from-file\n", { mode: 0o600 });
+	writeEnv(root, "ASANA_TOKEN=from-file\n");
 	r = await tty(enter, {
 		root,
 		env: { ...env, ASANA_TOKEN: ASANA },

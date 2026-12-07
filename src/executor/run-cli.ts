@@ -39,7 +39,7 @@ export async function runCommand(
 		io.err(RUN_USAGE);
 		return 2;
 	}
-	// The subscription token wins: a project's .env often holds an API key for the triage as well.
+	// The subscription token wins: ~/.orca/.env often holds an API key for the triage as well.
 	const auth = AUTH.find((k) => env[k]);
 	if (!auth) {
 		io.err(

@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { pkg, setupOf } from "./executor/fixtures";
+import { userEnvPath } from "./lib/config";
 import { orcaDir } from "./lib/home";
 
 const repo = new URL("..", import.meta.url).pathname;
@@ -25,7 +26,7 @@ const changes = () =>
 	});
 const before = changes();
 
-// A fresh working directory, so the CLI reads no .env and writes no profile into this repo.
+// A fresh working directory and home, so the CLI reads no ~/.orca/.env and writes no profile into this repo.
 const run = (cwd: string, env: Record<string, string>, ...args: string[]) =>
 	runWith(cwd, env, "", ...args);
 const runWith = (
@@ -38,7 +39,11 @@ const runWith = (
 		cwd,
 		encoding: "utf8",
 		input,
-		env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+		env: {
+			PATH: process.env.PATH,
+			HOME: mkdtempSync(join(tmpdir(), "cli-home-")),
+			...env,
+		},
 	});
 const cli = (...args: string[]) =>
 	run(mkdtempSync(join(tmpdir(), "cli-")), {}, ...args);
@@ -117,7 +122,7 @@ test("profile from a subfolder writes to the git root and notes each env overrid
 
 // Run as `orca` runs after bun link: through the shebang. The test sandbox refuses any file named .env,
 // so the repo's file is .env.development, which Bun autoloads from the working directory the same way.
-test("orca ignores the working directory's env files and reads ~/.orca/env", () => {
+test("orca ignores the working directory's env files and reads ~/.orca/.env", () => {
 	const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	const other = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	const home = realpathSync(mkdtempSync(join(tmpdir(), "cli-home-")));
@@ -132,7 +137,7 @@ test("orca ignores the working directory's env files and reads ~/.orca/env", () 
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stdout, new RegExp(`^Wrote ${join(cwd, ".orca")}`));
 	mkdirSync(join(home, ".orca"));
-	writeFileSync(join(home, ".orca/env"), `ORCA_REPO=${other}\n`, {
+	writeFileSync(userEnvPath(home), `ORCA_REPO=${other}\n`, {
 		mode: 0o600,
 	});
 	r = profile();
@@ -164,7 +169,7 @@ test("init --yes writes the team file at the git root, checked against a fake /v
 			cwd: join(root, "app"),
 			env: {
 				PATH: process.env.PATH,
-				HOME: process.env.HOME,
+				HOME: mkdtempSync(join(tmpdir(), "cli-home-")),
 				ANTHROPIC_API_KEY: "sk-cli-test",
 				ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 			},
@@ -210,7 +215,7 @@ test("Ctrl+C during init --yes stops with 130 and writes nothing", async () => {
 			cwd: root,
 			env: {
 				PATH: process.env.PATH,
-				HOME: process.env.HOME,
+				HOME: mkdtempSync(join(tmpdir(), "cli-home-")),
 				ANTHROPIC_API_KEY: "sk-cli-test",
 				ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 			},
