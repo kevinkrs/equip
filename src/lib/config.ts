@@ -14,6 +14,11 @@ export const CONFIG_FILE = `${NAME}.config.json`;
 export const USER_ENV = "~/.orca/.env";
 export const userEnvPath = (home = homedir()) => join(home, ".orca", ".env");
 
+// Adds an env file's values to env, except where env already has a non-empty value.
+export function addEnv(env: Record<string, string | undefined>, text: string) {
+	for (const [k, v] of Object.entries(parseEnv(text))) if (!env[k]) env[k] = v;
+}
+
 // Adds the file's values to env; the process environment wins. Returns the error to print, if any.
 export function loadUserEnv(
 	env: Record<string, string | undefined> = process.env,
@@ -23,8 +28,7 @@ export function loadUserEnv(
 	try {
 		if (statSync(path).mode & 0o077)
 			return `${USER_ENV} must be private: run chmod 600 ${USER_ENV}`;
-		for (const [k, v] of Object.entries(parseEnv(readFileSync(path, "utf8"))))
-			env[k] ??= v;
+		addEnv(env, readFileSync(path, "utf8"));
 	} catch (e) {
 		// No file, or ~/.orca is not a folder: nothing to load.
 		const code = (e as NodeJS.ErrnoException).code;

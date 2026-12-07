@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+	addEnv,
 	ENV_KEYS,
 	loadUserEnv,
 	readConfig,
@@ -416,4 +417,10 @@ test("~/.orca/.env loads KEY=VALUE lines under the process environment, only whi
 		C: "$A",
 		D: "$A",
 	});
+});
+
+test("an env file fills empty and unset variables, keeps set ones, and drops an export prefix", () => {
+	const env: Record<string, string | undefined> = { SET: "shell", EMPTY: "" };
+	addEnv(env, 'SET=file\nEMPTY=file\nexport NEW=1\n  export Q="a b"\n');
+	assert.deepEqual(env, { SET: "shell", EMPTY: "file", NEW: "1", Q: "a b" });
 });
