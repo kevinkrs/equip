@@ -134,7 +134,7 @@ export function pluginPlan(setup: Setup) {
 	const steps = setup.setup.steps;
 	if (steps.some((s) => s.stage === "orchestrate"))
 		throw new Error(
-			"The plugin runs setups with one worker, and this one has an orchestrator. Use orca triage --handoff for it.",
+			"The plugin runs setups with one worker, and this one has an orchestrator. Use orca run for it.",
 		);
 	if (
 		steps.filter((s) => s.stage === "work").flatMap((s) => s.agents).length !==

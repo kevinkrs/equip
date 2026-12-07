@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
@@ -8,8 +7,7 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca init [flags]                            set up orca.config.json and .env, asking, or from flags with --yes
 //   orca profile                                 build or refresh the project profile
 //   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.orca/setups, and --out writes a copy;
-//                                                --handoff prints the claude command that runs the setup in your own session;
-//                                                a ticket of - is read from stdin
+//                                                --handoff prints the claude command that runs the setup in your own session
 //   orca prompt                                  print the triage instructions, profile and schema for the /orca skill's session
 //   orca plan -                                  read the session's assessment JSON on stdin; print the plan the /orca skill runs
 //   orca run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
@@ -65,10 +63,7 @@ const [command, ...rest] = args?.positionals ?? [];
 const out = args?.values.out;
 const quiet = args?.values.quiet;
 const handoff = args?.values.handoff;
-// - keeps a ticket out of the shell line: write it to a file and pipe it in.
-const text = rest.join(" ");
-const input =
-	command === "triage" && text === "-" ? readFileSync(0, "utf8") : text;
+const input = rest.join(" ");
 
 if (
 	command === "profile" &&

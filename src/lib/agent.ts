@@ -244,7 +244,10 @@ export function applyRuleset(
 	};
 }
 
-const SYSTEM = `You triage software tickets for the project described in the project profile. From the ticket text and the profile, score its risk and clarity, name what a mistake could damage, and split it into work packages with their dependencies. Only mark a dependency when a package truly cannot start before another is finished. ${config.webSearch ? "Search the web only when the ticket names a third-party system or technology whose effort you cannot judge without looking it up, and never put customer or person names into a search. Do not use any other tool. " : ""}Do not solve the ticket.`;
+// The rubric ruleset v6 was measured with; the /orca session's instructions share it.
+export const RUBRIC =
+	"score its risk and clarity, name what a mistake could damage, and split it into work packages with their dependencies. Only mark a dependency when a package truly cannot start before another is finished.";
+const SYSTEM = `You triage software tickets for the project described in the project profile. From the ticket text and the profile, ${RUBRIC} ${config.webSearch ? "Search the web only when the ticket names a third-party system or technology whose effort you cannot judge without looking it up, and never put customer or person names into a search. Do not use any other tool. " : ""}Do not solve the ticket.`;
 
 type Usage = {
 	usage_metadata?: { input_tokens: number; output_tokens: number };

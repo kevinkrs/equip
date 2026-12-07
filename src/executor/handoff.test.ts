@@ -274,7 +274,7 @@ test("the plugin plan leaves clarify to the session: the worker can't ask the us
 test("the plugin refuses an orchestrated setup and a model without an alias", () => {
 	assert.throws(
 		() => pluginPlan(parallelOf([[pkg("a", 2), pkg("b", 2)]], { risk: 4 })),
-		/^Error: The plugin runs setups with one worker, and this one has an orchestrator\. Use orca triage --handoff for it\.$/,
+		/^Error: The plugin runs setups with one worker, and this one has an orchestrator\. Use orca run for it\.$/,
 	);
 	const old = setupOf([pkg("pay", 1)], {
 		risk: 2,
