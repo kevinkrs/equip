@@ -59,7 +59,7 @@ test("a one-worker setup with a reviewer: the session is the worker, the reviewe
 			"2. mail Package mail (backend)",
 			"",
 			"Rules:",
-			"- Finish every package. A package is done when its tests pass and typecheck and lint are clean.",
+			"- Finish every package. A package is done when it meets the repository's definition of done in AGENTS.md or CLAUDE.md, if there is one; otherwise when its tests pass and typecheck and lint are clean.",
 			"- Stay inside these packages. List anything else you notice at the end; don't change it.",
 			"- When every package is done, start review-1 with the Agent tool and give it the diff. Fix what it asks for, then start it again. At most 2 review rounds; after that, stop and list what is still open.",
 			"",

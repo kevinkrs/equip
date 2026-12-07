@@ -647,36 +647,17 @@ test("a setup the handoff refuses says why and points to orca run, not to a comm
 	assert.match(r.stderr, /Setup saved: .+\nNext: orca run\n$/);
 });
 
-test("triage --plugin - reads the ticket from stdin and prints the plan the /orca skill runs", async () => {
-	const r = await triageCli("shop", {}, "-", "--plugin");
+test("triage - reads the ticket from stdin unchanged", async () => {
+	const r = await triageCli("shop", {}, "-");
 	assert.equal(r.status, 0, r.stderr);
-	const plan = JSON.parse(r.stdout);
-	assert.equal(plan.worker.model, "haiku");
-	assert.equal(plan.reviewer, null);
-	assert.ok(
-		plan.worker.prompt.endsWith(`<ticket>\n${STDIN_TICKET}\n</ticket>`),
-	);
-	assert.match(
-		plan.summary,
-		/^Worker: haiku \(the setup asks for claude-haiku-5-5\)$/m,
-	);
-	assert.match(
-		r.stderr,
-		/Next: confirm the setup in your Claude Code session\n$/,
-	);
-});
-
-test("--handoff and --plugin together print the usage", () => {
-	const r = cli("triage", "Fix the typo", "--handoff", "--plugin");
-	assert.equal(r.status, 2);
-	assert.match(r.stderr, /Usage:/);
+	assert.equal(JSON.parse(r.stdout).ticket.text, STDIN_TICKET);
 });
 
 test("an empty or blank ticket on stdin prints the usage instead of a paid triage", () => {
 	for (const input of ["", "  \n"]) {
 		const r = spawnSync(
 			"bun",
-			[new URL("cli.ts", import.meta.url).pathname, "triage", "--plugin", "-"],
+			[new URL("cli.ts", import.meta.url).pathname, "triage", "-"],
 			{
 				cwd: mkdtempSync(join(tmpdir(), "cli-")),
 				encoding: "utf8",
@@ -686,5 +667,102 @@ test("an empty or blank ticket on stdin prints the usage instead of a paid triag
 		);
 		assert.equal(r.status, 2);
 		assert.match(r.stderr, /^Usage:/);
+	}
+});
+
+// The /orca skill's path: a git repo, a fresh HOME, no model key.
+const sessionCli = (input: string, ...args: string[]) => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
+	const r = spawnSync(
+		"bun",
+		[new URL("cli.ts", import.meta.url).pathname, ...args],
+		{
+			cwd: root,
+			encoding: "utf8",
+			input,
+			env: { PATH: process.env.PATH, HOME: home },
+		},
+	);
+	return { ...r, home };
+};
+const sessionInput = {
+	ticket: "Fix the typo $(touch pwned)",
+	link: "https://app.asana.com/0/0/12345",
+	model: "claude-sonnet-5-5",
+	assessment: {
+		risk: { score: 4, reason: "payments" },
+		clarity: { score: 5, reason: "exact" },
+		sensitive: [],
+		packages: [
+			{
+				id: "typo",
+				name: "Fix typo",
+				area: "frontend",
+				complexity: 2,
+				reason: "one string",
+				dependsOn: [],
+				files: 1,
+				paths: ["src/a.ts"],
+				humanHours: 0.5,
+			},
+		],
+	},
+};
+
+test("orca prompt prints the session's triage instructions, the profile and the assessment schema, with no model key", () => {
+	const r = sessionCli("", "prompt");
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /^You triage a software ticket/);
+	assert.match(r.stdout, /AGENTS\.md and CLAUDE\.md/);
+	assert.match(r.stdout, /\nProject profile:\n/);
+	const schema = JSON.parse(r.stdout.split("Assessment JSON schema:\n")[1]);
+	assert.ok(schema.properties.packages);
+});
+
+test("orca plan - turns the session's assessment into the plan by the ruleset, and saves the setup", () => {
+	const r = sessionCli(JSON.stringify(sessionInput), "plan", "-");
+	assert.equal(r.status, 0, r.stderr);
+	const plan = JSON.parse(r.stdout);
+	assert.match(plan.summary, /^Triaged by: anthropic:claude-sonnet-5-5 \(session\)$/m);
+	assert.equal(plan.worker.model, "sonnet");
+	assert.equal(plan.reviewer.model, "sonnet");
+	assert.ok(
+		plan.worker.prompt.endsWith(
+			"<ticket>\nFix the typo $(touch pwned)\n</ticket>",
+		),
+	);
+	const saved = r.stderr.match(/Setup saved: (.+)\n/)?.[1];
+	assert.ok(saved, r.stderr);
+	const setup = JSON.parse(readFileSync(saved, "utf8"));
+	assert.deepStrictEqual(
+		[
+			setup.ticket.source,
+			setup.ticket.id,
+			setup.triage.harness,
+			setup.triage.model,
+		],
+		["asana", "12345", "session", "anthropic:claude-sonnet-5-5"],
+	);
+});
+
+test("orca plan - refuses an assessment off the schema with exit 2 and says what is wrong", () => {
+	for (const bad of [
+		"not json",
+		JSON.stringify({ ...sessionInput, ticket: " " }),
+		JSON.stringify({
+			...sessionInput,
+			assessment: {
+				...sessionInput.assessment,
+				risk: { score: 9, reason: "x" },
+			},
+		}),
+	]) {
+		const r = sessionCli(bad, "plan", "-");
+		assert.equal(r.status, 2, bad);
+		assert.equal(r.stdout, "");
+		assert.match(r.stderr, /^Invalid input: /);
+		assert.ok(!existsSync(join(r.home, ".orca")), bad);
 	}
 });

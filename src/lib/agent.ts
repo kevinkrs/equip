@@ -338,6 +338,25 @@ export function ticketOf(input: string, text: string) {
 	};
 }
 
+// The setup from an assessment: the ruleset decides it, whichever model or session wrote the assessment.
+export const assembleSetup = (
+	input: string,
+	text: string,
+	project: { name: string; profileHash: string },
+	assessment: Assessment,
+	triage: Setup["triage"],
+	plan = applyRuleset(assessment),
+) =>
+	Setup.parse({
+		schema: SETUP_SCHEMA,
+		ruleset: RULESET_VERSION,
+		ticket: ticketOf(input, text),
+		project,
+		assessment,
+		...plan,
+		triage,
+	});
+
 // Each step is its own span, so the trace reads: fetch_asana_ticket, load_project_profile, assess_ticket (with its model calls), apply_ruleset.
 // root: the repository the ticket lands in; the triage runs from inside it. chat: a chat model instead of the configured one.
 export const triage = (
@@ -402,18 +421,13 @@ export const triage = (
 				Object.entries(summary).map(([k, v]) => [`orca.${k}`, v]),
 			),
 		);
-		const result = Setup.parse({
-			schema: SETUP_SCHEMA,
-			ruleset: RULESET_VERSION,
-			ticket: ticketOf(input, ticket),
-			project: {
-				name: profile.name,
-				profileHash,
-			},
+		const result = assembleSetup(
+			input,
+			ticket,
+			{ name: profile.name, profileHash },
 			assessment,
-			...plan,
 			// What the triage itself cost, so it can be weighed against what it saves.
-			triage: {
+			{
 				model: config.agentModel,
 				harness: config.harness,
 				inputTokens,
@@ -422,7 +436,8 @@ export const triage = (
 				// The OTel trace id; only set when tracing is on.
 				traceId: run.isRecording() ? run.spanContext().traceId : undefined,
 			},
-		});
+			plan,
+		);
 		// One JSON line per triage, for any log or tracing system to pick up.
 		if (config.traceFile)
 			await appendFile(
