@@ -614,3 +614,16 @@ test("triage names each step on stderr as it starts, then the time; --quiet keep
 	assert.match(r.stderr, /^Setup saved: .+\nNext: orca run\n$/);
 	JSON.parse(r.stdout);
 });
+
+test("triage --handoff prints the claude command instead of the JSON, and still saves the setup", async () => {
+	const r = await triageCli("shop", {}, "--handoff");
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /^claude --model 'claude-[a-z0-9-]+' '/);
+	assert.match(r.stdout, /<ticket>\nFix the typo\n<\/ticket>'\n$/);
+	const m = r.stderr.match(/Setup saved: (.+)\n/);
+	assert.ok(m, r.stderr);
+	assert.equal(
+		JSON.parse(readFileSync(m[1], "utf8")).ticket.text,
+		"Fix the typo",
+	);
+});

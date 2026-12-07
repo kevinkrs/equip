@@ -42,11 +42,13 @@ orca init                                    # set up orca.config.json and .env,
 orca profile                                 # build or refresh the project profile
 orca triage "<link or text>"                 # triage a ticket against this project
 orca triage "<link or text>" --out=setup.json # also write a copy of the setup to a file
+orca triage "<link or text>" --handoff       # print the claude command that runs the setup in your own session
 orca run                                     # run the newest setup's agents; the record goes to ~/.orca/runs
 orca run checkout                            # run the saved setup whose file name contains "checkout"
 ```
 
 - **Every triage keeps its setup** in `~/.orca/setups/<repo name>-<hash of its path>/<time>-<title>.json`, outside the repo. Its last two stderr lines name the file and the next command, `orca run`. Stdout stays the setup JSON. `--out` writes an extra copy and creates missing folders.
+- **`orca triage --handoff`** prints, instead of the setup JSON, one command for your own interactive Claude Code session: `claude --model <lead> --agents '<json>' '<prompt>'`. The lead is the setup's orchestrator, or its one worker. Every other agent (workers under an orchestrator, the reviewer) is an `--agents` entry with its model and tools from the setup, which Claude Code enforces. The prompt holds the packages, the rule that each is done when its tests pass and typecheck and lint are clean, the review rule (at most 2 rounds), and the ticket last, as data. The web app's "Copy for Claude Code" button copies the same command. Unlike `orca run`, it runs with your own settings and permission prompts, and nothing is recorded.
 - **Progress on stderr:** `orca triage` names each step as it starts and ends with the time taken. `orca run` prints a line when each agent starts and ends, with its time and cost, and one short line per tool call: the file, the pattern, or a command's first line up to any heredoc. A command's own arguments do show, so a token passed on a command line can appear. The run record keeps only each agent's final result. `--quiet` hides these lines.
 - **`orca run`** without an argument runs the repo's newest saved setup and prints which one. A name that isn't an existing path picks a saved setup: the exact file name, with or without `.json`, or a part only one file name contains. Several matches are listed, and no match lists the newest five; both exit 2. An existing path runs as given. The record goes to `~/.orca/runs/<repo name>-<hash>/<run id>/` unless `--record-root` names another folder.
 
