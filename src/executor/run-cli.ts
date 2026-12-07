@@ -1,11 +1,12 @@
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { repoRoot } from "#/lib/config";
-import { orcaDir } from "#/lib/home";
+import { findSetup, orcaDir } from "#/lib/home";
 import { AUTH, EXTRA_ENV, runStages } from "./run";
 
 export const RUN_USAGE =
-	"Usage: orca run <setup.json> [--record-root <dir>] [--run-id <id>] [--tier-only]";
+	"Usage: orca run [<setup.json> or part of a saved setup's name] [--record-root <dir>] [--run-id <id>] [--tier-only]";
 
 /** orca run: runs a setup's stages with claude from PATH, prints run.json, and returns the exit code. */
 export function runCommand(
@@ -32,8 +33,8 @@ export function runCommand(
 		io.err(RUN_USAGE);
 		return 2;
 	}
-	const [setupFile, ...extra] = a.positionals;
-	if (!setupFile || extra.length) {
+	const [given, ...extra] = a.positionals;
+	if (extra.length) {
 		io.err(RUN_USAGE);
 		return 2;
 	}
@@ -51,16 +52,30 @@ export function runCommand(
 			: "billing: API key (ANTHROPIC_API_KEY)",
 	);
 	const repo = repoRoot(env);
+	const home = env.HOME || undefined;
+	// A path that exists runs as given; otherwise the repo's saved setups are searched.
+	let setupFile = given;
+	if (!given || !existsSync(given)) {
+		const found = findSetup(given, repo, home);
+		if ("error" in found) {
+			io.err(found.error);
+			return 2;
+		}
+		setupFile = found.path;
+		io.err(`setup: ${basename(found.path)}`);
+	}
 	try {
 		const summary = runStages({
-			setupFile: resolve(setupFile),
+			setupFile: resolve(setupFile as string),
 			repo,
 			claudeBin: "claude",
 			auth: { [auth]: env[auth] as string },
 			runId:
 				a.values["run-id"] ?? new Date().toISOString().replace(/[:.]/g, "-"),
 			// Default: outside the repo, so the agents can't edit their own record.
-			recordRoot: resolve(a.values["record-root"] ?? orcaDir("runs", repo)),
+			recordRoot: resolve(
+				a.values["record-root"] ?? orcaDir("runs", repo, home),
+			),
 			tierOnly: a.values["tier-only"],
 			// Telemetry and the proxy reach the claude processes; nothing else of this env does.
 			extraEnv: Object.fromEntries(

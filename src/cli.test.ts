@@ -12,9 +12,10 @@ import {
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { pkg, setupOf } from "./executor/fixtures";
+import { orcaDir } from "./lib/home";
 
 const repo = new URL("..", import.meta.url).pathname;
 const changes = () =>
@@ -268,7 +269,7 @@ const runFixture = () => {
 			"run",
 			...args,
 		);
-	return { orca, setup, records, fail, auth: join(tools, "auth") };
+	return { root, orca, setup, records, fail, auth: join(tools, "auth") };
 };
 const token = { CLAUDE_CODE_OAUTH_TOKEN: "fake-token" };
 
@@ -374,11 +375,71 @@ test("orca run without --record-root keeps the record under ~/.orca/runs, outsid
 	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
 	const r = f.orca({ ...token, HOME: home }, f.setup, "--run-id", "r1");
 	assert.equal(r.status, 0, r.stderr);
-	const [repoDir] = readdirSync(join(home, ".orca", "runs"));
-	assert.ok(existsSync(join(home, ".orca", "runs", repoDir, "r1", "run.json")));
+	assert.ok(existsSync(join(orcaDir("runs", f.root, home), "r1", "run.json")));
 });
 
-test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and names the next command", async () => {
+// Setups as orca triage saves them for the fixture's repo.
+const savedSetups = (root: string, ...names: string[]) => {
+	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
+	const dir = orcaDir("setups", root, home);
+	mkdirSync(dir, { recursive: true });
+	for (const n of names)
+		writeFileSync(
+			join(dir, n),
+			JSON.stringify(setupOf([pkg("pay", 2)], { risk: 4 })),
+		);
+	return { home, dir };
+};
+
+test("orca run with no setup runs the repo's newest one and says which", () => {
+	const f = runFixture();
+	const s = savedSetups(
+		f.root,
+		"2026-12-07T09-00-00-000Z-old.json",
+		"2026-12-07T10-00-00-000Z-new.json",
+	);
+	const r = f.orca({ ...token, HOME: s.home }, "--run-id", "r1");
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stderr, /^setup: 2026-12-07T10-00-00-000Z-new\.json\n/m);
+	assert.equal(
+		readFileSync(
+			join(orcaDir("runs", f.root, s.home), "r1", "setup.json"),
+			"utf8",
+		),
+		readFileSync(join(s.dir, "2026-12-07T10-00-00-000Z-new.json"), "utf8"),
+	);
+});
+
+test("orca run <name> picks a saved setup by part of its name; an ambiguous name lists the matches", () => {
+	const f = runFixture();
+	const s = savedSetups(
+		f.root,
+		"2026-12-07T09-00-00-000Z-fix-login.json",
+		"2026-12-07T10-00-00-000Z-fix-checkout.json",
+	);
+	let r = f.orca({ ...token, HOME: s.home }, "login", "--run-id", "r1");
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stderr, /^setup: 2026-12-07T09-00-00-000Z-fix-login\.json\n/m);
+	r = f.orca({ ...token, HOME: s.home }, "fix");
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /"fix" matches several setups/);
+	assert.match(r.stderr, /fix-checkout\.json\n.*fix-login\.json/s);
+});
+
+test("orca run without any saved setup says to triage first", () => {
+	const f = runFixture();
+	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
+	const r = f.orca({ ...token, HOME: home });
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /No setups in .* yet\. Run orca triage first\./);
+});
+
+// orca triage in a fresh git repo against a fake Anthropic API that answers one small assessment.
+const triageCli = async (
+	dirName: string,
+	env: Record<string, string>,
+	...args: string[]
+) => {
 	const assessment = {
 		risk: { score: 1, reason: "copy" },
 		clarity: { score: 5, reason: "exact" },
@@ -414,10 +475,13 @@ test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and na
 	});
 	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
 	try {
-		const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+		const root = join(
+			realpathSync(mkdtempSync(join(tmpdir(), "cli-"))),
+			dirName,
+		);
+		mkdirSync(root);
 		execFileSync("git", ["init", "-q"], { cwd: root });
 		const home = mkdtempSync(join(tmpdir(), "cli-home-"));
-		const out = join(root, "missing", "dir", "setup.json");
 		const r = await new Promise<{
 			status: number | null;
 			stdout: string;
@@ -429,8 +493,7 @@ test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and na
 					new URL("cli.ts", import.meta.url).pathname,
 					"triage",
 					"Fix the typo",
-					"--out",
-					out,
+					...args,
 				],
 				{
 					cwd: root,
@@ -439,6 +502,7 @@ test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and na
 						HOME: home,
 						ANTHROPIC_API_KEY: "sk-cli-test",
 						ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+						...env,
 					},
 				},
 			);
@@ -448,16 +512,45 @@ test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and na
 			child.stderr.on("data", (d) => (stderr += d));
 			child.on("close", (status) => done({ status, stdout, stderr }));
 		});
-		assert.equal(r.status, 0, r.stderr);
-		const setup = JSON.parse(r.stdout);
-		assert.equal(setup.assessment.packages[0].id, "typo");
-		const m = r.stderr.match(/Setup saved: (\S+)\nNext: orca run (\S+)\n$/);
-		assert.ok(m, r.stderr);
-		assert.equal(m[2], m[1]);
-		assert.ok(m[1].startsWith(join(home, ".orca", "setups")));
-		assert.deepEqual(JSON.parse(readFileSync(m[1], "utf8")), setup);
-		assert.deepEqual(JSON.parse(readFileSync(out, "utf8")), setup);
+		return { ...r, root, home };
 	} finally {
 		server.close();
+	}
+};
+
+test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and ends with the next command", async () => {
+	const out = join(
+		mkdtempSync(join(tmpdir(), "cli-out-")),
+		"a",
+		"b",
+		"setup.json",
+	);
+	const r = await triageCli("My Shop", {}, "--out", out);
+	assert.equal(r.status, 0, r.stderr);
+	const setup = JSON.parse(r.stdout);
+	assert.equal(setup.assessment.packages[0].id, "typo");
+	const m = r.stderr.match(/Setup saved: (.+)\nNext: orca run\n$/);
+	assert.ok(m, r.stderr);
+	assert.equal(dirname(m[1]), orcaDir("setups", r.root, r.home));
+	assert.deepEqual(JSON.parse(readFileSync(m[1], "utf8")), setup);
+	assert.deepEqual(JSON.parse(readFileSync(out, "utf8")), setup);
+});
+
+test("the save lines stay last on stderr when the trace can't be exported", async () => {
+	// A collector that refuses every export; a 400 is not retried, so the warning comes at once.
+	const collector = createServer((_req, res) => {
+		res.writeHead(400);
+		res.end();
+	});
+	await new Promise<void>((done) => collector.listen(0, "127.0.0.1", done));
+	try {
+		const r = await triageCli("shop", {
+			OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${(collector.address() as AddressInfo).port}`,
+		});
+		assert.equal(r.status, 0, r.stderr);
+		assert.match(r.stderr, /Could not export the trace/);
+		assert.match(r.stderr, /Setup saved: .+\nNext: orca run\n$/);
+	} finally {
+		collector.close();
 	}
 });

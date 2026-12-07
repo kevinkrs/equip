@@ -7,11 +7,12 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca init [flags]                            set up orca.config.json and .env, asking, or from flags with --yes
 //   orca profile                                 build or refresh the project profile
 //   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.orca/setups, and --out writes a copy
-//   orca run <setup.json> [--record-root <dir>] run a setup's stages with claude from PATH and print the run record (default root ~/.orca/runs)
+//   orca run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
+//                                                without a path, the repo's newest saved setup or the one whose name matches
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
 // With ORCA_CONVEX_URL set, the result also shows in the web app. Not VITE_CONVEX_URL: that is the project's own app.
 const usage =
-	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] | orca run <setup.json> [--record-root <dir>] [--run-id <id>] [--tier-only]";
+	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");
@@ -63,6 +64,7 @@ if (command === "profile" && !rest.length && out === undefined) {
 	const input = rest.join(" ");
 	const run = () => triage(input, config.repo);
 	const url = process.env.ORCA_CONVEX_URL;
+	let saved: string | undefined;
 	try {
 		const t = await (url
 			? recordTriage(url, input, run, (m) => console.error(m))
@@ -80,8 +82,7 @@ if (command === "profile" && !rest.length && out === undefined) {
 				process.exitCode = 1;
 			}
 		try {
-			const saved = saveSetup(t, config.repo);
-			console.error(`Setup saved: ${saved}\nNext: orca run ${saved}`);
+			saved = saveSetup(json, t.ticket.title, config.repo);
 		} catch (e) {
 			console.error(
 				`Could not save the setup: ${e instanceof Error ? e.message : e}`,
@@ -94,6 +95,8 @@ if (command === "profile" && !rest.length && out === undefined) {
 	} finally {
 		await flushTracing();
 	}
+	// Last on stderr, after any tracing warning: the setup just saved is the repo's newest.
+	if (saved) console.error(`Setup saved: ${saved}\nNext: orca run`);
 } else {
 	console.error(usage);
 	process.exitCode = 2;
