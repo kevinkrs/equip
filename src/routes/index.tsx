@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { buildGraph, TICKET, type Triage } from "../components/graph";
-import { isCompact, ResultView } from "../components/ResultView";
+import { ResultView } from "../components/ResultView";
 import { TriageCanvas } from "../components/TriageCanvas";
 import { MOCK_TASKS, taskGid, taskUrl } from "../lib/asana";
 import { reply } from "../lib/reply";
@@ -285,20 +285,18 @@ function Home() {
 					)}
 					{t && (
 						<>
-							{!isCompact(t) && (
-								<button
-									type="button"
-									className="control flex items-center gap-2 px-3 py-1.5 text-sm"
-									onClick={() => setGraph(!graph)}
-								>
-									{graph ? (
-										<ScrollText size={16} aria-hidden="true" />
-									) : (
-										<Network size={16} aria-hidden="true" />
-									)}
-									{graph ? "Show reasoning" : "Open graph"}
-								</button>
-							)}
+							<button
+								type="button"
+								className="control flex items-center gap-2 px-3 py-1.5 text-sm"
+								onClick={() => setGraph(!graph)}
+							>
+								{graph ? (
+									<ScrollText size={16} aria-hidden="true" />
+								) : (
+									<Network size={16} aria-hidden="true" />
+								)}
+								{graph ? "Show reasoning" : "Open graph"}
+							</button>
 							{/* The flag is stored on the triage row; its runId links a tracing backend later. */}
 							{answer && (
 								<button

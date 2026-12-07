@@ -111,22 +111,28 @@ test("the lighter text follows the score, not the target list", () => {
 	);
 });
 
-test("only an https ticket link is offered", () => {
-	const ticket = (url?: string) => ({
-		source: "asana",
+test("only an https link is offered, and Asana only for Asana's host", () => {
+	const ticket = (url?: string, source = "asana") => ({
+		source,
 		title: "t",
 		text: "t",
 		url,
 	});
+	assert.deepStrictEqual(ticketLink(ticket("https://app.asana.com/0/0/1")), {
+		href: "https://app.asana.com/0/0/1",
+		label: "Open in Asana",
+	});
+	// A forged row: an Asana label must not lead elsewhere.
 	assert.strictEqual(
-		ticketLink(ticket("https://app.asana.com/0/0/1")),
-		"https://app.asana.com/0/0/1",
+		ticketLink(ticket("https://app.asana.com.evil.example/0/0/1"))?.label,
+		"Open the ticket",
 	);
 	assert.strictEqual(ticketLink(ticket("javascript:alert(1)")), undefined);
 	assert.strictEqual(
 		ticketLink(ticket("http://app.asana.com/0/0/1")),
 		undefined,
 	);
+	assert.strictEqual(ticketLink(ticket("not a url")), undefined);
 	assert.strictEqual(ticketLink(ticket()), undefined);
 });
 

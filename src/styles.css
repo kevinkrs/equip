@@ -406,32 +406,44 @@ button.control-primary:hover:not(:disabled) {
   align-items: center;
   gap: 8px 16px;
 }
-.handoff-btn {
+.handoff-btn,
+.handoff-quiet {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  padding: 0 14px;
   font-size: 0.875rem;
-  font-weight: 600;
+}
+.handoff-btn {
+  padding: 0 14px;
+}
+button.handoff-btn[aria-disabled="true"] {
+  cursor: default;
+  color: var(--muted);
+  background: var(--panel-raised);
+  border-color: var(--line);
 }
 .handoff-quiet,
+.source {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .source {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-size: 0.8125rem;
-  color: var(--muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .handoff-quiet:hover,
 .source:hover {
   color: var(--text);
 }
-.handoff-note {
-  font-size: 0.8125rem;
-  color: var(--muted);
+/* Last in the verdict band, full width: rule lines are long. */
+.handoff-prompt {
+  flex-basis: 100%;
+  order: 1;
 }
 .handoff-prompt > summary {
   width: fit-content;
@@ -468,7 +480,6 @@ button.control-primary:hover:not(:disabled) {
 .rules-fold {
   grid-column: 1 / -1;
   border-top: 1px solid var(--line);
-  border-right: 0;
 }
 .rules-fold > summary {
   width: fit-content;
@@ -481,14 +492,19 @@ button.control-primary:hover:not(:disabled) {
   .handoff {
     flex-basis: 100%;
   }
-  .handoff-btn,
-  .handoff-quiet,
-  .rules-fold > summary {
-    min-height: 44px;
+  /* Drawn at 32px, touched at 44px. */
+  .handoff-btn::after,
+  .handoff-quiet::after,
+  .rules-fold > summary::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
   }
   .rules-fold > summary {
+    position: relative;
     display: flex;
     align-items: center;
+    min-height: 32px;
   }
 }
 
