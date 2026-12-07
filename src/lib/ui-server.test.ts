@@ -6,7 +6,14 @@ import { after, test } from "node:test";
 import { pkg, setupOf } from "#/executor/fixtures";
 import { handoffOf } from "#/executor/handoff";
 import { orcaDir } from "./home";
-import { startUi } from "./ui-server";
+import { distOf, startUi } from "./ui-server";
+
+test("the build folder is a decoded path, so a clone path with a space or ü still finds it", () => {
+	assert.equal(
+		distOf("file:///Users/a%20b/gr%C3%BCn/src/lib/ui-server.ts"),
+		"/Users/a b/grün/dist/client",
+	);
+});
 
 const home = mkdtempSync(join(tmpdir(), "ui-home-"));
 const repo = join(mkdtempSync(join(tmpdir(), "ui-repo-")), "shop");

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { handoffOf } from "#/executor/handoff";
 import { repoRoot } from "./config";
@@ -16,7 +17,9 @@ declare const Bun: {
 };
 
 // Where `vite build` with SPA mode writes the client and its shell page.
-export const DIST = new URL("../../dist/client", import.meta.url).pathname;
+export const distOf = (moduleUrl: string) =>
+	fileURLToPath(new URL("../../dist/client", moduleUrl));
+export const DIST = distOf(import.meta.url);
 const SHELL = "_shell.html";
 
 type Options = { repo: string; home?: string; port?: number; dist?: string };
