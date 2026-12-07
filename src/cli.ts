@@ -12,10 +12,10 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca plan -                                  read the session's assessment JSON on stdin; print the plan the /orca skill runs
 //   orca run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
 //                                                without a path, the repo's newest saved setup or the one whose name matches
+//   orca ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
-// With ORCA_CONVEX_URL set, the result also shows in the web app. Not VITE_CONVEX_URL: that is the project's own app.
 const usage =
-	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | orca prompt | orca plan - | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet]";
+	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | orca prompt | orca plan - | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet] | orca ui [--port N]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");
@@ -36,6 +36,13 @@ if (process.argv[2] === "prompt" || process.argv[2] === "plan") {
 	const { sessionCommand } = await import("./lib/session-triage");
 	process.exitCode = await sessionCommand(process.argv.slice(2));
 	process.exit();
+}
+// ui only reads saved setups: no team file, no key. It keeps running until Ctrl-C.
+if (process.argv[2] === "ui") {
+	const { uiCommand } = await import("./lib/ui-server");
+	const code = uiCommand(process.argv.slice(3));
+	if (code !== undefined) process.exit(code);
+	await new Promise(() => {});
 }
 // run reads no team file: the setup already holds every decision.
 if (process.argv[2] === "run") {
@@ -85,19 +92,14 @@ if (
 ) {
 	const { config } = await import("./lib/settings");
 	const { triage } = await import("./lib/agent");
-	const { recordTriage } = await import("./lib/store");
 	const { saveSetup, writeCopy } = await import("./lib/home");
 	const { flushTracing } = await import("./lib/tracing");
 	const say = quiet ? undefined : (line: string) => console.error(line);
-	const run = () => triage(input, config.repo, undefined, say);
 	const began = Date.now();
-	const url = process.env.ORCA_CONVEX_URL;
 	let saved: string | undefined;
 	let printed = false;
 	try {
-		const t = await (url
-			? recordTriage(url, input, run, (m) => console.error(m))
-			: run());
+		const t = await triage(input, config.repo, undefined, say);
 		say?.(`Done in ${((Date.now() - began) / 1000).toFixed(1)} s`);
 		const json = JSON.stringify(t, null, 2);
 		if (handoff) {

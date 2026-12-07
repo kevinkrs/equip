@@ -25,7 +25,7 @@ const changes = () =>
 	});
 const before = changes();
 
-// A fresh working directory, so the CLI reads no .env (no Convex writes) and writes no profile into this repo.
+// A fresh working directory, so the CLI reads no .env and writes no profile into this repo.
 const run = (cwd: string, env: Record<string, string>, ...args: string[]) =>
 	runWith(cwd, env, "", ...args);
 const runWith = (
@@ -59,34 +59,12 @@ for (const out of [["--out=x.json"], ["--out", "x.json"]])
 		assert.match(r.stderr, /Set ASANA_TOKEN/);
 	});
 
-// bun loads the project's own .env (a Convex app, say): its VITE_CONVEX_URL is not Orca's and must not be written to.
-test("the project's VITE_CONVEX_URL is ignored", () => {
-	const r = run(
-		mkdtempSync(join(tmpdir(), "cli-")),
-		{ VITE_CONVEX_URL: "http://127.0.0.1:9" },
-		"triage",
-		"https://app.asana.com/0/0/9999",
-	);
-	assert.equal(r.status, 1);
-	assert.equal(
-		r.stderr,
-		"Fetching Asana task…\nTriage failed: Set ASANA_TOKEN (an Asana personal access token) in .env, or paste the ticket text.\n",
-	);
-});
-
-test("an unreachable ORCA_CONVEX_URL is a warning, not the triage's failure", () => {
-	const r = run(
-		mkdtempSync(join(tmpdir(), "cli-")),
-		{ ORCA_CONVEX_URL: "http://127.0.0.1:9" },
-		"triage",
-		"https://app.asana.com/0/0/9999",
-	);
-	assert.equal(r.status, 1);
-	assert.match(
-		r.stderr,
-		/^warning {2}Could not record the triage in Convex at http:\/\/127\.0\.0\.1:9: .*\nFetching Asana task…\nTriage failed: Set ASANA_TOKEN .*\n$/,
-	);
-});
+for (const args of [["--port", "x"], ["--port", "0"], ["--bogus"], ["extra"]])
+	test(`orca ui ${args.join(" ")} prints its usage and exits 2`, () => {
+		const r = cli("ui", ...args);
+		assert.equal(r.status, 2);
+		assert.equal(r.stderr, "Usage: orca ui [--port N]\n");
+	});
 
 test("ticket text starting with - is read after --", () => {
 	const r = cli("triage", "--", "- https://app.asana.com/0/0/9999");
