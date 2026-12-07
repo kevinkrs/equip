@@ -12,7 +12,7 @@ export function viewOfHash(hash: string) {
 	try {
 		key = raw ? decodeURIComponent(raw) : undefined;
 	} catch {}
-	return { run: run || undefined, key, graph: !key };
+	return { run: run || undefined, key };
 }
 
 export const decisionsFor = (t: Pick<Triage, "decisions">, agent: Agent) =>

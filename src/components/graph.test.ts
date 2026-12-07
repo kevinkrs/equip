@@ -5,36 +5,30 @@ import { applyRuleset } from "../lib/agent";
 import type { Assessment, Setup } from "../lib/setup";
 import { buildGraph, decisionsFor, viewOfHash } from "./graph";
 
-test("a bare ticket link opens the canvas, a link to an agent its reasoning", () => {
+test("a link names a ticket, and maybe an agent; a broken escape drops only the agent", () => {
 	const file = "2026-12-07T09-04-22-372Z-fix-login";
 	assert.deepStrictEqual(viewOfHash(""), {
 		run: undefined,
 		key: undefined,
-		graph: true,
 	});
 	assert.deepStrictEqual(viewOfHash(`#${file}`), {
 		run: file,
 		key: undefined,
-		graph: true,
 	});
 	assert.deepStrictEqual(viewOfHash(`#${file}/worker-1`), {
 		run: file,
 		key: "worker-1",
-		graph: false,
 	});
 	assert.deepStrictEqual(
 		viewOfHash(`#${file}/${encodeURIComponent("S1 tier")}`),
 		{
 			run: file,
 			key: "S1 tier",
-			graph: false,
 		},
 	);
-	// A cut escape is dropped, and the ticket still opens on the canvas.
 	assert.deepStrictEqual(viewOfHash(`#${file}/%E0%A4%A`), {
 		run: file,
 		key: undefined,
-		graph: true,
 	});
 });
 

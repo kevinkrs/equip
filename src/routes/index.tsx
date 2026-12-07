@@ -21,15 +21,16 @@ type List = {
 
 function Home() {
 	const [list, setList] = useState<List>();
-	// The setup on screen, with the id it was loaded for, so a stale one is never shown for another ticket.
-	const [loaded, setLoaded] = useState<{ id: string; t: Triage }>();
+	// The setup on screen, with the id it was loaded for, so a stale one is never shown for another ticket. No t: it can't be read.
+	const [loaded, setLoaded] = useState<{ id: string; t?: Triage }>();
 	// What is shown: a ticket (none = the newest) and what is selected in it, an agent id or a rule. The URL hash carries it, so a view can be linked.
-	const [initial] = useState(() =>
+	const [shown, setShown] = useState<{ run?: string; key?: string }>(() =>
 		viewOfHash(typeof window === "undefined" ? "" : location.hash),
 	);
-	const [shown, setShown] = useState<{ run?: string; key?: string }>(initial);
-	// The canvas is the default view; a link to an agent opens its reasoning.
-	const [graph, setGraph] = useState(initial.graph);
+	// Canvas or reasoning: set by the effect below whenever the ticket changes.
+	const [graph, setGraph] = useState(true);
+	// The list's last refresh failed: the server is gone.
+	const [down, setDown] = useState(false);
 	// Set when a graph node brings the reasoning back, so focus has a place to land.
 	const [fromGraph, setFromGraph] = useState(false);
 	// One-shot: the reasoning reads it when it opens (child effects run first), then it is cleared.
@@ -53,9 +54,17 @@ function Home() {
 		const refresh = () => {
 			if (document.visibilityState !== "visible") return;
 			fetch("/api/setups")
-				.then((r) => (r.ok ? (r.json() as Promise<List>) : undefined))
-				.then((l) => l && setList(l))
-				.catch(() => {});
+				.then((r) => {
+					if (!r.ok) throw new Error(String(r.status));
+					return r.json() as Promise<List>;
+				})
+				.then(
+					(l) => {
+						setList(l);
+						setDown(false);
+					},
+					() => setDown(true),
+				);
 		};
 		refresh();
 		const timer = setInterval(refresh, 3000);
@@ -74,22 +83,25 @@ function Home() {
 		let live = true;
 		fetch(`/api/setups/${encodeURIComponent(ticketId)}`)
 			.then((r) => (r.ok ? (r.json() as Promise<Triage>) : undefined))
-			.then((t) => live && t && setLoaded({ id: ticketId, t }))
-			.catch(() => {});
+			.catch(() => undefined)
+			.then((t) => live && setLoaded({ id: ticketId, t }));
 		return () => {
 			live = false;
 		};
 	}, [ticketId]);
-	const t = loaded && loaded.id === ticketId ? loaded.t : undefined;
+	const t = loaded?.id === ticketId ? loaded?.t : undefined;
+	const unreadable = !!ticketId && loaded?.id === ticketId && !loaded.t;
+	// A stale link's agent belongs to the ticket it named, not to the newest one shown instead.
+	const key = shown.run === ticketId ? shown.key : undefined;
 	// Another ticket, including a new result from the terminal, opens on the canvas; only a link to one of its agents opens the reasoning.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: only a change of ticket resets the view, read against the hash at that moment
 	useEffect(() => {
-		if (ticketId) setGraph(!(ticketId === shown.run && shown.key));
+		if (ticketId) setGraph(!key);
 	}, [ticketId]);
 
 	// The canvas names its nodes by position; the selection names the agent.
 	const nodes = t ? buildGraph(t.setup.steps, t.assessment.packages).nodes : [];
-	const node = nodes.find((n) => n.agent && n.agent.id === shown.key);
+	const node = nodes.find((n) => n.agent && n.agent.id === key);
 
 	// Space the floating bar covers, kept free for the reasoning and the fitted chain. The bar grows when the ticket list loads, so it is observed, not only the window.
 	const [inset, setInset] = useState({ top: 0, right: 0, bottom: 0 });
@@ -129,7 +141,7 @@ function Home() {
 					<ResultView
 						key={ticket.id}
 						t={t}
-						selected={shown.key}
+						selected={key}
 						focusOnOpen={fromGraph}
 						onSelect={(key) => show(ticket.id, key)}
 					/>
@@ -138,10 +150,14 @@ function Home() {
 				<div className="canvas grid place-items-center p-6">
 					<p className="max-w-[40ch] text-center text-[var(--muted)]">
 						{!list
-							? "Loading the triaged tickets…"
-							: ticket
-								? "Loading the setup…"
-								: `No triages for ${list.repo} yet. Run /orca with a ticket in Claude Code, and it shows up here.`}
+							? down
+								? ""
+								: "Loading the triaged tickets…"
+							: unreadable
+								? "This setup can't be read. It may have been deleted."
+								: ticket
+									? "Loading the setup…"
+									: `No triages for ${list.repo} yet. Run /orca with a ticket in Claude Code, and it shows up here.`}
 					</p>
 				</div>
 			)}
@@ -189,6 +205,14 @@ function Home() {
 						<Handoff key={ticket.id} t={t} prompt={false} />
 					)}
 				</div>
+				{/* Always in the DOM, so a screen reader announces the line when it appears. */}
+				<output
+					className={
+						down ? "mt-2 block text-sm text-[var(--danger)]" : "sr-only"
+					}
+				>
+					{down ? "The Orca UI server stopped. Run orca ui again." : ""}
+				</output>
 			</header>
 		</div>
 	);
