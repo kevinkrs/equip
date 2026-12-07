@@ -76,20 +76,33 @@ const readSetupFile = (path: string) => {
 	}
 };
 
+// Saved files never change, so each is parsed once per process; null marks one that doesn't parse.
+const listed = new Map<string, { title: string; score: number } | null>();
+
 // The UI's list: the repo's saved setups that parse, newest first, by file name without .json.
 export function listSetups(repo: string, home = homedir()) {
 	const dir = orcaDir("setups", repo, home);
 	return savedFiles(dir).flatMap((f) => {
-		const setup = readSetupFile(join(dir, f));
-		return setup ? [{ id: f.slice(0, -5), setup }] : [];
+		const path = join(dir, f);
+		if (!listed.has(path)) {
+			const setup = readSetupFile(path);
+			listed.set(
+				path,
+				setup
+					? { title: setup.ticket.title, score: setup.hardness.score }
+					: null,
+			);
+		}
+		const entry = listed.get(path);
+		return entry ? [{ id: f.slice(0, -5), ...entry }] : [];
 	});
 }
 
-// One setup by the id the browser sends; only a name from the folder's listing is ever opened.
+// One setup by the id the browser sends. SAVED allows no "/" or "..", so the id can't leave the folder.
 export function readSetup(id: string, repo: string, home = homedir()) {
-	const dir = orcaDir("setups", repo, home);
-	const file = savedFiles(dir).find((f) => f === `${id}.json`);
-	return file ? readSetupFile(join(dir, file)) : undefined;
+	return SAVED.test(`${id}.json`)
+		? readSetupFile(join(orcaDir("setups", repo, home), `${id}.json`))
+		: undefined;
 }
 
 // The repo's setup that `orca run` means: the newest with no name, else the one name picks out.

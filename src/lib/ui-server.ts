@@ -41,11 +41,7 @@ function handler({ repo, home, dist = DIST }: Options) {
 		if (req.method === "GET" && pathname === "/api/setups")
 			return Response.json({
 				repo: name,
-				setups: listSetups(repo, home).map(({ id, setup }) => ({
-					id,
-					title: setup.ticket.title,
-					score: setup.hardness.score,
-				})),
+				setups: listSetups(repo, home),
 			});
 		if (req.method === "GET" && pathname.startsWith("/api/setups/")) {
 			let id = "";
