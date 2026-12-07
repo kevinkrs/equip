@@ -41,8 +41,11 @@ cd ~/code/my-project
 orca init                                    # set up orca.config.json and .env, step by step
 orca profile                                 # build or refresh the project profile
 orca triage "<link or text>"                 # triage a ticket against this project
-orca triage "<link or text>" --out=setup.json # also write the setup to a file
+orca triage "<link or text>" --out=setup.json # also write a copy of the setup to a file
+orca run ~/.orca/setups/<repo>/<file>.json   # run the setup's agents; the record goes to ~/.orca/runs
 ```
+
+- **Every triage keeps its setup** in `~/.orca/setups/<repo name>-<hash of its path>/<time>-<title>.json`, outside the repo, and its last two stderr lines name the file and the `orca run` command for it. Stdout stays the setup JSON. `--out` writes an extra copy and creates missing folders. `orca run` keeps its record in `~/.orca/runs/<repo name>-<hash>/<run id>/` unless `--record-root` names another folder.
 
 - **`orca init`** asks for the providers, checks each key with `GET /v1/models` (no paid call), then the triage model, the tier models and tracing. It writes nothing before you confirm the summary: `orca.config.json` at the git root (or `--dir`), the keys you typed, a base URL and a personal OTLP endpoint into `.env` (mode 600, other lines kept, `.env` added to `.gitignore`), and the project profile. A key already in your environment is not copied. At the end it offers a sample triage, the only step that calls a model (once, default No). For CI: `orca init --yes`, with `--provider`, `--base-url`, `--triage-model`, `--tier light=<id>`, `--tracing`, `--skip-checks`, `--force` and `--quiet`; keys come only from the environment. Exit codes: 0 written or up to date, 1 a failed check with `--yes` or a failed write, 2 a usage error or a question without a terminal, 130 Ctrl+C.
 - **The project profile** is a plain scan of the repository, no model call: stack, package manager, dependencies, areas with their file and test counts, test commands, and agent docs such as `AGENTS.md` or `CLAUDE.md`. It is stored at the project's git root as `.orca/profile.json`, built on the first triage if missing, and meant to be committed so the team reuses it.
@@ -52,7 +55,7 @@ orca triage "<link or text>" --out=setup.json # also write the setup to a file
 
 ## Output
 
-A triage prints, and with `--out` writes, one JSON document of schema `orca.setup/1.0`: the ticket, the project, the assessment, the hardness, the setup with its agents, the decisions and what the triage cost. The zod source is `src/lib/setup.ts`; `schema/orca-setup-1.json` is its JSON Schema, regenerated with `bun run schema`. Versioning: a minor version only adds optional fields, and readers ignore fields they don't know. Anything removed, renamed or made required is a new major version, and the executor refuses a major version it doesn't know.
+A triage prints and saves one JSON document of schema `orca.setup/1.0`: the ticket, the project, the assessment, the hardness, the setup with its agents, the decisions and what the triage cost. The zod source is `src/lib/setup.ts`; `schema/orca-setup-1.json` is its JSON Schema, regenerated with `bun run schema`. Versioning: a minor version only adds optional fields, and readers ignore fields they don't know. Anything removed, renamed or made required is a new major version, and the executor refuses a major version it doesn't know.
 
 ## Configuration
 

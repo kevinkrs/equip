@@ -1,10 +1,11 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { repoRoot } from "#/lib/config";
+import { orcaDir } from "#/lib/home";
 import { AUTH, EXTRA_ENV, runStages } from "./run";
 
 export const RUN_USAGE =
-	"Usage: orca run <setup.json> --record-root <dir> [--run-id <id>] [--tier-only]";
+	"Usage: orca run <setup.json> [--record-root <dir>] [--run-id <id>] [--tier-only]";
 
 /** orca run: runs a setup's stages with claude from PATH, prints run.json, and returns the exit code. */
 export function runCommand(
@@ -32,8 +33,7 @@ export function runCommand(
 		return 2;
 	}
 	const [setupFile, ...extra] = a.positionals;
-	const recordRoot = a.values["record-root"];
-	if (!setupFile || extra.length || !recordRoot) {
+	if (!setupFile || extra.length) {
 		io.err(RUN_USAGE);
 		return 2;
 	}
@@ -50,15 +50,17 @@ export function runCommand(
 			? "billing: Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)"
 			: "billing: API key (ANTHROPIC_API_KEY)",
 	);
+	const repo = repoRoot(env);
 	try {
 		const summary = runStages({
 			setupFile: resolve(setupFile),
-			repo: repoRoot(env),
+			repo,
 			claudeBin: "claude",
 			auth: { [auth]: env[auth] as string },
 			runId:
 				a.values["run-id"] ?? new Date().toISOString().replace(/[:.]/g, "-"),
-			recordRoot: resolve(recordRoot),
+			// Default: outside the repo, so the agents can't edit their own record.
+			recordRoot: resolve(a.values["record-root"] ?? orcaDir("runs", repo)),
 			tierOnly: a.values["tier-only"],
 			// Telemetry and the proxy reach the claude processes; nothing else of this env does.
 			extraEnv: Object.fromEntries(

@@ -351,15 +351,113 @@ test("orca run with only an API key bills the API key", () => {
 
 test("orca run without auth says how to get a subscription token, and needs a record root", () => {
 	const f = runFixture();
-	let r = f.orca({}, f.setup, "--record-root", f.records);
+	const r = f.orca({}, f.setup, "--record-root", f.records);
 	assert.equal(r.status, 2);
 	assert.equal(
 		r.stderr,
 		"orca run needs CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` for a Claude subscription) or ANTHROPIC_API_KEY.\n",
 	);
-	r = f.orca(token, f.setup);
-	assert.equal(r.status, 2);
-	assert.match(r.stderr, /Usage: orca run <setup\.json> --record-root <dir>/);
 	assert.deepEqual(readdirSync(f.records), []);
 	assert.ok(!r.stderr.includes("fake-token"));
+});
+
+test("orca run creates a --record-root that doesn't exist yet", () => {
+	const f = runFixture();
+	const root = join(mkdtempSync(join(tmpdir(), "cli-rr-")), "a", "b");
+	const r = f.orca(token, f.setup, "--record-root", root, "--run-id", "r1");
+	assert.equal(r.status, 0, r.stderr);
+	assert.ok(existsSync(join(root, "r1", "run.json")));
+});
+
+test("orca run without --record-root keeps the record under ~/.orca/runs, outside the repo", () => {
+	const f = runFixture();
+	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
+	const r = f.orca({ ...token, HOME: home }, f.setup, "--run-id", "r1");
+	assert.equal(r.status, 0, r.stderr);
+	const [repoDir] = readdirSync(join(home, ".orca", "runs"));
+	assert.ok(existsSync(join(home, ".orca", "runs", repoDir, "r1", "run.json")));
+});
+
+test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and names the next command", async () => {
+	const assessment = {
+		risk: { score: 1, reason: "copy" },
+		clarity: { score: 5, reason: "exact" },
+		sensitive: [],
+		packages: [
+			{
+				id: "typo",
+				name: "Fix typo",
+				area: "frontend",
+				complexity: 1,
+				reason: "one string",
+				dependsOn: [],
+				files: 1,
+				paths: [],
+				humanHours: 0.1,
+			},
+		],
+	};
+	const server = createServer((_req, res) => {
+		res.writeHead(200, { "content-type": "application/json" });
+		res.end(
+			JSON.stringify({
+				id: "msg_1",
+				type: "message",
+				role: "assistant",
+				model: "claude-sonnet-5-5",
+				content: [{ type: "text", text: JSON.stringify(assessment) }],
+				stop_reason: "end_turn",
+				stop_sequence: null,
+				usage: { input_tokens: 10, output_tokens: 5 },
+			}),
+		);
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	try {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+		execFileSync("git", ["init", "-q"], { cwd: root });
+		const home = mkdtempSync(join(tmpdir(), "cli-home-"));
+		const out = join(root, "missing", "dir", "setup.json");
+		const r = await new Promise<{
+			status: number | null;
+			stdout: string;
+			stderr: string;
+		}>((done) => {
+			const child = spawn(
+				"bun",
+				[
+					new URL("cli.ts", import.meta.url).pathname,
+					"triage",
+					"Fix the typo",
+					"--out",
+					out,
+				],
+				{
+					cwd: root,
+					env: {
+						PATH: process.env.PATH,
+						HOME: home,
+						ANTHROPIC_API_KEY: "sk-cli-test",
+						ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+					},
+				},
+			);
+			let stdout = "";
+			let stderr = "";
+			child.stdout.on("data", (d) => (stdout += d));
+			child.stderr.on("data", (d) => (stderr += d));
+			child.on("close", (status) => done({ status, stdout, stderr }));
+		});
+		assert.equal(r.status, 0, r.stderr);
+		const setup = JSON.parse(r.stdout);
+		assert.equal(setup.assessment.packages[0].id, "typo");
+		const m = r.stderr.match(/Setup saved: (\S+)\nNext: orca run (\S+)\n$/);
+		assert.ok(m, r.stderr);
+		assert.equal(m[2], m[1]);
+		assert.ok(m[1].startsWith(join(home, ".orca", "setups")));
+		assert.deepEqual(JSON.parse(readFileSync(m[1], "utf8")), setup);
+		assert.deepEqual(JSON.parse(readFileSync(out, "utf8")), setup);
+	} finally {
+		server.close();
+	}
 });

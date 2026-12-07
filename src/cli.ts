@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
@@ -7,12 +6,12 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 // Runs from inside the project a ticket lands in, as orca after bun link, or as bun <this repo>/src/cli.ts:
 //   orca init [flags]                            set up orca.config.json and .env, asking, or from flags with --yes
 //   orca profile                                 build or refresh the project profile
-//   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project, optionally writing the setup to a file
-//   orca run <setup.json> --record-root <dir>   run a setup's stages with claude from PATH and print the run record
+//   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.orca/setups, and --out writes a copy
+//   orca run <setup.json> [--record-root <dir>] run a setup's stages with claude from PATH and print the run record (default root ~/.orca/runs)
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
 // With ORCA_CONVEX_URL set, the result also shows in the web app. Not VITE_CONVEX_URL: that is the project's own app.
 const usage =
-	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] | orca run <setup.json> --record-root <dir> [--run-id <id>] [--tier-only]";
+	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] | orca run <setup.json> [--record-root <dir>] [--run-id <id>] [--tier-only]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");
@@ -59,6 +58,7 @@ if (command === "profile" && !rest.length && out === undefined) {
 	const { config } = await import("./lib/settings");
 	const { triage } = await import("./lib/agent");
 	const { recordTriage } = await import("./lib/store");
+	const { saveSetup, writeCopy } = await import("./lib/home");
 	const { flushTracing } = await import("./lib/tracing");
 	const input = rest.join(" ");
 	const run = () => triage(input, config.repo);
@@ -71,12 +71,23 @@ if (command === "profile" && !rest.length && out === undefined) {
 		console.log(json);
 		// The setup is already on stdout, so a failed write is not a failed triage.
 		if (out)
-			await writeFile(out, `${json}\n`).catch((e) => {
+			try {
+				writeCopy(out, json);
+			} catch (e) {
 				console.error(
 					`Could not write ${out}: ${e instanceof Error ? e.message : e}`,
 				);
 				process.exitCode = 1;
-			});
+			}
+		try {
+			const saved = saveSetup(t, config.repo);
+			console.error(`Setup saved: ${saved}\nNext: orca run ${saved}`);
+		} catch (e) {
+			console.error(
+				`Could not save the setup: ${e instanceof Error ? e.message : e}`,
+			);
+			process.exitCode = 1;
+		}
 	} catch (e) {
 		console.error(`Triage failed: ${e instanceof Error ? e.message : e}`);
 		process.exitCode = 1;
