@@ -20,7 +20,7 @@ Before you score it, use everything you can see:
 Then ${RUBRIC}
 
 Then write one JSON object with these fields:
-- "ticket": the ticket's text copied word for word, then, under the line "Images and attachments:", what they show;
+- "ticket": the ticket's name on the first line, a blank line, then its description and comments copied word for word, then, under the line "Images and attachments:", what they show;
 - "link": the ticket's URL, if it has one;
 - "model": the model ID you run as, such as claude-sonnet-5-5;
 - "assessment": an object that matches the JSON schema at the end.`;

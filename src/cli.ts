@@ -77,7 +77,12 @@ if (
 	console.log(
 		`Wrote ${resolve(config.repo, PROFILE_PATH)}: ${p.name}, ${p.files} files, ${p.areas.length} areas, ${p.tests.files} test files.`,
 	);
-} else if (command === "triage" && input.trim() && out !== "") {
+} else if (
+	command === "triage" &&
+	// "-" was the plugin's stdin form; it never reads stdin now, so it must not become a paid triage of "-".
+	!["", "-"].includes(input.trim()) &&
+	out !== ""
+) {
 	const { config } = await import("./lib/settings");
 	const { triage } = await import("./lib/agent");
 	const { recordTriage } = await import("./lib/store");
