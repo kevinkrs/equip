@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
 import { modelName } from "../lib/model";
 import type { Agent, Triage } from "./graph";
 
@@ -7,6 +8,14 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const sentence = (s: string) => cap(s) + (/[.!?]$/.test(s) ? "" : ".");
 const tokens = (n: number) =>
 	n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+
+// One or two agents fill no three columns: the rules fold away and the graph is not offered.
+export const isCompact = (t: Pick<Triage, "setup">) =>
+	t.setup.steps.reduce((n, s) => n + s.agents.length, 0) <= 2;
+
+// Only a web link is offered: a hand-edited setup must not turn the link into script.
+export const ticketLink = (ticket: Triage["ticket"]) =>
+	ticket.url && /^https:\/\//.test(ticket.url) ? ticket.url : undefined;
 
 // Rules are listed under the stage of the first agent they placed; the pattern rule places none.
 export function rulesByStage(t: Pick<Triage, "setup" | "decisions">) {
@@ -127,6 +136,77 @@ export function ResultView({
 	}, []);
 	const agents = setup.steps.flatMap((s) => s.agents);
 	const groups = rulesByStage(t);
+	const compact = isCompact(t);
+	const link = ticketLink(t.ticket);
+	// Folded rules open when a link selects one, so its row can take focus.
+	const [rulesOpen, setRulesOpen] = useState(!compact || !!rule);
+
+	const ruleList = (
+		<>
+			{groups.map((g) => (
+				<div key={g.stage} className="group">
+					<h4>{cap(g.stage)}</h4>
+					{g.decisions.map((d) => {
+						const on = d.rule === rule;
+						return (
+							<button
+								key={d.rule}
+								id={`rule-${d.rule}`}
+								type="button"
+								className="row"
+								aria-pressed={on}
+								data-dim={rule && !on ? "" : undefined}
+								onClick={() => onSelect(on ? undefined : `${RULE}${d.rule}`)}
+							>
+								<span className="rule">{d.rule}</span>
+								<span className="row-title">{cap(d.decision)}</span>
+								<span className="row-sub">{sentence(d.because)}</span>
+								{on && (
+									<span className="row-sub lighter">
+										{d.lighterIf ? (
+											<>
+												<b>Lighter if</b> {d.lighterIf}.
+											</>
+										) : (
+											"The ruleset names nothing that would make this lighter."
+										)}
+									</span>
+								)}
+							</button>
+						);
+					})}
+				</div>
+			))}
+		</>
+	);
+	const rules = compact ? (
+		<details
+			className="chain-col rules-fold"
+			aria-labelledby="h-rules"
+			open={rulesOpen}
+			onToggle={(e) => setRulesOpen(e.currentTarget.open)}
+		>
+			<summary className="col-head">
+				<span id="h-rules" className="contents">
+					Rules that fired:{" "}
+					<span>
+						{t.decisions.length}, ruleset v{t.ruleset}
+					</span>
+				</span>
+			</summary>
+			{ruleList}
+		</details>
+	) : (
+		<section className="chain-col" aria-labelledby="h-rules">
+			<h3 id="h-rules" className="col-head">
+				Rules that fired:{" "}
+				<span>
+					{t.decisions.length}, ruleset v{t.ruleset}
+				</span>
+			</h3>
+			{ruleList}
+		</section>
+	);
 
 	return (
 		<div className="result" data-selected={narrow ? "" : undefined}>
@@ -149,6 +229,15 @@ export function ResultView({
 					<h2 id="verdict-title" tabIndex={-1}>
 						{t.ticket.title}
 					</h2>
+					{link && (
+						<a className="source" href={link} target="_blank" rel="noreferrer">
+							{t.ticket.source === "asana"
+								? "Open in Asana"
+								: "Open the ticket"}
+							<ExternalLink size={14} aria-hidden="true" />
+							<span className="sr-only"> (opens in a new tab)</span>
+						</a>
+					)}
 					<p className="text-[var(--muted)]">{sentence(setup.summary)}</p>
 				</div>
 				<p className="cost">
@@ -158,7 +247,7 @@ export function ResultView({
 				</p>
 			</section>
 
-			<div className="chain">
+			<div className="chain" data-compact={compact ? "" : undefined}>
 				<section className="chain-col" aria-labelledby="h-drivers">
 					<h3 id="h-drivers" className="col-head">
 						Why it is hard: <span>the worst driver sets it</span>
@@ -195,51 +284,7 @@ export function ResultView({
 					</div>
 				</section>
 
-				<section className="chain-col" aria-labelledby="h-rules">
-					<h3 id="h-rules" className="col-head">
-						Rules that fired:{" "}
-						<span>
-							{t.decisions.length}, ruleset v{t.ruleset}
-						</span>
-					</h3>
-					{groups.map((g) => (
-						<div key={g.stage} className="group">
-							<h4>{cap(g.stage)}</h4>
-							{g.decisions.map((d) => {
-								const on = d.rule === rule;
-								return (
-									<button
-										key={d.rule}
-										id={`rule-${d.rule}`}
-										type="button"
-										className="row"
-										aria-pressed={on}
-										data-dim={rule && !on ? "" : undefined}
-										onClick={() =>
-											onSelect(on ? undefined : `${RULE}${d.rule}`)
-										}
-									>
-										<span className="rule">{d.rule}</span>
-										<span className="row-title">{cap(d.decision)}</span>
-										<span className="row-sub">{sentence(d.because)}</span>
-										{on && (
-											<span className="row-sub lighter">
-												{d.lighterIf ? (
-													<>
-														<b>Lighter if</b> {d.lighterIf}.
-													</>
-												) : (
-													"The ruleset names nothing that would make this lighter."
-												)}
-											</span>
-										)}
-									</button>
-								);
-							})}
-						</div>
-					))}
-				</section>
-
+				{!compact && rules}
 				<section className="chain-col agents-col" aria-labelledby="h-agents">
 					<h3 id="h-agents" className="col-head">
 						The setup: <span>{agents.length} agents</span>
@@ -260,6 +305,7 @@ export function ResultView({
 						</div>
 					))}
 				</section>
+				{compact && rules}
 			</div>
 		</div>
 	);

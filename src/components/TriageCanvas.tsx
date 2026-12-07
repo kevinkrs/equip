@@ -16,7 +16,6 @@ import {
 	type Triage,
 } from "./graph";
 
-export const HEAT = ["#4fe3c9", "#6ea8ff", "#b08cff", "#ffb056", "#ff7a7a"];
 const TIERS = ["light", "standard", "strong", "frontier"];
 
 type View = { x: number; y: number; k: number };
@@ -179,7 +178,6 @@ export function TriageCanvas({
 	};
 
 	const at = new Map(graph.nodes.map((n) => [n.id, n]));
-	const heat = HEAT[t.hardness.score - 1];
 
 	return (
 		<section
@@ -289,7 +287,7 @@ export function TriageCanvas({
 									<span className="text-[var(--muted)]">
 										{t.setup.pattern} setup
 									</span>
-									<span className="font-bold" style={{ color: heat }}>
+									<span className="font-bold">
 										{t.hardness.score}/5 {t.hardness.label}
 									</span>
 								</span>
