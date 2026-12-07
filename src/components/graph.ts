@@ -8,7 +8,7 @@ export type Agent = Step["agents"][number];
 // The UI's name for a model: claude-sonnet-5-5 reads "Sonnet 5.5". Anything else stays its raw ID; the setup keeps the full one.
 export function modelLabel(id: string) {
 	const name = modelName(id);
-	const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(name);
+	const m = /^claude-([a-z]+)-(\d+)-(\d{1,2})(?:-\d{8})?$/.exec(name);
 	return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : name;
 }
 

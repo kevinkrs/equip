@@ -10,6 +10,7 @@ test("the UI names Claude models by family and version, anything else by its raw
 	assert.equal(modelLabel("anthropic:claude-fable-5-2"), "Fable 5.2");
 	assert.equal(modelLabel("anthropic:claude-haiku-5-5-20261001"), "Haiku 5.5");
 	assert.equal(modelLabel("openai:gpt-5.1-mini"), "gpt-5.1-mini");
+	assert.equal(modelLabel("claude-opus-4-20250514"), "claude-opus-4-20250514");
 });
 
 test("a link names a ticket, and maybe an agent; a broken escape drops only the agent", () => {
