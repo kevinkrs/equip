@@ -164,7 +164,8 @@ function Home() {
 
 			<header ref={bar} className="window bar">
 				<h1 className="text-lg font-extrabold tracking-tight">Agent triage</h1>
-				<div className="mt-2 flex flex-wrap items-center gap-2">
+				{/* Top-aligned, so the toggle lines up with the copy buttons, not with the middle of buttons plus hint. */}
+				<div className="mt-2 flex flex-wrap items-start gap-2">
 					{tickets.length > 0 && (
 						<label className="relative min-w-0 max-w-full">
 							<span className="sr-only">Triaged ticket</span>
