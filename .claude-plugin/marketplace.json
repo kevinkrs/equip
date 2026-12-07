@@ -1,0 +1,11 @@
+{
+  "name": "orca-local",
+  "owner": { "name": "Orca" },
+  "plugins": [
+    {
+      "name": "orca",
+      "source": "./plugin",
+      "description": "Triage a ticket and run the agent setup it needs in this session"
+    }
+  ]
+}
