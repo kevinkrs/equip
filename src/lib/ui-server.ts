@@ -72,10 +72,12 @@ function handler({ repo, home, dist = DIST }: Options) {
 }
 
 // 4600 or the next free port: a second repo gets its own server. Not 4317/4318, the OTLP ports tracing may use.
+// A port the user picked is used or refused, never swapped for another.
 export function startUi(options: Options) {
 	const fetch = handler(options);
 	const first = options.port ?? 4600;
-	for (let port = first; port < first + 20; port++)
+	const last = options.port === undefined ? first + 19 : first;
+	for (let port = first; port <= last; port++)
 		try {
 			return Bun.serve({
 				hostname: "127.0.0.1",
@@ -85,7 +87,11 @@ export function startUi(options: Options) {
 		} catch (e) {
 			if ((e as { code?: string }).code !== "EADDRINUSE") throw e;
 		}
-	throw new Error("No free port in the 20 after the first one tried.");
+	throw new Error(
+		first === last
+			? `Port ${first} is in use.`
+			: `Ports ${first} to ${last} are in use.`,
+	);
 }
 
 /** orca ui [--port N]: returns an exit code when it doesn't start, else undefined and the server keeps running. */
@@ -113,7 +119,13 @@ export function uiCommand(args: string[]) {
 		return 1;
 	}
 	const repo = repoRoot(process.env);
-	const server = startUi({ repo, port });
+	let server: ReturnType<typeof startUi>;
+	try {
+		server = startUi({ repo, port });
+	} catch (e) {
+		console.error(e instanceof Error ? e.message : e);
+		return 1;
+	}
 	console.log(
 		`Orca UI for ${basename(resolve(repo))}: http://127.0.0.1:${server.port}`,
 	);

@@ -5,7 +5,8 @@ import type { Triage } from "./graph";
 type Built = { command: string; prompt: string } | { error: string };
 
 // The way out of a triage: the claude command for this setup, built on the server like orca triage --handoff.
-export function Handoff({ t }: { t: Triage }) {
+// prompt={false} in the bar over the canvas: the prompt's long rule lines need the verdict band's width.
+export function Handoff({ t, prompt = true }: { t: Triage; prompt?: boolean }) {
 	const [built, setBuilt] = useState<Built>();
 	const [copied, setCopied] = useState<"command" | "json">();
 	// The text that could not be copied, offered for a manual copy; a new object re-selects it after each failure.
@@ -119,7 +120,7 @@ export function Handoff({ t }: { t: Triage }) {
 					</>
 				)}
 			</div>
-			{ready && (
+			{prompt && ready && (
 				<details className="handoff-prompt">
 					<summary>Prompt</summary>
 					<pre>{ready.prompt}</pre>

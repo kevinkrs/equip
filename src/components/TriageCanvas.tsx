@@ -7,10 +7,10 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { modelName } from "../lib/model";
 import {
 	buildGraph,
 	type GraphNode,
+	modelLabel,
 	NODE_H,
 	NODE_W,
 	type Triage,
@@ -270,7 +270,7 @@ export function TriageCanvas({
 							<>
 								<span className="flex items-baseline justify-between gap-2">
 									{/* The details show the full ID. */}
-									<span className="model">{modelName(n.agent.model)}</span>
+									<span className="model">{modelLabel(n.agent.model)}</span>
 									{n.agent.title && (
 										<span className="truncate text-xs text-[var(--muted)]">
 											{n.agent.role}

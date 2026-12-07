@@ -50,7 +50,7 @@ writeFileSync(
 );
 writeFileSync(join(setups, "notes.json"), JSON.stringify(older));
 
-// A random free port, so the test never fights a real `orca ui` on 4600.
+// A random free port for most tests; only the default-port test uses the 4600 range.
 const server = startUi({
 	repo,
 	home,
@@ -153,11 +153,21 @@ test("static files come from the build, and any other path gets the shell", asyn
 		);
 });
 
-test("a taken port moves to the next free one", async () => {
-	const second = startUi({ repo, home, dist, port: server.port });
+test("a port the user picked that is taken is refused, not swapped", () => {
+	assert.throws(() => startUi({ repo, home, dist, port: server.port }), {
+		message: `Port ${server.port} is in use.`,
+	});
+});
+
+test("without --port, a taken default moves to the next free port", async () => {
+	const first = startUi({ repo, home, dist });
+	const second = startUi({ repo, home, dist });
 	try {
-		assert.equal(second.port, server.port + 1);
+		// A real `orca ui` may hold ports in the range too, so only the order and the range are fixed.
+		assert.ok(first.port >= 4600 && second.port > first.port);
+		assert.ok(second.port <= 4619);
 	} finally {
+		await first.stop(true);
 		await second.stop(true);
 	}
 });

@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
-import { modelName } from "../lib/model";
 import type { Agent, Triage } from "./graph";
+import { modelLabel } from "./graph";
 import { Handoff } from "./Handoff";
 
 // The ruleset writes its reasons as sentence fragments.
@@ -14,7 +14,7 @@ const tokens = (n: number) =>
 export function TriageMeta({ t }: { t: Triage }) {
 	return (
 		<p className="cost">
-			Triage <b>{modelName(t.triage.model)}</b>
+			Triage <b>{modelLabel(t.triage.model)}</b>
 			{t.triage.harness === "session" ? (
 				" in your session · tokens and cost unknown"
 			) : (
@@ -366,10 +366,10 @@ function AgentRow({
 				type="button"
 				className="row agent-row"
 				aria-pressed={on}
-				aria-label={`${modelName(a.model)}, ${a.tier} tier, ${a.title ?? a.role}, rule ${a.rule.split("-")[0]}`}
+				aria-label={`${modelLabel(a.model)}, ${a.tier} tier, ${a.title ?? a.role}, rule ${a.rule.split("-")[0]}`}
 				onClick={() => onSelect(on ? undefined : a.id)}
 			>
-				<span className="model">{modelName(a.model)}</span>
+				<span className="model">{modelLabel(a.model)}</span>
 				<span className="row-title">{cap(a.title ?? a.role)}</span>
 				<span className="rule">{a.rule.split("-")[0]}</span>
 			</button>
