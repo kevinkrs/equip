@@ -357,7 +357,7 @@ export const triage = (
 		);
 		const started = Date.now();
 		say(
-			`Assessing with ${typeof chat === "string" ? chat : config.agentModel}…`,
+			`Assessing with ${typeof chat === "string" ? chat : "the given model"}…`,
 		);
 		const { assessment, inputTokens, outputTokens } = await span(
 			"assess_ticket",

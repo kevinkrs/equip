@@ -12,7 +12,7 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
 // With ORCA_CONVEX_URL set, the result also shows in the web app. Not VITE_CONVEX_URL: that is the project's own app.
 const usage =
-	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only]";
+	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");

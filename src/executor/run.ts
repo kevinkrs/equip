@@ -109,7 +109,8 @@ const toolLine = (
 	agent: string,
 	name: unknown,
 	input: unknown,
-	cwd: string,
+	// The cwd as given and its real path: an agent may name a file through either (macOS /tmp is a symlink).
+	cwds: string[],
 ) => {
 	const i = (input ?? {}) as Record<string, unknown>;
 	const about = [
@@ -123,12 +124,11 @@ const toolLine = (
 		.find((v): v is string => typeof v === "string")
 		?.replace(/\s+/g, " ")
 		.trim();
-	// The agent may name a file through the cwd as given or its real path (macOS /tmp is a symlink).
 	const shown =
 		about && isAbsolute(about)
-			? [cwd, realpathSync(cwd)]
+			? cwds
 					.map((c) => relative(c, about) || ".")
-					.reduce((a, b) => (b.length < a.length ? b : a))
+					.sort((a, b) => a.length - b.length)[0]
 			: about;
 	const line = `${agent}  ${String(name)}${shown ? ` ${shown}` : ""}`;
 	return line.length > 100 ? `${line.slice(0, 99)}…` : line;
@@ -158,13 +158,16 @@ const runProcess = (
 ) =>
 	new Promise<Exit>((done) => {
 		const exit: Exit = { status: null, signal: null, stderr: "" };
-		const child = spawn(bin, p.argv, { cwd: p.cwd, env });
-		const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+		const child = spawn(bin, p.argv, {
+			cwd: p.cwd,
+			env,
+			timeout: timeoutMs,
+			killSignal: "SIGKILL",
+		});
 		let finished = false;
 		const finish = () => {
 			if (finished) return;
 			finished = true;
-			clearTimeout(timer);
 			done(exit);
 		};
 		child.on("error", (e) => {
@@ -322,6 +325,7 @@ export async function runStages(o: {
 					write(file, content);
 				say(`${p.agent} (${p.argv[p.argv.indexOf("--model") + 1]}) started…`);
 				const began = Date.now();
+				const cwds = [p.cwd, realpathSync(p.cwd)];
 				const r = await runProcess(
 					o.claudeBin,
 					p,
@@ -334,7 +338,7 @@ export async function runStages(o: {
 						...o.auth,
 					},
 					o.timeoutMs ?? TIMEOUT_MS,
-					(name, input) => say(toolLine(p.agent, name, input, p.cwd)),
+					(name, input) => say(toolLine(p.agent, name, input, cwds)),
 				);
 				// Only the result event: tool inputs and outputs carry file contents and command output.
 				write(

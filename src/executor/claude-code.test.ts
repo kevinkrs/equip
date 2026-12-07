@@ -401,13 +401,13 @@ const worker = {
 	attributes: { "bench.arm": "B", "bench.task": "t 1" },
 };
 
+// The bench parses a direct run's stdout as one JSON object, so only orca run's plan streams.
 test("planWorker builds one isolated claude -p process from a model, prompt, caps and paths", () => {
 	const p = planWorker(worker);
 	assert.deepEqual(p.argv, [
 		"-p",
 		"--output-format",
-		"stream-json",
-		"--verbose",
+		"json",
 		"--model",
 		"claude-sonnet-5-5",
 		"--tools",
