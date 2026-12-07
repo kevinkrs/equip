@@ -8,7 +8,7 @@ This document describes the triage agent as it exists today.
 flowchart LR
     UI[Canvas UI<br/>src/routes/index.tsx<br/>src/components] -->|server function| REPLY[reply<br/>src/lib/reply.ts]
     REPLY --> TRIAGE[triage<br/>src/lib/agent.ts]
-    TRIAGE --> FETCH[fetch_asana_ticket<br/>src/lib/asana.ts, mocked]
+    TRIAGE --> FETCH[fetch_asana_ticket<br/>src/lib/asana.ts, Asana API]
     TRIAGE --> ASSESS[assess_ticket<br/>a model scores and splits the ticket]
     TRIAGE --> RULES[apply_ruleset<br/>fixed rules build the setup]
     REPLY -->|stores the result| DB[(Convex<br/>messages table)]
@@ -22,7 +22,7 @@ flowchart LR
 
 A triage has four steps, each a span in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or from the canvas. A triage started on the canvas runs against the git root of the directory the dev server runs from, or `ORCA_REPO`.
 
-1. **`fetch_asana_ticket`** turns a link into the ticket's name and description. The Asana tasks are mock data; plain text is passed through.
+1. **`fetch_asana_ticket`** turns a link into the ticket's name and description. A real link is read through the Asana API with `ASANA_TOKEN`; the web app's five demo tasks resolve locally; plain text is passed through.
 2. **`load_project_profile`** reads the project profile from `.orca/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
 3. **`assess_ticket`** asks a model to assess the ticket against the profile. It returns risk and clarity from 1 to 5 with a reason each, what a mistake could damage, and the work packages with their area, complexity, dependencies, estimated files, likely paths and developer hours.
 4. **`apply_ruleset`** turns the assessment into the setup. The model never chooses the setup; fixed rules in `src/lib/agent.ts` do, and every decision records its rule, its reason and what would make the setup lighter.

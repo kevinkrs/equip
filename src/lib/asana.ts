@@ -1,4 +1,6 @@
-// Mocked Asana: these stand in for real tasks, keyed by task id.
+import { z } from "zod";
+
+// Demo tasks for the web app, keyed by made-up task ids that no real Asana task has.
 export const MOCK_TASKS: Record<string, { name: string; notes: string }> = {
 	"1001": {
 		name: "Fix typo on pricing page",
@@ -36,11 +38,80 @@ export function taskGid(input: string): string | undefined {
 	);
 }
 
+const Task = z.object({
+	data: z.object({ name: z.string(), notes: z.string() }),
+});
+
+const hint = (status: number) =>
+	status === 401 || status === 403
+		? "check ASANA_TOKEN"
+		: status === 404
+			? "no such task, or the token's user can't see it"
+			: status === 429 || status >= 500
+				? "Asana is busy or down, try again later"
+				: "unexpected answer";
+
+// What went wrong with an Asana request, and the fix when there is one. Never holds the token.
+export class AsanaError extends Error {
+	constructor(
+		readonly what: string,
+		readonly fix?: string,
+	) {
+		super(fix ? `${what}: ${fix}` : what);
+	}
+}
+
+// One GET on the Asana API.
+export async function asanaGet(
+	path: string,
+	token: string,
+	fetcher: typeof fetch = fetch,
+): Promise<unknown> {
+	const res = await fetcher(`https://app.asana.com/api/1.0${path}`, {
+		headers: { authorization: `Bearer ${token}` },
+		// A stalled connection would hold the triage, and the web app's reply, forever.
+		signal: AbortSignal.timeout(15_000),
+		// The bearer token must not follow a redirect to another host.
+		redirect: "error",
+	}).catch((e) => {
+		// Only the error's name: a runtime's message can quote the request's headers, the token included.
+		throw new AsanaError(
+			`Could not reach Asana (${e instanceof Error ? e.name : "error"})`,
+		);
+	});
+	if (!res.ok)
+		throw new AsanaError(`Asana answered ${res.status}`, hint(res.status));
+	return res.json().catch(() => undefined);
+}
+
 // An Asana task URL is replaced by the task's name and description; any other text is the ticket itself.
-export async function ticketText(input: string): Promise<string> {
+// The demo tasks above resolve locally (the web app offers them); every other task comes from the Asana API.
+export async function ticketText(
+	input: string,
+	env: Record<string, string | undefined> = process.env,
+	fetcher: typeof fetch = fetch,
+): Promise<string> {
 	const gid = taskGid(input.trim());
 	if (!gid) return input;
-	const task = MOCK_TASKS[gid];
-	if (!task) throw new Error(`No mock Asana task with id ${gid}`);
-	return `${task.name}\n\n${task.notes}`;
+	const demo = MOCK_TASKS[gid];
+	if (demo) return `${demo.name}\n\n${demo.notes}`;
+	if (!env.ASANA_TOKEN)
+		throw new Error(
+			"Set ASANA_TOKEN (an Asana personal access token) in .env, or paste the ticket text.",
+		);
+	const body = await asanaGet(
+		`/tasks/${gid}?opt_fields=name,notes`,
+		env.ASANA_TOKEN,
+		fetcher,
+	).catch((e: AsanaError) => {
+		throw new Error(
+			e.fix
+				? `${e.what} for task ${gid}: ${e.fix}. Or paste the ticket text.`
+				: `${e.what} for task ${gid}. Paste the ticket text instead.`,
+		);
+	});
+	const task = Task.safeParse(body);
+	if (!task.success)
+		throw new Error(`Asana sent no name and notes for task ${gid}.`);
+	return `${task.data.data.name}\n\n${task.data.data.notes}`;
 }
