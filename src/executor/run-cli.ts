@@ -6,14 +6,14 @@ import { findSetup, orcaDir } from "#/lib/home";
 import { AUTH, EXTRA_ENV, runStages } from "./run";
 
 export const RUN_USAGE =
-	"Usage: orca run [<setup.json> or part of a saved setup's name] [--record-root <dir>] [--run-id <id>] [--tier-only]";
+	"Usage: orca run [<setup.json> or part of a saved setup's name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet]";
 
 /** orca run: runs a setup's stages with claude from PATH, prints run.json, and returns the exit code. */
-export function runCommand(
+export async function runCommand(
 	argv: string[],
 	env: Record<string, string | undefined>,
 	io = { out: console.log, err: console.error },
-): number {
+): Promise<number> {
 	let a: ReturnType<typeof parse>;
 	const parse = () =>
 		parseArgs({
@@ -22,6 +22,7 @@ export function runCommand(
 				"record-root": { type: "string" },
 				"run-id": { type: "string" },
 				"tier-only": { type: "boolean" },
+				quiet: { type: "boolean" },
 			},
 			allowPositionals: true,
 			strict: true,
@@ -70,7 +71,7 @@ export function runCommand(
 		io.err(`setup: ${basename(found.path)}`);
 	}
 	try {
-		const summary = runStages({
+		const summary = await runStages({
 			setupFile: resolve(setupFile as string),
 			repo,
 			claudeBin: "claude",
@@ -82,6 +83,7 @@ export function runCommand(
 				a.values["record-root"] ?? orcaDir("runs", repo, home),
 			),
 			tierOnly: a.values["tier-only"],
+			progress: a.values.quiet ? undefined : io.err,
 			// Telemetry and the proxy reach the claude processes; nothing else of this env does.
 			extraEnv: Object.fromEntries(
 				EXTRA_ENV.flatMap((k) => (env[k] ? [[k, env[k] as string]] : [])),

@@ -344,18 +344,26 @@ export const triage = (
 	input: string,
 	root: string = config.repo,
 	chat: string | BaseChatModel = config.agentModel,
+	// One line per step as it starts, for a person watching.
+	say: (line: string) => void = () => {},
 ) =>
 	span("triage", async (run) => {
+		if (taskGid(input.trim())) say("Fetching Asana task…");
 		const ticket = await span("fetch_asana_ticket", () => ticketText(input));
+		say("Reading project profile…");
 		const { profile, hash: profileHash } = await span(
 			"load_project_profile",
 			() => loadProfile(root),
 		);
 		const started = Date.now();
+		say(
+			`Assessing with ${typeof chat === "string" ? chat : "the given model"}…`,
+		);
 		const { assessment, inputTokens, outputTokens } = await span(
 			"assess_ticket",
 			() => assess(ticket, profileText(profile), chat),
 		);
+		say(`Applying ruleset v${RULESET_VERSION}…`);
 		const plan = await span("apply_ruleset", async () =>
 			applyRuleset(assessment),
 		);

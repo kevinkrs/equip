@@ -16,7 +16,8 @@ test("a solo setup runs one claude -p per agent with flags from its role", () =>
 	assert.deepStrictEqual(work?.argv, [
 		"-p",
 		"--output-format",
-		"json",
+		"stream-json",
+		"--verbose",
 		"--model",
 		"claude-sonnet-5-5",
 		"--tools",
@@ -47,7 +48,7 @@ test("a solo setup runs one claude -p per agent with flags from its role", () =>
 	assert.ok(!prompt.includes("summaries"));
 
 	const review = plan.find((p) => p.stage === "review");
-	assert.deepStrictEqual(review?.argv.slice(5, 9), [
+	assert.deepStrictEqual(review?.argv.slice(6, 10), [
 		"--tools",
 		"Read,Grep,Glob",
 		"--max-turns",
@@ -400,6 +401,7 @@ const worker = {
 	attributes: { "bench.arm": "B", "bench.task": "t 1" },
 };
 
+// The bench parses a direct run's stdout as one JSON object, so only orca run's plan streams.
 test("planWorker builds one isolated claude -p process from a model, prompt, caps and paths", () => {
 	const p = planWorker(worker);
 	assert.deepEqual(p.argv, [

@@ -118,6 +118,8 @@ export type Worker = {
 	configDir: string;
 	// Exported as OTEL_RESOURCE_ATTRIBUTES.
 	attributes: Record<string, string>;
+	// stream-json, one event per line, for a runner that shows tool calls live; else one JSON object.
+	stream?: boolean;
 };
 
 /** One isolated claude -p process: the flags and env every Orca and bench agent runs with. */
@@ -140,7 +142,7 @@ export function planWorker(w: Worker): Process {
 		argv: [
 			"-p",
 			"--output-format",
-			"json",
+			...(w.stream ? ["stream-json", "--verbose"] : ["json"]),
 			"--model",
 			w.model,
 			"--tools",
@@ -208,6 +210,7 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 		tools = roleOf(a).tools,
 	): Process => {
 		const p = planWorker({
+			stream: true,
 			stage,
 			agent: a.id,
 			model: claudeModel(a),

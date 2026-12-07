@@ -12,7 +12,7 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 // Settings come from the .env in the working directory, then orca.config.json at the project's root.
 // With ORCA_CONVEX_URL set, the result also shows in the web app. Not VITE_CONVEX_URL: that is the project's own app.
 const usage =
-	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only]";
+	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");
@@ -31,13 +31,13 @@ if (process.argv[2] === "init") {
 // run reads no team file: the setup already holds every decision.
 if (process.argv[2] === "run") {
 	const { runCommand } = await import("./executor/run-cli");
-	process.exitCode = runCommand(process.argv.slice(3), process.env);
+	process.exitCode = await runCommand(process.argv.slice(3), process.env);
 	process.exit();
 }
 const args = (() => {
 	try {
 		return parseArgs({
-			options: { out: { type: "string" } },
+			options: { out: { type: "string" }, quiet: { type: "boolean" } },
 			allowPositionals: true,
 			strict: true,
 		});
@@ -48,8 +48,9 @@ const args = (() => {
 })();
 const [command, ...rest] = args?.positionals ?? [];
 const out = args?.values.out;
+const quiet = args?.values.quiet;
 
-if (command === "profile" && !rest.length && out === undefined) {
+if (command === "profile" && !rest.length && out === undefined && !quiet) {
 	const { config } = await import("./lib/settings");
 	const p = await writeProfile(config.repo);
 	console.log(
@@ -62,13 +63,16 @@ if (command === "profile" && !rest.length && out === undefined) {
 	const { saveSetup, writeCopy } = await import("./lib/home");
 	const { flushTracing } = await import("./lib/tracing");
 	const input = rest.join(" ");
-	const run = () => triage(input, config.repo);
+	const say = quiet ? undefined : (line: string) => console.error(line);
+	const run = () => triage(input, config.repo, undefined, say);
+	const began = Date.now();
 	const url = process.env.ORCA_CONVEX_URL;
 	let saved: string | undefined;
 	try {
 		const t = await (url
 			? recordTriage(url, input, run, (m) => console.error(m))
 			: run());
+		say?.(`Done in ${((Date.now() - began) / 1000).toFixed(1)} s`);
 		const json = JSON.stringify(t, null, 2);
 		console.log(json);
 		// The setup is already on stdout, so a failed write is not a failed triage.
