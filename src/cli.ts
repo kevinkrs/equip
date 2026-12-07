@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
@@ -58,6 +59,9 @@ const out = args?.values.out;
 const quiet = args?.values.quiet;
 const handoff = args?.values.handoff;
 const plugin = args?.values.plugin;
+// - keeps the ticket out of the shell line: the /orca skill writes it to a file and pipes it in.
+const text = rest.join(" ");
+const input = text === "-" ? readFileSync(0, "utf8") : text;
 
 if (
 	command === "profile" &&
@@ -74,7 +78,7 @@ if (
 	);
 } else if (
 	command === "triage" &&
-	rest.length &&
+	input.trim() &&
 	out !== "" &&
 	!(handoff && plugin)
 ) {
@@ -83,11 +87,6 @@ if (
 	const { recordTriage } = await import("./lib/store");
 	const { saveSetup, writeCopy } = await import("./lib/home");
 	const { flushTracing } = await import("./lib/tracing");
-	// - keeps the ticket out of the shell line: the /orca skill writes it to a file and pipes it in.
-	const input =
-		rest.join(" ") === "-"
-			? (await import("node:fs")).readFileSync(0, "utf8")
-			: rest.join(" ");
 	const say = quiet ? undefined : (line: string) => console.error(line);
 	const run = () => triage(input, config.repo, undefined, say);
 	const began = Date.now();
@@ -114,7 +113,7 @@ if (
 				process.exitCode = 1;
 			}
 		} else console.log(json);
-		// The setup is printed (or, with --handoff, saved below), so a failed copy is not a failed triage.
+		// The setup is printed (or, with --handoff or --plugin, saved below), so a failed copy is not a failed triage.
 		if (out)
 			try {
 				writeCopy(out, json);
@@ -139,10 +138,16 @@ if (
 		await flushTracing();
 	}
 	// Last on stderr, after any tracing warning: the setup just saved is the repo's newest.
+	// A refused plan already named what to use instead.
+	const next = printed
+		? handoff
+			? "run the command above in a terminal at your repo root"
+			: "confirm the setup in your Claude Code session"
+		: plugin
+			? undefined
+			: "orca run";
 	if (saved)
-		console.error(
-			`Setup saved: ${saved}\nNext: ${!printed ? "orca run" : handoff ? "run the command above in a terminal at your repo root" : "confirm the setup in your Claude Code session"}`,
-		);
+		console.error(`Setup saved: ${saved}${next ? `\nNext: ${next}` : ""}`);
 } else {
 	console.error(usage);
 	process.exitCode = 2;

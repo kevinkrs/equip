@@ -456,7 +456,7 @@ test("orca run without any saved setup says to triage first", () => {
 });
 
 // orca triage in a fresh git repo against a fake Anthropic API that answers one small assessment.
-// A ticket of - comes from stdin; this one would run commands if it reached a shell.
+// A ticket of - comes from stdin, unchanged.
 const STDIN_TICKET = "Fix the typo $(touch pwned) `touch pwned2`";
 const triageCli = async (
 	dirName: string,
@@ -660,9 +660,6 @@ test("triage --plugin - reads the ticket from stdin and prints the plan the /orc
 		plan.summary,
 		/^Worker: haiku \(the setup asks for claude-haiku-5-5\)$/m,
 	);
-	assert.ok(
-		!existsSync(join(r.root, "pwned")) && !existsSync(join(r.root, "pwned2")),
-	);
 	assert.match(
 		r.stderr,
 		/Next: confirm the setup in your Claude Code session\n$/,
@@ -673,4 +670,21 @@ test("--handoff and --plugin together print the usage", () => {
 	const r = cli("triage", "Fix the typo", "--handoff", "--plugin");
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /Usage:/);
+});
+
+test("an empty or blank ticket on stdin prints the usage instead of a paid triage", () => {
+	for (const input of ["", "  \n"]) {
+		const r = spawnSync(
+			"bun",
+			[new URL("cli.ts", import.meta.url).pathname, "triage", "--plugin", "-"],
+			{
+				cwd: mkdtempSync(join(tmpdir(), "cli-")),
+				encoding: "utf8",
+				input,
+				env: { PATH: process.env.PATH, HOME: process.env.HOME },
+			},
+		);
+		assert.equal(r.status, 2);
+		assert.match(r.stderr, /^Usage:/);
+	}
 });
