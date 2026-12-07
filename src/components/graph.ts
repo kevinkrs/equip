@@ -4,6 +4,17 @@ export type Triage = Setup;
 export type Step = Triage["setup"]["steps"][number];
 export type Agent = Step["agents"][number];
 
+// A link's hash: `#<file>` opens that ticket on the canvas, `#<file>/<agent>` its reasoning at that agent.
+export function viewOfHash(hash: string) {
+	const [run, raw] = hash.replace(/^#/, "").split("/");
+	let key: string | undefined;
+	// A hand-edited or cut link must not take the page down.
+	try {
+		key = raw ? decodeURIComponent(raw) : undefined;
+	} catch {}
+	return { run: run || undefined, key, graph: !key };
+}
+
 export const decisionsFor = (t: Pick<Triage, "decisions">, agent: Agent) =>
 	t.decisions.filter((d) => d.rule === agent.rule);
 

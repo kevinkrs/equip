@@ -1,20 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ChevronDown, Network, ScrollText } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { buildGraph, TICKET, type Triage } from "../components/graph";
+import {
+	buildGraph,
+	TICKET,
+	type Triage,
+	viewOfHash,
+} from "../components/graph";
+import { Handoff } from "../components/Handoff";
 import { ResultView } from "../components/ResultView";
 import { TriageCanvas } from "../components/TriageCanvas";
 
 export const Route = createFileRoute("/")({ component: Home });
-
-// A hand-edited or cut link must not take the page down.
-const decodeHash = (s: string) => {
-	try {
-		return decodeURIComponent(s);
-	} catch {
-		return undefined;
-	}
-};
 
 // What `orca ui` lists: the repo's saved setups, newest first; the id is the file name without .json.
 type List = {
@@ -27,16 +24,12 @@ function Home() {
 	// The setup on screen, with the id it was loaded for, so a stale one is never shown for another ticket.
 	const [loaded, setLoaded] = useState<{ id: string; t: Triage }>();
 	// What is shown: a ticket (none = the newest) and what is selected in it, an agent id or a rule. The URL hash carries it, so a view can be linked.
-	const [shown, setShown] = useState(() => {
-		const [run, key] =
-			typeof window === "undefined" ? [] : location.hash.slice(1).split("/");
-		return {
-			run: run || undefined,
-			key: key ? decodeHash(key) : undefined,
-		};
-	});
-	// The reasoning is the default view; the graph of the chain is one click away.
-	const [graph, setGraph] = useState(false);
+	const [initial] = useState(() =>
+		viewOfHash(typeof window === "undefined" ? "" : location.hash),
+	);
+	const [shown, setShown] = useState<{ run?: string; key?: string }>(initial);
+	// The canvas is the default view; a link to an agent opens its reasoning.
+	const [graph, setGraph] = useState(initial.graph);
 	// Set when a graph node brings the reasoning back, so focus has a place to land.
 	const [fromGraph, setFromGraph] = useState(false);
 	// One-shot: the reasoning reads it when it opens (child effects run first), then it is cleared.
@@ -88,9 +81,10 @@ function Home() {
 		};
 	}, [ticketId]);
 	const t = loaded && loaded.id === ticketId ? loaded.t : undefined;
-	// Another ticket, including a new result from the terminal, opens on its reasoning even when the graph was open.
+	// Another ticket, including a new result from the terminal, opens on the canvas; only a link to one of its agents opens the reasoning.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only a change of ticket resets the view, read against the hash at that moment
 	useEffect(() => {
-		if (ticketId) setGraph(false);
+		if (ticketId) setGraph(!(ticketId === shown.run && shown.key));
 	}, [ticketId]);
 
 	// The canvas names its nodes by position; the selection names the agent.
@@ -187,8 +181,12 @@ function Home() {
 							) : (
 								<Network size={16} aria-hidden="true" />
 							)}
-							{graph ? "Show reasoning" : "Open graph"}
+							{graph ? "Show reasoning" : "Show graph"}
 						</button>
+					)}
+					{/* One Handoff on screen: here on the canvas, in the verdict band in the reasoning. */}
+					{t && ticket && graph && (
+						<Handoff key={ticket.id} t={t} prompt={false} />
 					)}
 				</div>
 			</header>
