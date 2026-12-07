@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { shown } from "./check";
-import { CONFIG_FILE, type TeamConfig, USER_ENV, userEnvPath } from "./config";
+import { CONFIG_FILE, type TeamConfig, USER_ENV } from "./config";
 import { NAME } from "./name";
 
 export type Tiers<T = string> = {
@@ -136,8 +136,8 @@ function refuseLink(path: string, name: string, what: string) {
 export function planFiles(
 	root: string,
 	a: Answers,
-	replace = false,
-	envPath = userEnvPath(),
+	replace: boolean,
+	envPath: string,
 ) {
 	const configPath = join(root, CONFIG_FILE);
 	if (replace && statSync(configPath, { throwIfNoEntry: false })?.isDirectory())

@@ -807,6 +807,7 @@ test("env override notes are printed against the config being written", async ()
 		env: { ...env, ORCA_MODEL_STRONG: "anthropic:claude-haiku-5-5" },
 		io: { input: new PassThrough(), out: both.s, err: both.s, isTTY: false },
 		localServers: [],
+		home: homeOf(root),
 	});
 	assert.equal(code, 0, both.text());
 	assert.match(
@@ -949,6 +950,7 @@ test("the key heuristic passes long model ids and refuses Google and Mistral-sty
 });
 
 test("Checking key… prints while the check runs, not after it", async () => {
+	const root = gitRepo();
 	const slow = createServer((_req, res) => {
 		setTimeout(() => res.end(JSON.stringify({ data: [] })), 700);
 	});
@@ -956,7 +958,8 @@ test("Checking key… prints while the check runs, not after it", async () => {
 	const out = sink();
 	const err = sink();
 	const run = runInit(["--yes", "--provider", "anthropic"], {
-		cwd: gitRepo(),
+		cwd: root,
+		home: homeOf(root),
 		env: {
 			ANTHROPIC_API_KEY: "sk-x",
 			ANTHROPIC_BASE_URL: `http://127.0.0.1:${(slow.address() as AddressInfo).port}`,

@@ -40,6 +40,7 @@ if (process.argv[2] === "init") {
 			err: process.stderr,
 			isTTY: !!(process.stdin.isTTY && process.stdout.isTTY),
 		},
+		home: homedir(),
 	});
 	process.exit();
 }

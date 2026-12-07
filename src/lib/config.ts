@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { z } from "zod";
@@ -12,7 +11,7 @@ export const CONFIG_FILE = `${NAME}.config.json`;
 // The personal env file: keys, endpoints and ORCA_* overrides. The CLI's shebang turns off Bun's .env
 // autoload, so a .env in the repo orca runs in is never read.
 export const USER_ENV = "~/.orca/.env";
-export const userEnvPath = (home = homedir()) => join(home, ".orca", ".env");
+export const userEnvPath = (home: string) => join(home, ".orca", ".env");
 
 // Adds an env file's values to env, except where env already has a non-empty value.
 export function addEnv(env: Record<string, string | undefined>, text: string) {

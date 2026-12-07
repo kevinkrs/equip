@@ -207,7 +207,7 @@ export async function runInit(
 		env: Record<string, string | undefined>;
 		io: InitIo;
 		localServers?: [string, string][];
-		home?: string;
+		home: string;
 		sampleTriage?: SampleTriage;
 		asanaFetch?: typeof fetch;
 	},
