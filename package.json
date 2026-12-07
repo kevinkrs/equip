@@ -12,7 +12,7 @@
   },
   "scripts": {
     "dev": "vite dev --port 3000",
-    "triage": "bun src/cli.ts",
+    "triage": "bun --no-env-file src/cli.ts",
     "schema": "bun src/schema.ts",
     "bench": "bun --env-file=.env.bench bench/cli.ts",
     "typecheck": "tsc --noEmit",
