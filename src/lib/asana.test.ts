@@ -57,7 +57,7 @@ test("without ASANA_TOKEN a real task link fails before any request and says wha
 	const { calls, fetcher } = asana(200, {});
 	await assert.rejects(
 		ticketText(taskUrl("1209876543210"), {}, fetcher),
-		/^Error: Set ASANA_TOKEN \(an Asana personal access token\) in \.env, or paste the ticket text\.$/,
+		/^Error: Set ASANA_TOKEN \(an Asana personal access token\) in ~\/\.orca\/\.env, or paste the ticket text\.$/,
 	);
 	assert.equal(calls.length, 0);
 });

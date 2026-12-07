@@ -20,11 +20,11 @@ import {
 	readTeamConfig,
 	repoRoot,
 	TeamConfig,
+	USER_ENV,
+	userEnvPath,
 } from "./config";
 import {
 	type Answers,
-	ENV_FILE,
-	envTracked,
 	isGitRepo,
 	planFiles,
 	Refusal,
@@ -207,13 +207,13 @@ export async function runInit(
 		env: Record<string, string | undefined>;
 		io: InitIo;
 		localServers?: [string, string][];
-		envFile?: string;
+		home: string;
 		sampleTriage?: SampleTriage;
 		asanaFetch?: typeof fetch;
 	},
 ): Promise<number> {
 	const { io } = o;
-	const envName = o.envFile ?? ENV_FILE;
+	const envPath = userEnvPath(o.home);
 	let env = o.env;
 	const say = (...l: string[]) => {
 		for (const s of l) io.out.write(`${s}\n`);
@@ -301,7 +301,7 @@ export async function runInit(
 		if (argv.some((a) => a.split("=").some(keyLike)))
 			throw new Exit(
 				2,
-				`failed  That looks like an API key. Keys go in ${envName} or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.`,
+				`failed  That looks like an API key. Keys go in ${USER_ENV} or your environment, never in flags.\nIf it was a real key, it is now in your shell history: rotate it.`,
 			);
 		try {
 			f = parseArgs({
@@ -357,11 +357,6 @@ export async function runInit(
 				2,
 				`failed  ${NAME} init runs inside a git repository. Run git init first, or cd into your project.`,
 			);
-		if (envTracked(root, envName))
-			throw new Exit(
-				1,
-				`failed  ${envName} is tracked by git, so a key written there would be committed.\nUntrack it with git rm --cached ${envName}, then run ${NAME} init again.`,
-			);
 		const configPath = join(root, CONFIG_FILE);
 		// A file that can't be read counts as absent with --force, which replaces it.
 		let unreadable = false;
@@ -379,12 +374,11 @@ export async function runInit(
 			existsSync(configPath) && !unreadable
 				? JSON.parse(readFileSync(configPath, "utf8"))
 				: {};
-		// The root's .env, which a run from a subfolder doesn't load, counts as the environment.
-		const envPath = join(root, envName);
+		// ~/.orca/.env counts as the environment; the CLI has loaded it already, a test's env may not have.
 		const fileEnv = existsSync(envPath)
 			? parseEnv(readFileSync(envPath, "utf8"))
 			: {};
-		// The shell's own values: Bun loads the cwd's .env into the environment too, so a value equal to the file's is the file's.
+		// The shell's own values: the CLI loads ~/.orca/.env into the environment too, so a value equal to the file's is the file's.
 		const shell = Object.fromEntries(
 			Object.entries(env).filter(([k, v]) => v && v !== fileEnv[k]),
 		) as Record<string, string>;
@@ -549,7 +543,7 @@ export async function runInit(
 								env: {},
 							},
 							false,
-							envName,
+							envPath,
 						).config.diff.length > 0;
 				} catch {}
 			throw new Exit(
@@ -739,12 +733,12 @@ export async function runInit(
 				else if (local && !key && rejected) set[keyVar] = "local";
 				if ((typed || (local && !key)) && shell[keyVar])
 					warn(
-						`warning  ${keyVar} in your shell overrides ${envName}. Unset it, or the old key keeps being used.`,
+						`warning  ${keyVar} in your shell overrides ${USER_ENV}. Unset it, or the old key keeps being used.`,
 					);
 				if (local) {
 					if (shell.OPENAI_BASE_URL && shell.OPENAI_BASE_URL !== baseUrl)
 						warn(
-							`warning  OPENAI_BASE_URL in your shell overrides ${envName}. Unset it, or the old URL keeps being used.`,
+							`warning  OPENAI_BASE_URL in your shell overrides ${USER_ENV}. Unset it, or the old URL keeps being used.`,
 						);
 					compatBase = baseUrl;
 					if (baseUrl !== envBase) set.OPENAI_BASE_URL = baseUrl as string;
@@ -989,7 +983,7 @@ export async function runInit(
 					const e = endpointSet
 						? ""
 						: await ask(
-								`OTLP endpoint (personal, saved to ${envName}) [none]:`,
+								`OTLP endpoint (personal, saved to ${USER_ENV}) [none]:`,
 							);
 					if (e) set.OTEL_EXPORTER_OTLP_ENDPOINT = e;
 				}
@@ -1003,7 +997,7 @@ export async function runInit(
 			if (!token) {
 				if (!f.quiet)
 					lines.push(
-						`note  Asana links need ASANA_TOKEN in ${envName}: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.`,
+						`note  Asana links need ASANA_TOKEN in ${USER_ENV}: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.`,
 					);
 			} else if (!skip)
 				await asanaUser(token, o.asanaFetch).then(
@@ -1012,7 +1006,7 @@ export async function runInit(
 						// The shell's value wins over the file's, so the fix goes where the token came from.
 						const fix =
 							e.fix === CHECK_TOKEN
-								? `${CHECK_TOKEN} in ${shell.ASANA_TOKEN ? "your shell environment" : envName}`
+								? `${CHECK_TOKEN} in ${shell.ASANA_TOKEN ? "your shell environment" : USER_ENV}`
 								: e.fix;
 						warn(
 							`warning  ${e.what}${fix ? `: ${fix}` : ""}. Until then, paste the ticket text.`,
@@ -1048,7 +1042,7 @@ export async function runInit(
 			if (!early.includes(n) && !(f.quiet && n.startsWith("note"))) warn(n);
 
 		// Summary; an existing file that differs needs --force.
-		const plan = planFiles(root, answers, unreadable, envName);
+		const plan = planFiles(root, answers, unreadable, envPath);
 		if (upToDate(plan)) {
 			say(`${CONFIG_FILE} is already up to date.`);
 			if (!existsSync(join(root, PROFILE_PATH))) await profile(root);
@@ -1076,7 +1070,7 @@ export async function runInit(
 			interactive &&
 			!(changed
 				? await yn(
-						`Update ${CONFIG_FILE}${plan.env ? ` and ${envName}` : ""}? [y/N]`,
+						`Update ${CONFIG_FILE}${plan.env ? ` and ${USER_ENV}` : ""}? [y/N]`,
 						false,
 					)
 				: await yn("Write these files? [Y/n]:", true))
@@ -1107,7 +1101,7 @@ export async function runInit(
 					const { triage } = await (o.sampleTriage ?? sampleTriage)(
 						root,
 						answers.triageModel,
-						// The triage loads neither the root's env file nor --dir's config by itself.
+						// The triage loads neither ~/.orca/.env nor --dir's config by itself.
 						// The user's choices in this run win over the shell, which wins over the file.
 						{
 							...fileEnv,

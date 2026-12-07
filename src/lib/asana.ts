@@ -98,7 +98,7 @@ export async function ticketText(
 	if (demo) return `${demo.name}\n\n${demo.notes}`;
 	if (!env.ASANA_TOKEN)
 		throw new Error(
-			"Set ASANA_TOKEN (an Asana personal access token) in .env, or paste the ticket text.",
+			"Set ASANA_TOKEN (an Asana personal access token) in ~/.orca/.env, or paste the ticket text.",
 		);
 	const body = await asanaGet(
 		`/tasks/${gid}?opt_fields=name,notes`,

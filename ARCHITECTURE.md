@@ -57,7 +57,7 @@ A full-screen canvas with the chain of agents, a floating window with a switcher
 
 ### Configuration (Built)
 
-The team settings live in `orca.config.json` at the repository root, committed; `schema/orca-config-1.json` is its JSON Schema. Each one can be overridden by an environment variable, documented in `.env.example`; precedence is env, then the file, then the built-in default. Keys and endpoints stay in `.env`. The `ORCA_*` settings and the file are validated in `src/lib/config.ts`; the provider and OpenTelemetry settings are read by the SDKs and the CLI as they are.
+The team settings live in `orca.config.json` at the repository root, committed; `schema/orca-config-1.json` is its JSON Schema. Each one can be overridden by an environment variable, documented in `.env.example`; precedence is env, then the file, then the built-in default. Keys and endpoints stay in `~/.orca/.env`, outside every repo; the CLI's shebang (`bun --no-env-file`) keeps Bun from loading the `.env` of the folder it runs in. The `ORCA_*` settings and the file are validated in `src/lib/config.ts`; the provider and OpenTelemetry settings are read by the SDKs and the CLI as they are.
 
 - **The triage model** (`ORCA_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
 - **The harness** (`ORCA_HARNESS`): the Deep Agents harness, or one plain model call.

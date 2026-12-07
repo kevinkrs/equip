@@ -1,21 +1,26 @@
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
 import {
+	chmodSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+	addEnv,
 	ENV_KEYS,
+	loadUserEnv,
 	readConfig,
 	readTeamConfig,
 	repoRoot,
 	teamConfigJsonSchema,
+	userEnvPath,
 } from "./config";
 
 test("defaults apply when nothing, or only empty values, are set", () => {
@@ -179,7 +184,7 @@ test("a malformed team file names the file and the setting", () => {
 test("tracing on without an endpoint warns once and stays off", () => {
 	const file = { tracing: { enabled: true, exporter: "otlp" as const } };
 	assert.deepEqual(readConfig({}, file).notices, [
-		"warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or set tracing.exporter to file with tracing.file in orca.config.json.",
+		"warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.orca/.env, or set tracing.exporter to file with tracing.file in orca.config.json.",
 	]);
 	assert.deepEqual(
 		readConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:6006" }, file)
@@ -379,4 +384,45 @@ test("a team trace file resolves against the repo root, an env one against the w
 	assert.deepEqual(mine.notices, [
 		`note  ORCA_TRACE_FILE from your environment overrides tracing.file in orca.config.json (mine.jsonl instead of ${join(root, "traces/t.jsonl")}).`,
 	]);
+});
+
+test("~/.orca/.env loads KEY=VALUE lines under the process environment, only while private", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const env: Record<string, string | undefined> = { KEEP: "shell" };
+	assert.equal(loadUserEnv(env, home), undefined);
+	assert.deepEqual(env, { KEEP: "shell" });
+	// ~/.orca as a file, not a folder, has no env file either.
+	writeFileSync(join(home, ".orca"), "");
+	assert.equal(loadUserEnv(env, home), undefined);
+	rmSync(join(home, ".orca"));
+	mkdirSync(join(home, ".orca"));
+	const file = userEnvPath(home);
+	writeFileSync(
+		file,
+		"# a comment\n\nA=1\nB=\"two words\"\nC='$A'\nD=$A\nKEEP=file\n",
+		{ mode: 0o644 },
+	);
+	chmodSync(file, 0o644);
+	assert.equal(
+		loadUserEnv(env, home),
+		"~/.orca/.env must be private: run chmod 600 ~/.orca/.env (or orca init)",
+	);
+	// init goes on without it, and repairs the mode itself.
+	assert.equal(loadUserEnv(env, home, true), undefined);
+	assert.deepEqual(env, { KEEP: "shell" });
+	chmodSync(file, 0o600);
+	assert.equal(loadUserEnv(env, home), undefined);
+	assert.deepEqual(env, {
+		KEEP: "shell",
+		A: "1",
+		B: "two words",
+		C: "$A",
+		D: "$A",
+	});
+});
+
+test("an env file fills empty and unset variables, keeps set ones, and drops an export prefix", () => {
+	const env: Record<string, string | undefined> = { SET: "shell", EMPTY: "" };
+	addEnv(env, 'SET=file\nEMPTY=file\nexport NEW=1\n  export Q="a b"\n');
+	assert.deepEqual(env, { SET: "shell", EMPTY: "file", NEW: "1", Q: "a b" });
 });

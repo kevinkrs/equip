@@ -3,6 +3,7 @@ import {
 	chmodSync,
 	existsSync,
 	lstatSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	readlinkSync,
@@ -11,9 +12,9 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { shown } from "./check";
-import { CONFIG_FILE, type TeamConfig } from "./config";
+import { CONFIG_FILE, type TeamConfig, USER_ENV } from "./config";
 import { NAME } from "./name";
 
 export type Tiers<T = string> = {
@@ -27,9 +28,9 @@ export type Answers = {
 	triageModel: string;
 	tiers: Tiers;
 	tracing: { enabled: boolean; exporter?: "otlp" | "file"; file?: string };
-	// The .env lines this run sets: typed keys, a base URL, a personal OTLP endpoint.
+	// The ~/.orca/.env lines this run sets: typed keys, a base URL, a personal OTLP endpoint.
 	env: Record<string, string>;
-	// The OpenAI client needs some key; a local server without one gets OPENAI_API_KEY=local, unless .env has a key.
+	// The OpenAI client needs some key; a local server without one gets OPENAI_API_KEY=local, unless ~/.orca/.env has a key.
 	localKey?: boolean;
 };
 
@@ -46,10 +47,6 @@ const git = (cwd: string, ...args: string[]) => {
 };
 export const isGitRepo = (dir: string) =>
 	git(dir, "rev-parse", "--is-inside-work-tree");
-// The env file's name; tests pass another, since the sandbox they run in may not read a .env.
-export const ENV_FILE = ".env";
-export const envTracked = (root: string, envFile = ENV_FILE) =>
-	git(root, "ls-files", "--error-unmatch", envFile);
 
 const read = (path: string) =>
 	existsSync(path) ? readFileSync(path, "utf8") : undefined;
@@ -122,13 +119,13 @@ export class Refusal extends Error {}
 
 const isLink = (path: string) =>
 	!!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink();
-// A link could point outside the repo, so init never writes through one.
+// A link could point anywhere, so init never writes through one.
 function refuseLink(path: string, name: string, what: string) {
 	if (!isLink(path)) return;
 	throw new Refusal(
 		[
 			`failed  ${name} is a symlink, so ${NAME} init won't write through it.`,
-			"Writing through a link could change a file outside this repo.",
+			"Writing through a link could change a file somewhere else.",
 			`Add ${what} to ${readlinkSync(path)} yourself, or replace the link with a file.`,
 		].join("\n"),
 	);
@@ -139,8 +136,8 @@ function refuseLink(path: string, name: string, what: string) {
 export function planFiles(
 	root: string,
 	a: Answers,
-	replace = false,
-	envFile = ENV_FILE,
+	replace: boolean,
+	envPath: string,
 ) {
 	const configPath = join(root, CONFIG_FILE);
 	if (replace && statSync(configPath, { throwIfNoEntry: false })?.isDirectory())
@@ -165,17 +162,16 @@ export function planFiles(
 		.filter((k) => was[k] !== now[k])
 		.map((k) => [k, was[k], now[k]] as const);
 
-	const envPath = join(root, envFile);
 	const envBefore = read(envPath);
 	const env = updateEnv(envBefore ?? "", a.env, a.localKey);
-	// An existing .env with a looser mode is rewritten too, so it ends at 600.
+	// An existing ~/.orca/.env with a looser mode is rewritten too, so it ends at 600.
 	const loose =
 		envBefore !== undefined &&
 		!isLink(envPath) &&
 		(statSync(envPath).mode & 0o777) !== 0o600;
 	const write = old === undefined || diff.length > 0;
 	if (write) refuseLink(configPath, CONFIG_FILE, "the config");
-	if (env.keys.length) refuseLink(envPath, envFile, env.keys.join(", "));
+	if (env.keys.length) refuseLink(envPath, USER_ENV, env.keys.join(", "));
 	// A trace path is read relative to the root; one outside the repo is not git's to ignore.
 	const path =
 		a.tracing.enabled &&
@@ -183,11 +179,8 @@ export function planFiles(
 		relative(root, resolve(root, a.tracing.file ?? `.${NAME}/traces.jsonl`));
 	const trace =
 		path && !isAbsolute(path) && path.split(sep)[0] !== ".." ? path : undefined;
-	// .env, and a trace file the file exporter writes, each unless git already ignores it.
-	const ignore = [
-		(envBefore !== undefined || env.keys.length) && envFile,
-		trace,
-	].filter(
+	// A trace file the file exporter writes, unless git already ignores it.
+	const ignore = [trace].filter(
 		// --no-index: git skips a tracked file's patterns otherwise, so it would be added every run.
 		(f): f is string =>
 			!!f && !git(root, "check-ignore", "-q", "--no-index", f),
@@ -196,7 +189,6 @@ export function planFiles(
 	const gitignoreBefore = read(gitignorePath);
 	return {
 		root,
-		envFile,
 		traceTracked:
 			trace && git(root, "ls-files", "--error-unmatch", trace)
 				? trace
@@ -285,15 +277,12 @@ export function summary(
 			...(p.env.changes.length
 				? [
 						file(
-							p.envFile,
+							USER_ENV,
 							`${p.env.changes.join(", ")}${p.env.exists ? ", other lines unchanged" : ""}`,
 						),
-						file(
-							"",
-							`file mode 600, ${p.gitignore?.adds.includes(p.envFile) ? `adds ${p.envFile} to .gitignore` : "already in .gitignore"}`,
-						),
+						file("", "file mode 600, outside the repo"),
 					]
-				: [file(p.envFile, "sets file mode 600, other lines unchanged")]),
+				: [file(USER_ENV, "sets file mode 600, other lines unchanged")]),
 		);
 	if (p.gitignore)
 		out.push(
@@ -311,30 +300,53 @@ export function summary(
 	return out.join("\n");
 }
 
-// Each file goes through a temp file in the git directory, which is never committed and on the same filesystem.
-// .env is renamed last, so a failure before it never leaves a key outside .env; every remaining temp file is removed.
-// An unchanged config is not rewritten, and a .env that only needs its mode is chmod-ed in place.
+// Each file goes through a temp folder on its own filesystem: the repo's files through one in the git directory,
+// which is never committed, and ~/.orca/.env through one next to it, as home may be on another filesystem.
+// ~/.orca/.env is last, so a failure before its rename never leaves a key elsewhere; every temp folder is removed.
+// An unchanged config is not rewritten, and a ~/.orca/.env that only needs its mode is chmod-ed in place.
 export function writeFiles(p: Plan) {
-	const files = [
-		p.gitignore && { ...p.gitignore, name: ".gitignore", mode: 0o644 },
-		p.config.write && { ...p.config, name: CONFIG_FILE, mode: 0o644 },
-		p.env?.keys.length && { ...p.env, name: p.envFile, mode: 0o600 },
-	].filter((f) => !!f);
 	if (p.env && !p.env.keys.length) chmodSync(p.env.path, 0o600);
 	const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
 		cwd: p.root,
 		encoding: "utf8",
 	}).trim();
-	const dir = mkdtempSync(join(gitDir, "orca-init-"));
+	const temps: string[] = [];
+	const temp = (near: string) => {
+		const dir = mkdtempSync(join(near, "orca-init-"));
+		temps.push(dir);
+		return dir;
+	};
 	try {
-		for (const f of files)
-			writeFileSync(join(dir, f.name), f.text, { mode: f.mode });
+		const repo = temp(gitDir);
+		const env = p.env?.keys.length ? p.env : undefined;
+		if (env) mkdirSync(dirname(env.path), { recursive: true, mode: 0o700 });
+		const files = [
+			p.gitignore && {
+				...p.gitignore,
+				name: ".gitignore",
+				temp: join(repo, "gitignore"),
+				mode: 0o644,
+			},
+			p.config.write && {
+				...p.config,
+				name: CONFIG_FILE,
+				temp: join(repo, CONFIG_FILE),
+				mode: 0o644,
+			},
+			env && {
+				...env,
+				name: USER_ENV,
+				temp: join(temp(dirname(env.path)), "env"),
+				mode: 0o600,
+			},
+		].filter((f) => !!f);
+		for (const f of files) writeFileSync(f.temp, f.text, { mode: f.mode });
 		return files.map((f) => {
-			renameSync(join(dir, f.name), f.path);
-			if (f.name === p.envFile) chmodSync(f.path, 0o600);
-			return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}${f.name === p.envFile ? " (mode 600)" : ""}`;
+			renameSync(f.temp, f.path);
+			if (f.mode === 0o600) chmodSync(f.path, 0o600);
+			return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}${f.mode === 0o600 ? " (mode 600)" : ""}`;
 		});
 	} finally {
-		rmSync(dir, { recursive: true, force: true });
+		for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 	}
 }

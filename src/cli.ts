@@ -1,10 +1,12 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { loadUserEnv } from "./lib/config";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
 
-// Runs from inside the project a ticket lands in, as orca after bun link, or as bun <this repo>/src/cli.ts:
-//   orca init [flags]                            set up orca.config.json and .env, asking, or from flags with --yes
+// Runs from inside the project a ticket lands in, as orca after bun link, or as bun --no-env-file <this repo>/src/cli.ts:
+//   orca init [flags]                            set up orca.config.json and ~/.orca/.env, asking, or from flags with --yes
 //   orca profile                                 build or refresh the project profile
 //   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.orca/setups, and --out writes a copy;
 //                                                --handoff prints the claude command that runs the setup in your own session
@@ -13,7 +15,17 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   orca run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
 //                                                without a path, the repo's newest saved setup or the one whose name matches
 //   orca ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
-// Settings come from the .env in the working directory, then orca.config.json at the project's root.
+// Settings come from the environment and ~/.orca/.env, then orca.config.json at the project's root.
+// No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by orca.
+const envError = loadUserEnv(
+	process.env,
+	homedir(),
+	process.argv[2] === "init",
+);
+if (envError) {
+	console.error(envError);
+	process.exit(1);
+}
 const usage =
 	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | orca prompt | orca plan - | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet] | orca ui [--port N]";
 // init comes first: it must run without loading the team file it is about to write.
@@ -28,6 +40,7 @@ if (process.argv[2] === "init") {
 			err: process.stderr,
 			isTTY: !!(process.stdin.isTTY && process.stdout.isTTY),
 		},
+		home: homedir(),
 	});
 	process.exit();
 }
@@ -135,7 +148,13 @@ if (
 			process.exitCode = 1;
 		}
 	} catch (e) {
-		console.error(`Triage failed: ${e instanceof Error ? e.message : e}`);
+		const why = e instanceof Error ? e.message : String(e);
+		console.error(`Triage failed: ${why}`);
+		// The SDKs' own messages for a missing key (Anthropic, then OpenAI); a key that used to sit in the project's .env is no longer read.
+		if (/API key not found|Missing credentials/.test(why))
+			console.error(
+				"Orca reads keys from ~/.orca/.env and the environment, not from a project's .env.",
+			);
 		process.exitCode = 1;
 	} finally {
 		await flushTracing();

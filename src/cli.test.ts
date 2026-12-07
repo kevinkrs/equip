@@ -1,12 +1,15 @@
 import assert from "node:assert";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -15,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { pkg, setupOf } from "./executor/fixtures";
+import { userEnvPath } from "./lib/config";
 import { orcaDir } from "./lib/home";
 
 const repo = new URL("..", import.meta.url).pathname;
@@ -25,7 +29,7 @@ const changes = () =>
 	});
 const before = changes();
 
-// A fresh working directory, so the CLI reads no .env and writes no profile into this repo.
+// A fresh working directory and home, so the CLI reads no ~/.orca/.env and writes no profile into this repo.
 const run = (cwd: string, env: Record<string, string>, ...args: string[]) =>
 	runWith(cwd, env, "", ...args);
 const runWith = (
@@ -38,7 +42,11 @@ const runWith = (
 		cwd,
 		encoding: "utf8",
 		input,
-		env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+		env: {
+			PATH: process.env.PATH,
+			HOME: mkdtempSync(join(tmpdir(), "cli-home-")),
+			...env,
+		},
 	});
 const cli = (...args: string[]) =>
 	run(mkdtempSync(join(tmpdir(), "cli-")), {}, ...args);
@@ -115,6 +123,68 @@ test("profile from a subfolder writes to the git root and notes each env overrid
 	);
 });
 
+// Run as `orca` runs after bun link: through the shebang. The test sandbox refuses any file named .env,
+// so the repo's file is .env.development, which Bun autoloads from the working directory the same way.
+test("orca ignores the working directory's env files and reads ~/.orca/.env", () => {
+	const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	const other = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	const home = realpathSync(mkdtempSync(join(tmpdir(), "cli-home-")));
+	writeFileSync(join(cwd, ".env.development"), `ORCA_REPO=${other}\n`);
+	const profile = () =>
+		spawnSync(new URL("cli.ts", import.meta.url).pathname, ["profile"], {
+			cwd,
+			encoding: "utf8",
+			env: { PATH: process.env.PATH, HOME: home },
+		});
+	let r = profile();
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, new RegExp(`^Wrote ${join(cwd, ".orca")}`));
+	mkdirSync(join(home, ".orca"));
+	writeFileSync(userEnvPath(home), `ORCA_REPO=${other}\n`, {
+		mode: 0o600,
+	});
+	r = profile();
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, new RegExp(`^Wrote ${join(other, ".orca")}`));
+});
+
+test("a ~/.orca/.env others can read stops every command but init, which makes it private", () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	const home = realpathSync(mkdtempSync(join(tmpdir(), "cli-home-")));
+	mkdirSync(join(home, ".orca"));
+	writeFileSync(userEnvPath(home), "ANTHROPIC_API_KEY=sk-file-test\n", {
+		mode: 0o644,
+	});
+	chmodSync(userEnvPath(home), 0o644);
+	let r = run(root, { HOME: home }, "profile");
+	assert.equal(r.status, 1);
+	assert.equal(
+		r.stderr,
+		"~/.orca/.env must be private: run chmod 600 ~/.orca/.env (or orca init)\n",
+	);
+	r = run(
+		root,
+		{ HOME: home },
+		"init",
+		"--yes",
+		"--provider",
+		"anthropic",
+		"--skip-checks",
+	);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(statSync(userEnvPath(home)).mode & 0o777, 0o600);
+	assert.ok(!(r.stdout + r.stderr).includes("sk-file-test"));
+	rmSync(userEnvPath(home));
+	mkdirSync(userEnvPath(home));
+	r = run(root, { HOME: home }, "profile");
+	assert.equal(r.status, 1);
+	assert.equal(
+		r.stderr,
+		"~/.orca/.env is a folder: Orca reads it as a file. Move it away, then put your settings in a file there.\n",
+	);
+});
+
 // Spawned without blocking, so the fake /v1/models server in this process can answer.
 test("init --yes writes the team file at the git root, checked against a fake /v1/models", async () => {
 	const ids = [
@@ -139,7 +209,7 @@ test("init --yes writes the team file at the git root, checked against a fake /v
 			cwd: join(root, "app"),
 			env: {
 				PATH: process.env.PATH,
-				HOME: process.env.HOME,
+				HOME: mkdtempSync(join(tmpdir(), "cli-home-")),
 				ANTHROPIC_API_KEY: "sk-cli-test",
 				ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 			},
@@ -185,7 +255,7 @@ test("Ctrl+C during init --yes stops with 130 and writes nothing", async () => {
 			cwd: root,
 			env: {
 				PATH: process.env.PATH,
-				HOME: process.env.HOME,
+				HOME: mkdtempSync(join(tmpdir(), "cli-home-")),
 				ANTHROPIC_API_KEY: "sk-cli-test",
 				ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 			},
@@ -660,6 +730,23 @@ test("a complex setup the handoff refuses points to /orca, because orca run skip
 	assert.equal(r.stdout, "");
 	assert.match(r.stderr, /No handoff: This setup has a design stop/);
 	assert.match(r.stderr, /Setup saved: .+\nNext: \/orca\n$/);
+});
+
+test("a missing provider key says where Orca reads keys, for each provider", () => {
+	for (const model of ["anthropic:claude-sonnet-5-5", "openai:gpt-5"]) {
+		const r = run(
+			mkdtempSync(join(tmpdir(), "cli-")),
+			{ ORCA_AGENT_MODEL: model },
+			"triage",
+			"Fix the typo",
+		);
+		assert.equal(r.status, 1, model);
+		assert.match(
+			r.stderr,
+			/^Triage failed: .+\nOrca reads keys from ~\/\.orca\/\.env and the environment, not from a project's \.env\.$/m,
+			model,
+		);
+	}
 });
 
 test("a blank ticket prints the usage instead of a paid triage", () => {

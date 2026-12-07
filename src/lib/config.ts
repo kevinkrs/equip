@@ -1,11 +1,47 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parseEnv } from "node:util";
 import { z } from "zod";
 import { MODEL_ID } from "./model";
 import { NAME } from "./name";
 
 export const CONFIG_FILE = `${NAME}.config.json`;
+
+// The personal env file: keys, endpoints and ORCA_* overrides. The CLI's shebang turns off Bun's .env
+// autoload, so a .env in the repo orca runs in is never read.
+export const USER_ENV = "~/.orca/.env";
+export const userEnvPath = (home: string) => join(home, ".orca", ".env");
+
+// Adds an env file's values to env, except where env already has a non-empty value.
+export function addEnv(env: Record<string, string | undefined>, text: string) {
+	for (const [k, v] of Object.entries(parseEnv(text))) if (!env[k]) env[k] = v;
+}
+
+// Adds the file's values to env; the process environment wins. Returns the error to print, if any.
+// A file others can read is not loaded; init, which repairs its mode, passes loose to go on without it.
+export function loadUserEnv(
+	env: Record<string, string | undefined>,
+	home: string,
+	loose = false,
+) {
+	const path = userEnvPath(home);
+	try {
+		const stat = statSync(path);
+		if (stat.isDirectory())
+			return `${USER_ENV} is a folder: Orca reads it as a file. Move it away, then put your settings in a file there.`;
+		if (stat.mode & 0o077)
+			return loose
+				? undefined
+				: `${USER_ENV} must be private: run chmod 600 ${USER_ENV} (or orca init)`;
+		addEnv(env, readFileSync(path, "utf8"));
+	} catch (e) {
+		// No file, or ~/.orca is not a folder: nothing to load.
+		const code = (e as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") return;
+		return `Could not read ${USER_ENV}: ${code ?? (e as Error).message}`;
+	}
+}
 
 const model = z
 	.string()
@@ -70,7 +106,7 @@ export const TeamConfig = z.strictObject({
 			maxUses: maxUses.optional(),
 		})
 		.optional(),
-	// The OTLP endpoint is personal and stays in .env; the file only says whether the team traces, and how.
+	// The OTLP endpoint is personal and stays in ~/.orca/.env; the file only says whether the team traces, and how.
 	tracing: Tracing.optional(),
 });
 export type TeamConfig = z.output<typeof TeamConfig>;
@@ -187,7 +223,7 @@ export function readConfig(
 		);
 	if (t?.enabled && t.exporter === "otlp" && !endpoint)
 		notices.push(
-			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in .env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,
+			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.orca/.env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,
 		);
 
 	const e = Env.parse({
