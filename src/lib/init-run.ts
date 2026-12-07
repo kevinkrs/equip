@@ -1134,7 +1134,7 @@ export async function runInit(
 			"",
 			`Done. Commit ${CONFIG_FILE} so your team triages the same way.`,
 			`Next: ${NAME} triage "<ticket link or text>"`,
-			"Web view: bun run dev, then open http://localhost:3000",
+			`Web view: ${NAME} ui. Run bun run build in this clone once first.`,
 		);
 		return 0;
 	}
