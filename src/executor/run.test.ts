@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { models, parallelOf, pkg, setupOf } from "./fixtures";
-import { runStages } from "./run";
+import { isControl, runStages } from "./run";
 
 // A fake `claude -p`: it logs what it saw per agent, runs <agent>.sh from its log dir when present
 // (to fail, print bad JSON or tamper), else edits the repo and prints a canned -p JSON.
@@ -602,7 +602,7 @@ test("each tool call prints one short line, the stage prints start and end, and 
 						type: "tool_use",
 						name: "Bash",
 						input: {
-							command: `bun test src/foo.test.ts\necho ${"x".repeat(150)}`,
+							command: `bun test src/foo.test.ts && echo ${"x".repeat(150)}\necho second`,
 						},
 					},
 				],
@@ -620,7 +620,7 @@ test("each tool call prints one short line, the stage prints start and end, and 
 	assert.equal(work[1], "work-1  Edit src/x.ts");
 	assert.equal(work[2].length, 100);
 	assert.ok(
-		work[2].startsWith("work-1  Bash bun test src/foo.test.ts echo xxx"),
+		work[2].startsWith("work-1  Bash bun test src/foo.test.ts && echo xxx"),
 	);
 	assert.ok(work[2].endsWith("…"));
 	assert.match(
@@ -664,4 +664,50 @@ test("a failed or skipped agent says so on its line, and an API key run shows no
 		lines.find((l) => l.startsWith("work-2 done")) ?? "",
 		/^work-2 done: \d+s, \$0\.50$/,
 	);
+});
+
+// claude on PATH can be a wrapper script that doesn't exec: killing it leaves its child holding the pipes.
+test("the timeout ends the wait even when a child of the process keeps the pipes open", async () => {
+	const f = fixture();
+	f.as("work-1", "sleep 5\n");
+	const began = Date.now();
+	const [row] = (await f.run({ timeoutMs: 200 })).rows;
+	assert.ok(Date.now() - began < 3000, `waited ${Date.now() - began} ms`);
+	assert.equal(row.status, "failed");
+	assert.match(row.error ?? "", /SIGKILL/);
+});
+
+test("progress lines carry no terminal control characters and no heredoc body", async () => {
+	const f = fixture();
+	const events = [
+		{
+			type: "assistant",
+			message: {
+				content: [
+					{
+						type: "tool_use",
+						name: "Bash",
+						input: { command: "echo \u001b]52;c;aGk=\u0007 done" },
+					},
+					{
+						type: "tool_use",
+						name: "Bash",
+						input: {
+							command:
+								"cat > src/config.ts <<'EOF'\nexport const KEY = 'SECRET'\nEOF",
+						},
+					},
+				],
+			},
+		},
+	]
+		.map((e) => JSON.stringify(e))
+		.join("\n");
+	f.as("work-1", `printf '%s\\n' '${events}'\n`);
+	const lines: string[] = [];
+	await f.run({ progress: (l) => lines.push(l) });
+	const all = lines.join("\n");
+	assert.ok(!lines.some((l) => [...l].some(isControl)), JSON.stringify(all));
+	assert.ok(!all.includes("SECRET"));
+	assert.ok(lines.includes("work-1  Bash cat > src/config.ts"), all);
 });

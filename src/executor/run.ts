@@ -104,7 +104,15 @@ const readRegular = (file: string) => {
 	}
 };
 
-// What a tool call is about, never its content: the file, the command, the pattern.
+// Agent output can carry escape sequences (a prompt-injected command, say); none reach the terminal.
+export const isControl = (c: string) => {
+	const n = c.charCodeAt(0);
+	return n < 0x20 || (n >= 0x7f && n < 0xa0);
+};
+const printable = (s: string) =>
+	[...s].map((c) => (isControl(c) ? " " : c)).join("");
+
+// What a tool call is about, never its content: the file, a command's first line up to any heredoc, the pattern.
 const toolLine = (
 	agent: string,
 	name: unknown,
@@ -122,7 +130,9 @@ const toolLine = (
 		i.url,
 	]
 		.find((v): v is string => typeof v === "string")
-		?.replace(/\s+/g, " ")
+		?.split("\n")[0]
+		.split("<<")[0]
+		.replace(/\s+/g, " ")
 		.trim();
 	const shown =
 		about && isAbsolute(about)
@@ -179,6 +189,15 @@ const runProcess = (
 			exit.signal = signal;
 			finish();
 		});
+		// A wrapper that doesn't exec leaves its child holding the pipes after the kill, so close never comes.
+		child.on("exit", (status, signal) => {
+			if (!signal) return;
+			exit.status = status;
+			exit.signal = signal;
+			child.stdout.destroy();
+			child.stderr.destroy();
+			finish();
+		});
 		// A process that exits without reading its stdin must not crash the runner.
 		child.stdin.on("error", () => {});
 		child.stdin.end(p.stdin);
@@ -214,7 +233,11 @@ export async function runStages(o: {
 	// One line per agent start and end and per tool call, for a person watching; never recorded.
 	progress?: (line: string) => void;
 }): Promise<RunSummary> {
-	const say = o.progress ?? (() => {});
+	// One line each, at most 200 characters: a failed line quotes the agent's own error text.
+	const say = (line: string) => {
+		const shown = printable(line);
+		o.progress?.(shown.length > 200 ? `${shown.slice(0, 199)}…` : shown);
+	};
 	for (const k of Object.keys(o.extraEnv ?? {}))
 		if (!EXTRA_ENV.includes(k)) throw new Error(`extraEnv may not set ${k}`);
 	if (!RUN_ID.test(o.runId))
