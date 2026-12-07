@@ -42,9 +42,10 @@ const Task = z.object({
 	data: z.object({ name: z.string(), notes: z.string() }),
 });
 
+export const CHECK_TOKEN = "check ASANA_TOKEN";
 const hint = (status: number) =>
 	status === 401 || status === 403
-		? "check ASANA_TOKEN"
+		? CHECK_TOKEN
 		: status === 404
 			? "no such task, or the token's user can't see it"
 			: status === 429 || status >= 500
@@ -114,4 +115,15 @@ export async function ticketText(
 	if (!task.success)
 		throw new Error(`Asana sent no name and notes for task ${gid}.`);
 	return `${task.data.data.name}\n\n${task.data.data.notes}`;
+}
+
+// Who the token belongs to: init's check that ASANA_TOKEN works, without reading any task.
+export async function asanaUser(
+	token: string,
+	fetcher: typeof fetch = fetch,
+): Promise<string> {
+	const me = z
+		.object({ data: z.object({ name: z.string() }) })
+		.safeParse(await asanaGet("/users/me?opt_fields=name", token, fetcher));
+	return me.success ? me.data.data.name : "no name";
 }
