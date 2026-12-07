@@ -42,6 +42,48 @@ const Task = z.object({
 	data: z.object({ name: z.string(), notes: z.string() }),
 });
 
+const hint = (status: number) =>
+	status === 401 || status === 403
+		? "check ASANA_TOKEN"
+		: status === 404
+			? "no such task, or the token's user can't see it"
+			: status === 429 || status >= 500
+				? "Asana is busy or down, try again later"
+				: "unexpected answer";
+
+// What went wrong with an Asana request, and the fix when there is one. Never holds the token.
+export class AsanaError extends Error {
+	constructor(
+		readonly what: string,
+		readonly fix?: string,
+	) {
+		super(fix ? `${what}: ${fix}` : what);
+	}
+}
+
+// One GET on the Asana API.
+export async function asanaGet(
+	path: string,
+	token: string,
+	fetcher: typeof fetch = fetch,
+): Promise<unknown> {
+	const res = await fetcher(`https://app.asana.com/api/1.0${path}`, {
+		headers: { authorization: `Bearer ${token}` },
+		// A stalled connection would hold the triage, and the web app's reply, forever.
+		signal: AbortSignal.timeout(15_000),
+		// The bearer token must not follow a redirect to another host.
+		redirect: "error",
+	}).catch((e) => {
+		// Only the error's name: a runtime's message can quote the request's headers, the token included.
+		throw new AsanaError(
+			`Could not reach Asana (${e instanceof Error ? e.name : "error"})`,
+		);
+	});
+	if (!res.ok)
+		throw new AsanaError(`Asana answered ${res.status}`, hint(res.status));
+	return res.json().catch(() => undefined);
+}
+
 // An Asana task URL is replaced by the task's name and description; any other text is the ticket itself.
 // The demo tasks above resolve locally (the web app offers them); every other task comes from the Asana API.
 export async function ticketText(
@@ -57,23 +99,18 @@ export async function ticketText(
 		throw new Error(
 			"Set ASANA_TOKEN (an Asana personal access token) in .env, or paste the ticket text.",
 		);
-	const res = await fetcher(
-		`https://app.asana.com/api/1.0/tasks/${gid}?opt_fields=name,notes`,
-		{
-			headers: { authorization: `Bearer ${env.ASANA_TOKEN}` },
-			// A stalled connection would hold the triage, and the web app's reply, forever.
-			signal: AbortSignal.timeout(15_000),
-		},
-	).catch((e) => {
+	const body = await asanaGet(
+		`/tasks/${gid}?opt_fields=name,notes`,
+		env.ASANA_TOKEN,
+		fetcher,
+	).catch((e: AsanaError) => {
 		throw new Error(
-			`Could not reach Asana for task ${gid}: ${e instanceof Error ? e.message : e}. Paste the ticket text instead.`,
+			e.fix
+				? `${e.what} for task ${gid}: ${e.fix}. Or paste the ticket text.`
+				: `${e.what} for task ${gid}. Paste the ticket text instead.`,
 		);
 	});
-	if (!res.ok)
-		throw new Error(
-			`Asana answered ${res.status} for task ${gid}: check that ASANA_TOKEN is valid and its user can see the task, or paste the ticket text.`,
-		);
-	const task = Task.safeParse(await res.json().catch(() => undefined));
+	const task = Task.safeParse(body);
 	if (!task.success)
 		throw new Error(`Asana sent no name and notes for task ${gid}.`);
 	return `${task.data.data.name}\n\n${task.data.data.notes}`;

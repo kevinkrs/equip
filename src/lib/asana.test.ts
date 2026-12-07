@@ -62,8 +62,14 @@ test("without ASANA_TOKEN a real task link fails before any request and says wha
 	assert.equal(calls.length, 0);
 });
 
-test("an Asana error names the status and the task, never the token", async () => {
-	for (const status of [401, 403, 404]) {
+test("an Asana error names the status, the task and what to do, never the token", async () => {
+	for (const [status, hint] of [
+		[401, "check ASANA_TOKEN"],
+		[403, "check ASANA_TOKEN"],
+		[404, "no such task, or the token's user can't see it"],
+		[429, "Asana is busy or down, try again later"],
+		[503, "Asana is busy or down, try again later"],
+	] as const) {
 		const { fetcher } = asana(status, { errors: [{ message: "nope" }] });
 		const e = await ticketText(
 			taskUrl("1209876543210"),
@@ -71,11 +77,10 @@ test("an Asana error names the status and the task, never the token", async () =
 			fetcher,
 		).catch((e: Error) => e);
 		assert.ok(e instanceof Error);
-		assert.match(
+		assert.equal(
 			e.message,
-			new RegExp(`^Asana answered ${status} for task 1209876543210`),
+			`Asana answered ${status} for task 1209876543210: ${hint}. Or paste the ticket text.`,
 		);
-		assert.ok(!e.message.includes(TOKEN));
 	}
 });
 
@@ -87,15 +92,23 @@ test("an Asana answer without a name and notes is an error", async () => {
 	);
 });
 
-test("an unreachable Asana fails with the task and the way out, and a stall is cut off", async () => {
-	let signal: AbortSignal | null | undefined;
-	const down = (async (_url: string, init?: RequestInit) => {
-		signal = init?.signal;
-		throw new TypeError("fetch failed");
+test("an unreachable Asana fails with the task and the way out; no redirect, a stall is cut off, and the runtime's message is never shown", async () => {
+	let init: RequestInit | undefined;
+	// A runtime can quote the request's headers in its error, the bearer token included.
+	const down = (async (_url: string, i?: RequestInit) => {
+		init = i;
+		throw new TypeError(`invalid header value "Bearer ${TOKEN}"`);
 	}) as typeof fetch;
-	await assert.rejects(
-		ticketText(taskUrl("1209876543210"), { ASANA_TOKEN: TOKEN }, down),
-		/^Error: Could not reach Asana for task 1209876543210: fetch failed\. Paste the ticket text instead\.$/,
+	const e = await ticketText(
+		taskUrl("1209876543210"),
+		{ ASANA_TOKEN: TOKEN },
+		down,
+	).catch((e: Error) => e);
+	assert.ok(e instanceof Error);
+	assert.equal(
+		e.message,
+		"Could not reach Asana (TypeError) for task 1209876543210. Paste the ticket text instead.",
 	);
-	assert.ok(signal instanceof AbortSignal);
+	assert.ok(init?.signal instanceof AbortSignal);
+	assert.equal(init?.redirect, "error");
 });
