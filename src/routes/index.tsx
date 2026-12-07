@@ -81,14 +81,18 @@ function Home() {
 	useEffect(() => {
 		if (!ticketId) return;
 		let live = true;
+		// Only an answer marks a setup unreadable; a lost server keeps "Loading…" and fetches again when it is back.
+		if (down) return;
 		fetch(`/api/setups/${encodeURIComponent(ticketId)}`)
 			.then((r) => (r.ok ? (r.json() as Promise<Triage>) : undefined))
-			.catch(() => undefined)
-			.then((t) => live && setLoaded({ id: ticketId, t }));
+			.then(
+				(t) => live && setLoaded({ id: ticketId, t }),
+				() => {},
+			);
 		return () => {
 			live = false;
 		};
-	}, [ticketId]);
+	}, [ticketId, down]);
 	const t = loaded?.id === ticketId ? loaded?.t : undefined;
 	const unreadable = !!ticketId && loaded?.id === ticketId && !loaded.t;
 	// A stale link's agent belongs to the ticket it named, not to the newest one shown instead.
