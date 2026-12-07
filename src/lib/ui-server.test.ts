@@ -1,0 +1,163 @@
+import assert from "node:assert";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { pkg, setupOf } from "#/executor/fixtures";
+import { handoffOf } from "#/executor/handoff";
+import { orcaDir } from "./home";
+import { distOf, startUi } from "./ui-server";
+
+test("the build folder is a decoded path, so a clone path with a space or ü still finds it", () => {
+	assert.equal(
+		distOf("file:///Users/a%20b/gr%C3%BCn/src/lib/ui-server.ts"),
+		"/Users/a b/grün/dist/client",
+	);
+});
+
+const home = mkdtempSync(join(tmpdir(), "ui-home-"));
+const repo = join(mkdtempSync(join(tmpdir(), "ui-repo-")), "shop");
+// A file next to the build, which no request may reach.
+const outside = mkdtempSync(join(tmpdir(), "ui-"));
+writeFileSync(join(outside, "ui-secret.txt"), "secret");
+const dist = join(outside, "dist");
+mkdirSync(join(dist, "assets"), { recursive: true });
+writeFileSync(join(dist, "_shell.html"), "<html>shell</html>");
+writeFileSync(join(dist, "assets", "app.js"), "console.log(1)");
+
+const setups = orcaDir("setups", repo, home);
+mkdirSync(setups, { recursive: true });
+const older = setupOf([pkg("a", 2)]);
+const newer = {
+	...setupOf([pkg("b", 2)]),
+	ticket: { ...older.ticket, title: "Newer" },
+};
+writeFileSync(
+	join(setups, "2026-12-01T10-00-00-000Z-fix-pay.json"),
+	JSON.stringify(older),
+);
+writeFileSync(
+	join(setups, "2026-12-02T10-00-00-000Z-newer.json"),
+	JSON.stringify(newer),
+);
+writeFileSync(
+	join(setups, "2026-12-03T10-00-00-000Z-broken.json"),
+	"{ not json",
+);
+writeFileSync(
+	join(setups, "2026-12-04T10-00-00-000Z-old-shape.json"),
+	'{"role":"assistant"}',
+);
+writeFileSync(join(setups, "notes.json"), JSON.stringify(older));
+
+// A random free port, so the test never fights a real `orca ui` on 4600.
+const server = startUi({
+	repo,
+	home,
+	dist,
+	port: 20000 + Math.floor(Math.random() * 20000),
+});
+after(() => server.stop(true));
+const base = `http://127.0.0.1:${server.port}`;
+const own = `127.0.0.1:${server.port}`;
+
+test("the list holds the setups that parse, newest first, and the repo's name", async () => {
+	const r = await fetch(`${base}/api/setups`);
+	assert.equal(r.status, 200);
+	assert.equal(r.headers.get("access-control-allow-origin"), null);
+	assert.deepStrictEqual(await r.json(), {
+		repo: "shop",
+		setups: [
+			{
+				id: "2026-12-02T10-00-00-000Z-newer",
+				title: "Newer",
+				score: newer.hardness.score,
+			},
+			{
+				id: "2026-12-01T10-00-00-000Z-fix-pay",
+				title: "Fix pay",
+				score: older.hardness.score,
+			},
+		],
+	});
+});
+
+test("one setup is read by its id; anything not in the listing is 404", async () => {
+	const r = await fetch(`${base}/api/setups/2026-12-01T10-00-00-000Z-fix-pay`);
+	assert.deepStrictEqual(await r.json(), JSON.parse(JSON.stringify(older)));
+	for (const id of [
+		"2026-12-03T10-00-00-000Z-broken",
+		"notes",
+		"..%2Fx",
+		"..%2F..%2F..%2Fui-secret.txt",
+		"%E0%A4%A",
+	])
+		assert.equal((await fetch(`${base}/api/setups/${id}`)).status, 404, id);
+});
+
+test("localhost is accepted; any other Host is refused", async () => {
+	const ok = await fetch(`http://localhost:${server.port}/api/setups`).catch(
+		() => undefined,
+	);
+	// localhost may resolve to ::1 only, where nothing listens; the Host header is what's checked.
+	if (ok) assert.equal(ok.status, 200);
+	for (const host of [
+		"evil.example",
+		`evil.example:${server.port}`,
+		"127.0.0.1:1",
+	]) {
+		const r = await fetch(`${base}/api/setups`, { headers: { Host: host } });
+		assert.equal(r.status, 403, host);
+	}
+});
+
+test("a POST from another Origin, or with none, is refused", async () => {
+	for (const origin of [undefined, "http://evil.example", `https://${own}`]) {
+		const r = await fetch(`${base}/api/handoff`, {
+			method: "POST",
+			headers: origin ? { Origin: origin } : {},
+			body: JSON.stringify(older),
+		});
+		assert.equal(r.status, 403, origin);
+	}
+});
+
+test("the handoff route gives the same command as handoffOf", async () => {
+	const r = await fetch(`${base}/api/handoff`, {
+		method: "POST",
+		headers: { Origin: `http://${own}`, "Content-Type": "application/json" },
+		body: JSON.stringify(older),
+	});
+	assert.equal(r.status, 200);
+	assert.equal(r.headers.get("access-control-allow-origin"), null);
+	const body = await r.json();
+	assert.ok("command" in body);
+	assert.deepStrictEqual(body, handoffOf(JSON.parse(JSON.stringify(older))));
+});
+
+test("static files come from the build, and any other path gets the shell", async () => {
+	assert.equal(
+		await (await fetch(`${base}/assets/app.js`)).text(),
+		"console.log(1)",
+	);
+	for (const path of [
+		"/",
+		"/some/route",
+		"/..%2Fui-secret.txt",
+		"/%2e%2e/ui-secret.txt",
+	])
+		assert.equal(
+			await (await fetch(`${base}${path}`)).text(),
+			"<html>shell</html>",
+			path,
+		);
+});
+
+test("a taken port moves to the next free one", async () => {
+	const second = startUi({ repo, home, dist, port: server.port });
+	try {
+		assert.equal(second.port, server.port + 1);
+	} finally {
+		await second.stop(true);
+	}
+});

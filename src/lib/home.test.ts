@@ -3,7 +3,70 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { findSetup, orcaDir, saveSetup, writeCopy } from "./home";
+import { setupOf } from "#/executor/fixtures";
+import { findSetup, listSetups, orcaDir, saveSetup, writeCopy } from "./home";
+
+test("the UI's list parses each saved file once: a later poll only lists the folder", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const repo = "/work/shop";
+	const setup = setupOf([
+		{
+			id: "a",
+			name: "a",
+			area: "backend",
+			complexity: 2,
+			reason: "",
+			dependsOn: [],
+			files: 1,
+			paths: [],
+			humanHours: 1,
+		},
+	]);
+	const path = saveSetup(
+		JSON.stringify(setup),
+		"Fix pay",
+		repo,
+		undefined,
+		home,
+	);
+	const first = listSetups(repo, home);
+	assert.deepStrictEqual(first, [
+		{
+			id: basename(path, ".json"),
+			title: "Fix pay",
+			score: setup.hardness.score,
+		},
+	]);
+	// Saved files never change, so garbage written over one doesn't show: it is never read again.
+	writeFileSync(path, "{ not json");
+	assert.deepStrictEqual(listSetups(repo, home), first);
+});
+
+test("a setup read while it is still being written shows up on the next poll", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const repo = "/work/shop";
+	const path = saveSetup("", "Fix pay", repo, undefined, home);
+	assert.deepStrictEqual(listSetups(repo, home), []);
+	writeFileSync(
+		path,
+		JSON.stringify(
+			setupOf([
+				{
+					id: "a",
+					name: "a",
+					area: "backend",
+					complexity: 2,
+					reason: "",
+					dependsOn: [],
+					files: 1,
+					paths: [],
+					humanHours: 1,
+				},
+			]),
+		),
+	);
+	assert.equal(listSetups(repo, home).length, 1);
+});
 
 test("each repo gets its own folder under ~/.orca, named for the repo and stable for its path", () => {
 	const home = "/home/ada";

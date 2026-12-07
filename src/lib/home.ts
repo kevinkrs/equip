@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { Setup } from "./setup";
 
 // Lowercase ASCII words joined by "-": safe in a path and in a shell command. "grün" becomes "grun".
 const slug = (s: string) =>
@@ -54,6 +55,55 @@ export function saveSetup(
 // How saveSetup names a file; anything else in the folder is ignored.
 const SAVED = /^\d{4}-\d\d-\d\dT[\w-]*\.json$/;
 
+// File names start with the ISO time, so newest first is a reverse sort.
+const savedFiles = (dir: string) => {
+	try {
+		return readdirSync(dir)
+			.filter((f) => SAVED.test(f))
+			.sort()
+			.reverse();
+	} catch {
+		return [];
+	}
+};
+
+const readSetupFile = (path: string) => {
+	try {
+		const parsed = Setup.safeParse(JSON.parse(readFileSync(path, "utf8")));
+		return parsed.success ? parsed.data : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
+// Saved files never change, so each parsed setup is cached once per process; a file that fails to parse is read again on the next poll.
+const listed = new Map<string, { title: string; score: number }>();
+
+// The UI's list: the repo's saved setups that parse, newest first, by file name without .json.
+export function listSetups(repo: string, home = homedir()) {
+	const dir = orcaDir("setups", repo, home);
+	return savedFiles(dir).flatMap((f) => {
+		const path = join(dir, f);
+		if (!listed.has(path)) {
+			const setup = readSetupFile(path);
+			if (setup)
+				listed.set(path, {
+					title: setup.ticket.title,
+					score: setup.hardness.score,
+				});
+		}
+		const entry = listed.get(path);
+		return entry ? [{ id: f.slice(0, -5), ...entry }] : [];
+	});
+}
+
+// One setup by the id the browser sends. SAVED allows no "/" or "..", so the id can't leave the folder.
+export function readSetup(id: string, repo: string, home = homedir()) {
+	return SAVED.test(`${id}.json`)
+		? readSetupFile(join(orcaDir("setups", repo, home), `${id}.json`))
+		: undefined;
+}
+
 // The repo's setup that `orca run` means: the newest with no name, else the one name picks out.
 export function findSetup(
 	name: string | undefined,
@@ -61,16 +111,7 @@ export function findSetup(
 	home = homedir(),
 ): { path: string } | { error: string } {
 	const dir = orcaDir("setups", repo, home);
-	let files: string[];
-	try {
-		// File names start with the ISO time, so newest first is a reverse sort.
-		files = readdirSync(dir)
-			.filter((f) => SAVED.test(f))
-			.sort()
-			.reverse();
-	} catch {
-		files = [];
-	}
+	const files = savedFiles(dir);
 	if (!files.length)
 		return { error: `No setups in ${dir} yet. Run orca triage first.` };
 	const list = (fs: string[]) => fs.map((f) => `  ${f}`).join("\n");

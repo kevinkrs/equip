@@ -10,6 +10,25 @@ const sentence = (s: string) => cap(s) + (/[.!?]$/.test(s) ? "" : ".");
 const tokens = (n: number) =>
 	n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 
+// A session triage stores 0 tokens and 0 s because Orca can't see the session's usage: that 0 means unknown.
+export function TriageMeta({ t }: { t: Triage }) {
+	return (
+		<p className="cost">
+			Triage <b>{modelName(t.triage.model)}</b>
+			{t.triage.harness === "session" ? (
+				" in your session · tokens and cost unknown"
+			) : (
+				<>
+					{" "}
+					· <b>{tokens(t.triage.inputTokens + t.triage.outputTokens)}</b> tokens
+					· <b>{t.triage.seconds.toFixed(1)} s</b>
+				</>
+			)}{" "}
+			· ruleset <b>v{t.ruleset}</b>
+		</p>
+	);
+}
+
 // One or two agents fill no three columns: the rules fold away.
 export const isCompact = (t: Pick<Triage, "setup">) =>
 	t.setup.steps.reduce((n, s) => n + s.agents.length, 0) <= 2;
@@ -253,11 +272,7 @@ export function ResultView({
 					<p className="text-[var(--muted)]">{sentence(setup.summary)}</p>
 				</div>
 				<Handoff t={t} />
-				<p className="cost">
-					Triage <b>{modelName(t.triage.model)}</b> ·{" "}
-					<b>{tokens(t.triage.inputTokens + t.triage.outputTokens)}</b> tokens ·{" "}
-					<b>{t.triage.seconds.toFixed(1)} s</b> · ruleset <b>v{t.ruleset}</b>
-				</p>
+				<TriageMeta t={t} />
 			</section>
 
 			<div className="chain" data-compact={compact ? "" : undefined}>

@@ -1,6 +1,10 @@
 import assert from "node:assert";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { setupOf } from "../executor/fixtures";
 import { applyRuleset } from "../lib/agent";
+import { modelName } from "../lib/model";
 import type { Assessment } from "../lib/setup";
 import {
 	driverRows,
@@ -8,6 +12,7 @@ import {
 	lighterText,
 	resolveSelection,
 	rulesByStage,
+	TriageMeta,
 	ticketLink,
 } from "./ResultView";
 
@@ -150,4 +155,32 @@ test("a setup of one or two agents is compact, three or more is not", () => {
 		3,
 	);
 	assert.strictEqual(isCompact(three), false);
+});
+
+test("a session triage's meta line says tokens and cost are unknown; another harness shows its 0s", () => {
+	const t = setupOf([pkg("a", 2)]);
+	const meta = (harness: string) =>
+		renderToStaticMarkup(
+			createElement(TriageMeta, {
+				t: {
+					...t,
+					triage: {
+						model: "anthropic:claude-sonnet-5-5",
+						harness,
+						inputTokens: 0,
+						outputTokens: 0,
+						seconds: 0,
+					},
+				},
+			}),
+		).replace(/<[^>]+>/g, "");
+	const model = modelName("anthropic:claude-sonnet-5-5");
+	assert.strictEqual(
+		meta("session"),
+		`Triage ${model} in your session · tokens and cost unknown · ruleset v6`,
+	);
+	assert.strictEqual(
+		meta("model"),
+		`Triage ${model} · 0 tokens · 0.0 s · ruleset v6`,
+	);
 });

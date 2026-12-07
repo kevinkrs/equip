@@ -472,7 +472,7 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"",
 			"Done. Commit orca.config.json so your team triages the same way.",
 			'Next: orca triage "<ticket link or text>"',
-			"Web view: bun run dev, then open http://localhost:3000",
+			"Web view: orca ui. Run bun run build in this clone once first.",
 			"",
 		].join("\n"),
 	);
