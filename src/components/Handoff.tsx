@@ -1,6 +1,5 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { getHandoff } from "../lib/handoff-fn";
 import type { Triage } from "./graph";
 
 type Built = { command: string; prompt: string } | { error: string };
@@ -17,14 +16,23 @@ export function Handoff({ t }: { t: Triage }) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the view is keyed by ticket, so this runs once per result
 	useEffect(() => {
 		let live = true;
-		getHandoff({ data: t }).then(
-			(b) => live && setBuilt(b),
-			(e) =>
-				live &&
-				setBuilt({
-					error: `The command could not be built: ${e instanceof Error ? e.message : e}`,
-				}),
-		);
+		fetch("/api/handoff", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(t),
+		})
+			.then((r) => {
+				if (!r.ok) throw new Error(`the server answered ${r.status}`);
+				return r.json() as Promise<Built>;
+			})
+			.then(
+				(b) => live && setBuilt(b),
+				(e) =>
+					live &&
+					setBuilt({
+						error: `The command could not be built: ${e instanceof Error ? e.message : e}`,
+					}),
+			);
 		return () => {
 			live = false;
 			clearTimeout(timer.current);
