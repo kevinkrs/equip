@@ -80,6 +80,7 @@ if (
 	const began = Date.now();
 	const url = process.env.ORCA_CONVEX_URL;
 	let saved: string | undefined;
+	let printed = false;
 	try {
 		const t = await (url
 			? recordTriage(url, input, run, (m) => console.error(m))
@@ -90,12 +91,13 @@ if (
 			const { handoffCommand } = await import("./executor/handoff");
 			try {
 				console.log(handoffCommand(t));
+				printed = true;
 			} catch (e) {
 				console.error(`No handoff: ${e instanceof Error ? e.message : e}`);
 				process.exitCode = 1;
 			}
 		} else console.log(json);
-		// The setup is already on stdout, so a failed write is not a failed triage.
+		// The setup is printed (or, with --handoff, saved below), so a failed copy is not a failed triage.
 		if (out)
 			try {
 				writeCopy(out, json);
@@ -122,7 +124,7 @@ if (
 	// Last on stderr, after any tracing warning: the setup just saved is the repo's newest.
 	if (saved)
 		console.error(
-			`Setup saved: ${saved}\nNext: ${handoff ? "run the command above in a terminal at your repo root" : "orca run"}`,
+			`Setup saved: ${saved}\nNext: ${printed ? "run the command above in a terminal at your repo root" : "orca run"}`,
 		);
 } else {
 	console.error(usage);

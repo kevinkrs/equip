@@ -86,7 +86,7 @@ export const brief = (setup: Setup, a: Agent) =>
 			),
 	].join("\n");
 
-export type Step = Setup["setup"]["steps"][number];
+type Step = Setup["setup"]["steps"][number];
 
 // A worker waits only for workers of earlier waves, so a cycle inside one wave cannot deadlock.
 // i is the worker's wave index; -1 (not a work step) and 0 wait for nothing.
@@ -103,6 +103,15 @@ const dependsOn = (setup: Setup, waves: Step[], i: number, w: Agent) => {
 };
 
 // One sentence per worker: when it may start, from the packages it depends on.
+// A Claude Code --agents entry: Claude Code enforces its model, tools and turns.
+export const definition = (a: Agent, tools: string[], prompt: string) => ({
+	description: `${a.role} ${a.id}`,
+	prompt,
+	model: claudeModel(a),
+	tools,
+	maxTurns: roleOf(a).maxTurns,
+});
+
 export const workOrder = (setup: Setup, workSteps: Step[]) =>
 	workSteps.flatMap((wave, i) =>
 		wave.agents.map((w) => {
@@ -303,13 +312,6 @@ export function planRun(setup: Setup, opts: Options): Process[] {
 		if (!workers.length)
 			throw new Error(`orchestrator ${orchestrator.id} has no workers`);
 		const order = workOrder(setup, workSteps).map((line) => `- ${line}`);
-		const definition = (a: Agent, tools: string[], prompt: string) => ({
-			description: `${a.role} ${a.id}`,
-			prompt,
-			model: claudeModel(a),
-			tools,
-			maxTurns: roleOf(a).maxTurns,
-		});
 		const own = [
 			`Agent(${workers.map((w) => w.id).join(", ")})`,
 			...roleOf(orchestrator).tools.filter((t) => t !== "Agent"),

@@ -627,3 +627,19 @@ test("triage --handoff prints the claude command instead of the JSON, and still 
 		"Fix the typo",
 	);
 });
+
+test("a setup the handoff refuses says why and points to orca run, not to a command that wasn't printed", async () => {
+	const r = await triageCli(
+		"shop",
+		{
+			ORCA_AGENT_MODEL: "anthropic:claude-sonnet-5-5",
+			ORCA_MODEL_LIGHT: "openai:gpt-5",
+			OPENAI_API_KEY: "sk-test",
+		},
+		"--handoff",
+	);
+	assert.equal(r.status, 1, r.stderr);
+	assert.equal(r.stdout, "");
+	assert.match(r.stderr, /No handoff: .*Anthropic models only/);
+	assert.match(r.stderr, /Setup saved: .+\nNext: orca run\n$/);
+});
