@@ -182,8 +182,9 @@ export function applyRuleset(
 
 	// Sensitive data does not add an agent: the reviewer of a risky ticket also checks it.
 	const exposed = sensitive.filter((x) => x !== "production_data");
+	const damage = exposed.join(", ").replaceAll("_", " ");
 	const security = exposed.length
-		? `, with a security and data-handling check because a mistake could damage ${exposed.join(", ").replaceAll("_", " ")}`
+		? `, with a security and data-handling check because a mistake could damage ${damage}`
 		: "";
 	const review = !complex ? [] : exposed.length ? packages : hard;
 	if (review.length)
@@ -200,7 +201,7 @@ export function applyRuleset(
 						"K4-strong-review",
 						`${strong} reviews the complex ticket`,
 						exposed.length
-							? `a mistake could damage ${exposed.join(", ").replaceAll("_", " ")}, so every package is reviewed`
+							? `a mistake could damage ${damage}, so every package is reviewed`
 							: `${names(review)} ${review.length > 1 ? "are" : "is"} complexity 4 or higher`,
 						"no complexity-4 package and no money, auth or personal data falls back to the risk-based review",
 					),
@@ -221,7 +222,7 @@ export function applyRuleset(
 							does: `reviews, sends findings back, reviews again until clean${security}`,
 							...decide(
 								"V1-review-loop",
-								`${modelName(models.strong)} reviews in a loop`,
+								`${strong} reviews in a loop`,
 								`risk is ${risk.score}/5: ${risk.reason}`,
 								"risk 4 needs one review only",
 							),
@@ -263,15 +264,18 @@ export function applyRuleset(
 			],
 		});
 
+	const reviewLabel = review.length
+		? `${strong} review of ${review.length} package${review.length > 1 ? "s" : ""}`
+		: risk.score >= 5
+			? `${strong} review loop`
+			: risk.score >= 4 && `one ${modelName(models.standard)} review`;
 	const summary = [
 		complex && "complex ticket",
 		steps.some((s) => s.stage === "clarify") && "clarify first",
 		design.length && `${strong} design stop`,
 		`1 ${modelName(work.model)} worker`,
-		review.length
-			? `${strong} review of ${review.length} package${review.length > 1 ? "s" : ""}${exposed.length ? " with a security check" : ""}`
-			: risk.score >= 4 &&
-				`${risk.score >= 5 ? `${modelName(models.strong)} review loop` : `one ${modelName(models.standard)} review`}${exposed.length ? " with a security check" : ""}`,
+		reviewLabel &&
+			`${reviewLabel}${exposed.length ? " with a security check" : ""}`,
 		ui.length && `${strong} design review`,
 	]
 		.filter(Boolean)
