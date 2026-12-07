@@ -34,7 +34,9 @@ The model only assesses. The setup always comes from the rules in `src/lib/agent
 
 ## Run it from inside a project
 
-The triage runs from inside the repository a ticket lands in, so it knows that codebase. `bun link` in a clone of this repo gives an `orca` command (`bun unlink` removes it); `bun --no-env-file <clone>/src/cli.ts` works the same without it. Orca never reads the `.env` of the folder it runs in, so a project's own keys are never billed by Orca.
+The triage runs from inside the repository a ticket lands in, so it knows that codebase. `bun link` in a clone of this repo gives an `orca` command (`bun unlink` removes it); `bun --no-env-file <clone>/src/cli.ts` works the same without it. Orca never reads the `.env` of the folder it runs in, so a project's own keys are never billed by Orca. The `orca` command's shebang, `#!/usr/bin/env -S bun --no-env-file`, needs macOS or GNU coreutils 8.30 or newer; elsewhere, run `bun --no-env-file <clone>/src/cli.ts`.
+
+**Upgrading:** Orca no longer reads a project's `.env`. Move your keys and `ORCA_*` settings from it to `~/.orca/.env`, then run `chmod 600 ~/.orca/.env`. A `$VAR` reference in that file is no longer expanded: write the value itself.
 
 ```
 cd ~/code/my-project
