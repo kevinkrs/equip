@@ -12,7 +12,6 @@
   },
   "scripts": {
     "dev": "vite dev --port 3000",
-    "dev:convex": "CONVEX_AGENT_MODE=anonymous convex dev",
     "triage": "bun src/cli.ts",
     "schema": "bun src/schema.ts",
     "bench": "bun --env-file=.env.bench bench/cli.ts",
@@ -24,7 +23,6 @@
     "check": "biome check"
   },
   "dependencies": {
-    "@convex-dev/react-query": "0.1.0",
     "@langchain/anthropic": "^1.6.7",
     "@langchain/core": "^1.5.2",
     "@langchain/openai": "^1.8.6",
@@ -40,7 +38,6 @@
     "@tanstack/react-start": "1.170.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "convex": "^1.32.0",
     "deepagents": "^1.17.1",
     "langchain": "^1.6.10",
     "langsmith": "^0.14.5",
