@@ -102,7 +102,6 @@ const dependsOn = (setup: Setup, waves: Step[], i: number, w: Agent) => {
 		.map((e) => e.id);
 };
 
-// One sentence per worker: when it may start, from the packages it depends on.
 // A Claude Code --agents entry: Claude Code enforces its model, tools and turns.
 export const definition = (a: Agent, tools: string[], prompt: string) => ({
 	description: `${a.role} ${a.id}`,
@@ -112,6 +111,7 @@ export const definition = (a: Agent, tools: string[], prompt: string) => ({
 	maxTurns: roleOf(a).maxTurns,
 });
 
+// One sentence per worker: when it may start, from the packages it depends on.
 export const workOrder = (setup: Setup, workSteps: Step[]) =>
 	workSteps.flatMap((wave, i) =>
 		wave.agents.map((w) => {
