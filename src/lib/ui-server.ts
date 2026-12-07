@@ -75,10 +75,10 @@ function handler({ repo, home, dist = DIST }: Options) {
 	};
 }
 
-// 4317 or the next free port: a second repo gets its own server.
+// 4600 or the next free port: a second repo gets its own server. Not 4317/4318, the OTLP ports tracing may use.
 export function startUi(options: Options) {
 	const fetch = handler(options);
-	const first = options.port ?? 4317;
+	const first = options.port ?? 4600;
 	for (let port = first; port < first + 20; port++)
 		try {
 			return Bun.serve({

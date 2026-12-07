@@ -50,7 +50,7 @@ writeFileSync(
 );
 writeFileSync(join(setups, "notes.json"), JSON.stringify(older));
 
-// A random free port, so the test never fights a real `orca ui` on 4317.
+// A random free port, so the test never fights a real `orca ui` on 4600.
 const server = startUi({
 	repo,
 	home,
