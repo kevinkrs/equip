@@ -139,8 +139,10 @@ export function planWorker(w: Worker): Process {
 		cwd: w.cwd,
 		argv: [
 			"-p",
+			// One JSON event per line, so the runner can show tool calls while the agent works.
 			"--output-format",
-			"json",
+			"stream-json",
+			"--verbose",
 			"--model",
 			w.model,
 			"--tools",

@@ -62,7 +62,7 @@ test("the project's VITE_CONVEX_URL is ignored", () => {
 	assert.equal(r.status, 1);
 	assert.equal(
 		r.stderr,
-		"Triage failed: Set ASANA_TOKEN (an Asana personal access token) in .env, or paste the ticket text.\n",
+		"Fetching Asana task…\nTriage failed: Set ASANA_TOKEN (an Asana personal access token) in .env, or paste the ticket text.\n",
 	);
 });
 
@@ -76,7 +76,7 @@ test("an unreachable ORCA_CONVEX_URL is a warning, not the triage's failure", ()
 	assert.equal(r.status, 1);
 	assert.match(
 		r.stderr,
-		/^warning {2}Could not record the triage in Convex at http:\/\/127\.0\.0\.1:9: .*\nTriage failed: Set ASANA_TOKEN .*\n$/,
+		/^warning {2}Could not record the triage in Convex at http:\/\/127\.0\.0\.1:9: .*\nFetching Asana task…\nTriage failed: Set ASANA_TOKEN .*\n$/,
 	);
 });
 
@@ -318,9 +318,10 @@ test("orca run prefers the subscription token, passes only it, and says what bil
 		f.records,
 	);
 	assert.equal(r.status, 0, r.stderr);
+	// The billing line comes first, before the agents' progress lines.
 	assert.equal(
-		r.stderr,
-		"billing: Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)\n",
+		r.stderr.split("\n")[0],
+		"billing: Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)",
 	);
 	assert.equal(
 		readFileSync(f.auth, "utf8"),
@@ -342,7 +343,7 @@ test("orca run with only an API key bills the API key", () => {
 		f.records,
 	);
 	assert.equal(r.status, 0, r.stderr);
-	assert.equal(r.stderr, "billing: API key (ANTHROPIC_API_KEY)\n");
+	assert.equal(r.stderr.split("\n")[0], "billing: API key (ANTHROPIC_API_KEY)");
 	assert.equal(
 		readFileSync(f.auth, "utf8"),
 		"ANTHROPIC_API_KEY\nANTHROPIC_API_KEY\n",
@@ -573,4 +574,43 @@ test("the save lines stay last on stderr when the trace can't be exported", asyn
 	} finally {
 		collector.close();
 	}
+});
+
+test("orca run shows each agent's start and end on stderr; --quiet hides them", () => {
+	const f = runFixture();
+	let r = f.orca(token, f.setup, "--record-root", f.records, "--run-id", "r1");
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stderr, /^work-1 \(.+\) started…$/m);
+	assert.match(
+		r.stderr,
+		/^work-1 done: \d+s, \$0\.25 \(estimate on subscription\)$/m,
+	);
+	JSON.parse(r.stdout);
+	r = f.orca(
+		token,
+		f.setup,
+		"--record-root",
+		f.records,
+		"--run-id",
+		"r2",
+		"--quiet",
+	);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(
+		r.stderr,
+		"billing: Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)\n",
+	);
+});
+
+test("triage names each step on stderr as it starts, then the time; --quiet keeps only the save lines", async () => {
+	let r = await triageCli("shop", {});
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(
+		r.stderr,
+		/^Reading project profile…\nAssessing with .+…\nApplying ruleset v\d+…\nDone in \d+\.\d s\nSetup saved: .+\nNext: orca run\n$/,
+	);
+	r = await triageCli("shop", {}, "--quiet");
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stderr, /^Setup saved: .+\nNext: orca run\n$/);
+	JSON.parse(r.stdout);
 });

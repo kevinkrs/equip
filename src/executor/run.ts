@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	closeSync,
@@ -13,7 +13,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { parseSetup } from "#/lib/setup";
 import { mustBeOutside, parseResult, planRun } from "./claude-code";
 
@@ -103,8 +104,97 @@ const readRegular = (file: string) => {
 	}
 };
 
+// What a tool call is about, never its content: the file, the command, the pattern.
+const toolLine = (
+	agent: string,
+	name: unknown,
+	input: unknown,
+	cwd: string,
+) => {
+	const i = (input ?? {}) as Record<string, unknown>;
+	const about = [
+		i.file_path,
+		i.notebook_path,
+		i.command,
+		i.pattern,
+		i.path,
+		i.url,
+	]
+		.find((v): v is string => typeof v === "string")
+		?.replace(/\s+/g, " ")
+		.trim();
+	// The agent may name a file through the cwd as given or its real path (macOS /tmp is a symlink).
+	const shown =
+		about && isAbsolute(about)
+			? [cwd, realpathSync(cwd)]
+					.map((c) => relative(c, about) || ".")
+					.reduce((a, b) => (b.length < a.length ? b : a))
+			: about;
+	const line = `${agent}  ${String(name)}${shown ? ` ${shown}` : ""}`;
+	return line.length > 100 ? `${line.slice(0, 99)}…` : line;
+};
+
+const took = (ms: number) => {
+	const s = Math.round(ms / 1000);
+	return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+};
+
+type Exit = {
+	status: number | null;
+	signal: string | null;
+	error?: Error;
+	// The result event's line, the only part of stdout the record keeps.
+	result?: string;
+	stderr: string;
+};
+
+// One claude -p, its stream-json read line by line: tool calls go to onTool, only the result event is kept.
+const runProcess = (
+	bin: string,
+	p: { argv: string[]; cwd: string; stdin: string },
+	env: Record<string, string>,
+	timeoutMs: number,
+	onTool: (name: unknown, input: unknown) => void,
+) =>
+	new Promise<Exit>((done) => {
+		const exit: Exit = { status: null, signal: null, stderr: "" };
+		const child = spawn(bin, p.argv, { cwd: p.cwd, env });
+		const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+		let finished = false;
+		const finish = () => {
+			if (finished) return;
+			finished = true;
+			clearTimeout(timer);
+			done(exit);
+		};
+		child.on("error", (e) => {
+			exit.error = e;
+			finish();
+		});
+		child.on("close", (status, signal) => {
+			exit.status = status;
+			exit.signal = signal;
+			finish();
+		});
+		// A process that exits without reading its stdin must not crash the runner.
+		child.stdin.on("error", () => {});
+		child.stdin.end(p.stdin);
+		child.stderr.setEncoding("utf8").on("data", (d) => {
+			exit.stderr += d;
+		});
+		createInterface({ input: child.stdout }).on("line", (line) => {
+			const e = parseResult(line) as
+				| { type?: unknown; message?: { content?: unknown } }
+				| undefined;
+			if (e?.type === "result") exit.result = line;
+			else if (e?.type === "assistant" && Array.isArray(e.message?.content))
+				for (const b of e.message.content)
+					if (b?.type === "tool_use") onTool(b.name, b.input);
+		});
+	});
+
 /** Runs a setup's processes stage by stage and keeps the run record in <recordRoot>/<runId>/. */
-export function runStages(o: {
+export async function runStages(o: {
 	setupFile: string;
 	repo: string;
 	claudeBin: string;
@@ -118,7 +208,10 @@ export function runStages(o: {
 	tierOnly?: boolean;
 	// Names from EXTRA_ENV only; the plan's own env wins over them.
 	extraEnv?: Record<string, string>;
-}): RunSummary {
+	// One line per agent start and end and per tool call, for a person watching; never recorded.
+	progress?: (line: string) => void;
+}): Promise<RunSummary> {
+	const say = o.progress ?? (() => {});
 	for (const k of Object.keys(o.extraEnv ?? {}))
 		if (!EXTRA_ENV.includes(k)) throw new Error(`extraEnv may not set ${k}`);
 	if (!RUN_ID.test(o.runId))
@@ -221,32 +314,35 @@ export function runStages(o: {
 				summary.rows.push(row);
 				if (p.after.some((id) => bad.has(id))) {
 					bad.add(p.agent);
+					say(`${p.agent} skipped: an agent it depends on failed`);
 					record();
 					continue;
 				}
 				for (const [file, content] of Object.entries(p.files))
 					write(file, content);
-				const r = spawnSync(o.claudeBin, p.argv, {
-					cwd: p.cwd,
-					input: p.stdin,
-					encoding: "utf8",
-					maxBuffer: 1 << 28,
-					timeout: o.timeoutMs ?? TIMEOUT_MS,
-					killSignal: "SIGKILL",
+				say(`${p.agent} (${p.argv[p.argv.indexOf("--model") + 1]}) started…`);
+				const began = Date.now();
+				const r = await runProcess(
+					o.claudeBin,
+					p,
 					// Never process.env: the plan's env, the two variables a process needs, and the token.
-					env: {
+					{
 						...o.extraEnv,
 						...p.env,
 						PATH: process.env.PATH ?? "",
 						HOME: process.env.HOME ?? "",
 						...o.auth,
 					},
-				});
-				const out = r.stdout ?? "";
-				const err = r.stderr ?? "";
-				write(join(runDir, "stages", `${p.agent}.json`), out);
-				if (err) write(join(runDir, "stages", `${p.agent}.err`), err);
-				const json = parseResult(out);
+					o.timeoutMs ?? TIMEOUT_MS,
+					(name, input) => say(toolLine(p.agent, name, input, p.cwd)),
+				);
+				// Only the result event: tool inputs and outputs carry file contents and command output.
+				write(
+					join(runDir, "stages", `${p.agent}.json`),
+					r.result ? `${r.result}\n` : "",
+				);
+				if (r.stderr) write(join(runDir, "stages", `${p.agent}.err`), r.stderr);
+				const json = parseResult(r.result ?? "");
 				const num = (v: unknown) => (typeof v === "number" ? v : null);
 				row.exit = r.status;
 				row.cost_usd = num(json?.total_cost_usd);
@@ -270,6 +366,16 @@ export function runStages(o: {
 							.filter(Boolean)
 							.join("; ") || "no successful -p result";
 				}
+				const cost =
+					row.cost_usd === null
+						? ""
+						: `, $${row.cost_usd.toFixed(2)}${summary.billing === "API key" ? "" : " (estimate on subscription)"}`;
+				const time = took(Date.now() - began);
+				say(
+					row.status === "ok"
+						? `${p.agent} done: ${time}${cost}`
+						: `${p.agent} failed: ${time}${cost}: ${row.error}`,
+				);
 				if (typeof json?.result === "string")
 					toSummaries(`${p.agent}.md`, `${json.result}\n`);
 				git("add", "-A");
