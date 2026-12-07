@@ -693,7 +693,7 @@ test("orca plan - turns the session's assessment into the plan by the ruleset, a
 		/^Triaged by: anthropic:claude-sonnet-5-5 \(session\)$/m,
 	);
 	assert.equal(plan.worker.model, "sonnet");
-	assert.equal(plan.reviewer.model, "sonnet");
+	assert.equal(plan.reviewers[0].model, "sonnet");
 	assert.ok(
 		plan.worker.prompt.endsWith(
 			"<ticket>\nFix the typo $(touch pwned)\n</ticket>",
