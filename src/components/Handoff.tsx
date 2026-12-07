@@ -81,15 +81,14 @@ export function Handoff({ t }: { t: Triage }) {
 						{copied === "json" ? "Copied" : "Copy setup JSON"}
 					</button>
 				</div>
-				<p
+				<output
 					id="handoff-note"
-					role="status"
 					className={`cost${built && "error" in built ? " text-[var(--danger)]" : ""}`}
 				>
 					{built && "error" in built
 						? built.error
 						: "Run it in a terminal at your repo root."}
-				</p>
+				</output>
 				<output className="sr-only">
 					{copied === "command"
 						? "Command copied. Paste it into a terminal at your repo root."
