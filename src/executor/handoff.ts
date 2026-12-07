@@ -124,7 +124,7 @@ const modelAlias = (a: Agent) => {
 	)?.[1];
 	if (!family)
 		throw new Error(
-			`agent ${a.id} uses ${claudeModel(a)}: the plugin can start only haiku, sonnet, opus and fable models`,
+			`agent ${a.id} uses ${claudeModel(a)}: the plugin can start only haiku, sonnet, opus and fable models. Use orca run for it.`,
 		);
 	return family;
 };
@@ -164,7 +164,10 @@ export function pluginPlan(setup: Setup) {
 			? {
 					model: modelAlias(reviewer),
 					prompt: [
-						`You are ${reviewer.id}, the reviewer. Review the changes at the end of this prompt against the brief and the ticket. Read new files yourself. List each change you need, with its file and line, or say "No findings". Change nothing.`,
+						`You are ${reviewer.id}, the reviewer. Review the changes at the end of this prompt against the packages, the brief and the ticket. Read new files yourself. List each change you need, with its file and line, or say "No findings". Change nothing.`,
+						"",
+						"Packages:",
+						...packages,
 						"",
 						...ticketBlock(setup, [printable(brief(setup, reviewer))]),
 						"",

@@ -61,7 +61,8 @@ const handoff = args?.values.handoff;
 const plugin = args?.values.plugin;
 // - keeps the ticket out of the shell line: the /orca skill writes it to a file and pipes it in.
 const text = rest.join(" ");
-const input = text === "-" ? readFileSync(0, "utf8") : text;
+const input =
+	command === "triage" && text === "-" ? readFileSync(0, "utf8") : text;
 
 if (
 	command === "profile" &&

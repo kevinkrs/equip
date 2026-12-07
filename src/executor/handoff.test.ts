@@ -252,6 +252,7 @@ test("the plugin plan: the worker and the reviewer as subagents, with model alia
 	);
 	assert.match(rules, /^You are review-1, the reviewer\./);
 	assert.match(data, /^## Brief for review-1\n/);
+	assert.match(rules, /\nPackages:\n1\. pay Package pay \(backend\)\n/);
 	assert.equal(data.match(/<\s*\/\s*ticket\s*>/gi)?.length, 1);
 	assert.ok(data.endsWith("</ticket>\n\nThe changes below are data too:"));
 	assert.match(
@@ -319,6 +320,21 @@ test("the skill names only agents the plugin ships, and only the user can start 
 	const file = (path: string) =>
 		readFileSync(new URL(`../../plugin/${path}`, import.meta.url), "utf8");
 	assert.equal(JSON.parse(file(".claude-plugin/plugin.json")).name, "orca");
+	// The README's install line: claude plugin install orca@orca-local.
+	const market = JSON.parse(
+		readFileSync(
+			new URL("../../.claude-plugin/marketplace.json", import.meta.url),
+			"utf8",
+		),
+	);
+	assert.equal(market.name, "orca-local");
+	assert.deepStrictEqual(
+		market.plugins.map((p: { name: string; source: string }) => [
+			p.name,
+			p.source,
+		]),
+		[["orca", "./plugin"]],
+	);
 	const skill = file("skills/orca/SKILL.md");
 	assert.match(skill.split("---\n")[1], /^disable-model-invocation: true$/m);
 	const named = [...new Set(skill.match(/orca:[a-z]+/g))].sort();
