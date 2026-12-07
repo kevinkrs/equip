@@ -42,9 +42,10 @@ const Task = z.object({
 	data: z.object({ name: z.string(), notes: z.string() }),
 });
 
+export const CHECK_TOKEN = "check ASANA_TOKEN";
 const hint = (status: number) =>
 	status === 401 || status === 403
-		? "check ASANA_TOKEN"
+		? CHECK_TOKEN
 		: status === 404
 			? "no such task, or the token's user can't see it"
 			: status === 429 || status >= 500
@@ -121,20 +122,8 @@ export async function asanaUser(
 	token: string,
 	fetcher: typeof fetch = fetch,
 ): Promise<string> {
-	const res = await fetcher(
-		"https://app.asana.com/api/1.0/users/me?opt_fields=name",
-		{
-			headers: { authorization: `Bearer ${token}` },
-			signal: AbortSignal.timeout(15_000),
-		},
-	).catch((e) => {
-		throw new Error(
-			`Could not reach Asana: ${e instanceof Error ? e.message : e}`,
-		);
-	});
-	if (!res.ok) throw new Error(`Asana answered ${res.status}`);
-	const body = (await res.json().catch(() => undefined)) as
-		| { data?: { name?: unknown } }
-		| undefined;
-	return typeof body?.data?.name === "string" ? body.data.name : "no name";
+	const me = z
+		.object({ data: z.object({ name: z.string() }) })
+		.safeParse(await asanaGet("/users/me?opt_fields=name", token, fetcher));
+	return me.success ? me.data.data.name : "no name";
 }

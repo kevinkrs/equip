@@ -445,7 +445,7 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"",
 			"Send traces to an OTLP backend (Langfuse, LangSmith, Phoenix)? [y/N] ",
 			"",
-			"note  Asana links need ASANA_TOKEN in .env: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.",
+			"note  Asana links need ASANA_TOKEN in fixture.env: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.",
 			"note  GitHub issue links aren't supported yet: paste the ticket text.",
 			"",
 			`Ready to write in ${r.root}`,
@@ -1503,31 +1503,83 @@ test("interactive: a working ASANA_TOKEN is checked against Asana and named", as
 	assert.ok(!(r.out + r.err).includes(ASANA));
 });
 
-test("interactive: a rejected ASANA_TOKEN warns and still writes the files", async () => {
-	const a = asanaAnswer(401, { errors: [{ message: "Not Authorized" }] });
-	const r = await tty(["", "", "", "", "", "", ""], {
-		env: { ...env, ASANA_TOKEN: ASANA },
-		asanaFetch: a.fetcher,
+const enter = ["", "", "", "", "", "", ""];
+
+test("interactive: a rejected token warns with the place it came from, and the files are still written", async () => {
+	// From the .env file only.
+	let root = gitRepo();
+	writeFileSync(join(root, E), `ASANA_TOKEN=${ASANA}\n`, { mode: 0o600 });
+	let r = await tty(enter, {
+		root,
+		asanaFetch: asanaAnswer(401, {}).fetcher,
 	});
 	assert.equal(r.code, 0, r.err);
 	assert.match(
 		r.err,
-		/warning {2}Asana answered 401: check ASANA_TOKEN in \S*\.env\. Until then, paste the ticket text\.\n/,
+		/^warning {2}Asana answered 401: check ASANA_TOKEN in fixture\.env\. Until then, paste the ticket text\.$/m,
+	);
+	assert.ok(existsSync(join(r.root, "orca.config.json")));
+	// From the shell, which wins over the file: editing the file would change nothing.
+	root = gitRepo();
+	writeFileSync(join(root, E), "ASANA_TOKEN=from-file\n", { mode: 0o600 });
+	r = await tty(enter, {
+		root,
+		env: { ...env, ASANA_TOKEN: ASANA },
+		asanaFetch: asanaAnswer(403, {}).fetcher,
+	});
+	assert.match(
+		r.err,
+		/^warning {2}Asana answered 403: check ASANA_TOKEN in your shell environment\. Until then, paste the ticket text\.$/m,
 	);
 	assert.ok(!(r.out + r.err).includes(ASANA));
-	assert.ok(existsSync(join(r.root, "orca.config.json")));
 });
 
-test("--yes and --skip-checks make no Asana call", async () => {
-	for (const argv of [["--yes"], ["--skip-checks"]]) {
-		const a = asanaAnswer(200, { data: { name: "Ada" } });
-		const r = await init(argv, {
-			isTTY: argv[0] !== "--yes",
-			lines: ["", "", "", "", "", "", ""],
-			env: { ...env, ASANA_TOKEN: ASANA },
-			asanaFetch: a.fetcher,
-		});
-		assert.equal(r.code, 0, r.err);
-		assert.equal(a.calls.length, 0);
-	}
+test("interactive: an Asana outage or a failed connection doesn't blame the token, and never shows it", async () => {
+	const busy = await tty(enter, {
+		env: { ...env, ASANA_TOKEN: ASANA },
+		asanaFetch: asanaAnswer(503, {}).fetcher,
+	});
+	assert.match(
+		busy.err,
+		/^warning {2}Asana answered 503: Asana is busy or down, try again later\. Until then, paste the ticket text\.$/m,
+	);
+	const down = await tty(enter, {
+		env: { ...env, ASANA_TOKEN: ASANA },
+		asanaFetch: (async () => {
+			throw new TypeError(`invalid header value "Bearer ${ASANA}"`);
+		}) as typeof fetch,
+	});
+	assert.equal(down.code, 0, down.err);
+	assert.match(
+		down.err,
+		/^warning {2}Could not reach Asana \(TypeError\)\. Until then, paste the ticket text\.$/m,
+	);
+	assert.ok(!(down.out + down.err).includes(ASANA));
+});
+
+test("--yes prints no ticket-source lines and makes no call; --skip-checks makes no call; --quiet hides the notes", async () => {
+	const yes = asanaAnswer(200, { data: { name: "Ada" } });
+	let r = await init(["--yes"], {
+		env: { ...env, ASANA_TOKEN: ASANA },
+		asanaFetch: yes.fetcher,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.equal(yes.calls.length, 0);
+	assert.doesNotMatch(r.out + r.err, /Asana|GitHub issue/);
+
+	const skip = asanaAnswer(200, { data: { name: "Ada" } });
+	r = await init(["--skip-checks"], {
+		isTTY: true,
+		lines: enter,
+		env: { ...env, ASANA_TOKEN: ASANA },
+		asanaFetch: skip.fetcher,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.equal(skip.calls.length, 0);
+	assert.match(r.out, /note {2}GitHub issue links aren't supported yet/);
+
+	r = await init(["--quiet"], { isTTY: true, lines: enter });
+	assert.equal(r.code, 0, r.err);
+	assert.doesNotMatch(r.out, /ASANA_TOKEN|GitHub issue/);
+	assert.doesNotMatch(r.out, /\n\n\n/);
 });

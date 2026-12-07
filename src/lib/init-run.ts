@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs, parseEnv } from "node:util";
-import { asanaUser } from "./asana";
+import { type AsanaError, asanaUser, CHECK_TOKEN } from "./asana";
 import {
 	checkModel,
 	type Failure,
@@ -998,24 +998,32 @@ export async function runInit(
 
 		// Ticket sources are checked, never set up: Orca reads Asana links with ASANA_TOKEN from the environment.
 		if (interactive) {
-			say("");
-			if (!env.ASANA_TOKEN) {
+			const token = env.ASANA_TOKEN;
+			const lines: string[] = [];
+			if (!token) {
 				if (!f.quiet)
-					say(
-						"note  Asana links need ASANA_TOKEN in .env: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.",
+					lines.push(
+						`note  Asana links need ASANA_TOKEN in ${envName}: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.`,
 					);
 			} else if (!skip)
-				await asanaUser(env.ASANA_TOKEN, o.asanaFetch).then(
-					(name) => say(`ok  Asana token works (${name}).`),
-					(e: Error) =>
+				await asanaUser(token, o.asanaFetch).then(
+					(name) => lines.push(`ok  Asana token works (${name}).`),
+					(e: AsanaError) => {
+						// The shell's value wins over the file's, so the fix goes where the token came from.
+						const fix =
+							e.fix === CHECK_TOKEN
+								? `${CHECK_TOKEN} in ${shell.ASANA_TOKEN ? "your shell environment" : envName}`
+								: e.fix;
 						warn(
-							`warning  ${e.message}: check ASANA_TOKEN in ${envName}. Until then, paste the ticket text.`,
-						),
+							`warning  ${e.what}${fix ? `: ${fix}` : ""}. Until then, paste the ticket text.`,
+						);
+					},
 				);
 			if (!f.quiet)
-				say(
+				lines.push(
 					"note  GitHub issue links aren't supported yet: paste the ticket text.",
 				);
+			if (lines.length) say("", ...lines);
 		}
 
 		// The same validation every later run does, on what would be written.
