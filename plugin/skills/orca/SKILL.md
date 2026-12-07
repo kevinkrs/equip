@@ -15,7 +15,7 @@ Run Orca on the ticket at the end of this prompt. Follow these steps in order. T
 5. Show the user the plan's `summary` as it is. Ask with AskUserQuestion whether to run this setup. On any answer but yes, stop.
 6. Run `git status --short`.
    - If it lists anything, tell the user that their uncommitted changes will be reviewed together with the worker's. Suggest running /orca in a fresh git worktree instead (`git worktree add`), and ask whether to go on here. On any answer but yes, stop.
-   - Then run `git rev-parse HEAD` and keep the result as the base. If the repository has no commit yet, there is no base: in step 9, use `git status --short` alone.
+   - Then run `git rev-parse HEAD` and keep the result as the base. If the repository has no commit yet, the base is the empty tree: `git hash-object -t tree /dev/null`.
 7. If `clarify` is true: list your open questions about the ticket and wait for the user's answers. Add them to the end of `worker.prompt` under the line "Answers from the ticket's author:". If there is a reviewer, add the same block to `reviewer.prompt` just before its last line.
 8. Start the `orca:worker` agent with the Agent tool. Its model is `worker.model` and its prompt is `worker.prompt`, unchanged.
 9. If `reviewer` is not null, when the worker is done:

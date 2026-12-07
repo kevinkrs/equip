@@ -42,6 +42,13 @@ const printable = (s: string) =>
 // Model-written fields above the data rule: one line each, so they can't start a rule of their own.
 const oneLine = (s: string) => printable(s).replace(/\s+/g, " ").trim();
 
+// The paths too: the reviewer checks the worker's scope against them.
+const packageLines = (setup: Setup) =>
+	setup.assessment.packages.map(
+		(p, i) =>
+			`${i + 1}. ${oneLine(p.id)} ${oneLine(p.name)} (${p.area})${p.paths.length ? `: ${p.paths.map(oneLine).join(", ")}` : ""}`,
+	);
+
 // Design's template (orca-knowledge-base workstreams/handoff.md): plan first, the untrusted ticket last.
 // As a subagent (the plugin), the lead can't ask the user or start agents: the session clarifies and starts the reviewer.
 export function handoffPrompt(setup: Setup, asSubagent = false) {
@@ -54,10 +61,7 @@ export function handoffPrompt(setup: Setup, asSubagent = false) {
 		`You are the ${oneLine(lead.role)}. Work through the packages below${asSubagent ? "" : " in this session"}.`,
 		"",
 		"Packages:",
-		...setup.assessment.packages.map(
-			(p, i) =>
-				`${i + 1}. ${oneLine(p.id)} ${oneLine(p.name)} (${p.area})${p.paths.length ? `: ${p.paths.map(oneLine).join(", ")}` : ""}`,
-		),
+		...packageLines(setup),
 		"",
 		"Rules:",
 		...(clarify
@@ -144,9 +148,7 @@ export function pluginPlan(setup: Setup) {
 			"The plugin runs setups with one worker, and this one has several. Use orca run for it.",
 		);
 	const { lead, reviewer, clarify } = parts(setup);
-	const packages = setup.assessment.packages.map(
-		(p, i) => `${i + 1}. ${oneLine(p.id)} ${oneLine(p.name)} (${p.area})`,
-	);
+	const packages = packageLines(setup);
 	const uses = (a: Agent) =>
 		`${modelAlias(a)} (the setup asks for ${claudeModel(a)})`;
 	return {
