@@ -1,4 +1,4 @@
-import { applyRuleset } from "#/lib/agent";
+import { applyRuleset, RULESET_VERSION } from "#/lib/agent";
 import {
 	type Assessment,
 	parseSetup,
@@ -29,17 +29,22 @@ export const pkg = (
 });
 export const setupOf = (
 	packages: Assessment["packages"],
-	{ risk = 2, clarity = 4, tiers = models } = {},
+	{
+		risk = 2,
+		clarity = 4,
+		tiers = models,
+		sensitive = [] as Assessment["sensitive"],
+	} = {},
 ) => {
 	const assessment: Assessment = {
 		risk: { score: risk, reason: "r" },
 		clarity: { score: clarity, reason: "c" },
-		sensitive: [],
+		sensitive,
 		packages,
 	};
 	return parseSetup({
 		schema: SETUP_SCHEMA,
-		ruleset: "6",
+		ruleset: RULESET_VERSION,
 		ticket: { source: "text", title: "Fix pay", text: "Fix pay\n\nDetails" },
 		project: { name: "shop", profileHash: "ab12" },
 		assessment,

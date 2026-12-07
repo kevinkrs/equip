@@ -175,7 +175,7 @@ export function ResultView({
 
 	const ruleList = groups.map((g) => (
 		<div key={g.stage} className="group">
-			<h4>{cap(g.stage)}</h4>
+			<h4>{cap(g.stage.replace("-", " "))}</h4>
 			{g.decisions.map((d) => {
 				const on = d.rule === rule;
 				return (

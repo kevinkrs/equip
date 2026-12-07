@@ -291,6 +291,9 @@ export async function runStages(o: {
 			setupHash,
 			tierOnly: o.tierOnly,
 		});
+		// orca run starts the design agent like any reviewer and doesn't stop for the user's OK.
+		if (!o.tierOnly && setup.setup.steps.some((s) => s.stage === "design"))
+			say("This setup has a design stop; /orca runs it with your OK.");
 		mkdirSync(o.recordRoot, { recursive: true });
 		// Not recursive: an existing run is never overwritten.
 		mkdirSync(runDir);

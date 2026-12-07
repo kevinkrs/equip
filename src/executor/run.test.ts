@@ -537,6 +537,22 @@ test("tierOnly runs the single tier-only worker", async () => {
 	);
 });
 
+test("a setup with a design stop warns that orca run doesn't stop for the OK", async () => {
+	const f = fixture(
+		setupOf([pkg("pay", 4)], { risk: 4, sensitive: ["money"] }),
+	);
+	const lines: string[] = [];
+	await f.run({ progress: (l) => lines.push(l) });
+	assert.equal(
+		lines[0],
+		"This setup has a design stop; /orca runs it with your OK.",
+	);
+	assert.deepStrictEqual(f.order(), ["design-1", "work-1", "review-1"]);
+	const plain: string[] = [];
+	await fixture().run({ progress: (l) => plain.push(l) });
+	assert.ok(!plain.some((l) => l.includes("design stop")));
+});
+
 test("extraEnv passes only the telemetry and proxy allowlist through", async () => {
 	const f = fixture();
 	await f.run({

@@ -123,6 +123,37 @@ test("one trace: the steps are children of triage", async () => {
 	assert.equal(root.attributes["orca.advisor"], undefined);
 });
 
+test("orca.reviewers counts every reviewer-role agent, the v7 design steps included", async () => {
+	register();
+	const [typo] = assessment.packages;
+	const complex = {
+		...assessment,
+		risk: { score: 4, reason: "billing" },
+		sensitive: ["money"],
+		packages: [
+			{ ...typo, id: "api", area: "backend", complexity: 4, humanHours: 10 },
+			{ ...typo, id: "ui", humanHours: 8 },
+		],
+	};
+	const risky = { ...assessment, risk: { score: 4, reason: "shared" } };
+	for (const [args, reviewers] of [
+		[complex, 3],
+		[risky, 1],
+	] as const) {
+		exporter.reset();
+		await run(
+			model(
+				new AIMessageChunk({
+					content: "",
+					tool_calls: [{ name: "extract", args, id: "call-1" }],
+				}),
+			),
+		);
+		await flush();
+		assert.equal(named("triage").attributes["orca.reviewers"], reviewers);
+	}
+});
+
 test("the chat span carries the GenAI attributes and no message content", async () => {
 	register();
 	await run(model(answer));
