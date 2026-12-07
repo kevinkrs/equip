@@ -1,4 +1,6 @@
-// Mocked Asana: these stand in for real tasks, keyed by task id.
+import { z } from "zod";
+
+// Demo tasks for the web app, keyed by made-up task ids that no real Asana task has.
 export const MOCK_TASKS: Record<string, { name: string; notes: string }> = {
 	"1001": {
 		name: "Fix typo on pricing page",
@@ -36,11 +38,35 @@ export function taskGid(input: string): string | undefined {
 	);
 }
 
+const Task = z.object({
+	data: z.object({ name: z.string(), notes: z.string() }),
+});
+
 // An Asana task URL is replaced by the task's name and description; any other text is the ticket itself.
-export async function ticketText(input: string): Promise<string> {
+// The demo tasks above resolve locally (the web app offers them); every other task comes from the Asana API.
+export async function ticketText(
+	input: string,
+	env: Record<string, string | undefined> = process.env,
+	fetcher: typeof fetch = fetch,
+): Promise<string> {
 	const gid = taskGid(input.trim());
 	if (!gid) return input;
-	const task = MOCK_TASKS[gid];
-	if (!task) throw new Error(`No mock Asana task with id ${gid}`);
-	return `${task.name}\n\n${task.notes}`;
+	const demo = MOCK_TASKS[gid];
+	if (demo) return `${demo.name}\n\n${demo.notes}`;
+	if (!env.ASANA_TOKEN)
+		throw new Error(
+			"Set ASANA_TOKEN (an Asana personal access token) in .env, or paste the ticket text.",
+		);
+	const res = await fetcher(
+		`https://app.asana.com/api/1.0/tasks/${gid}?opt_fields=name,notes`,
+		{ headers: { authorization: `Bearer ${env.ASANA_TOKEN}` } },
+	);
+	if (!res.ok)
+		throw new Error(
+			`Asana answered ${res.status} for task ${gid}: check that ASANA_TOKEN is valid and its user can see the task, or paste the ticket text.`,
+		);
+	const task = Task.safeParse(await res.json().catch(() => undefined));
+	if (!task.success)
+		throw new Error(`Asana sent no name and notes for task ${gid}.`);
+	return `${task.data.data.name}\n\n${task.data.data.notes}`;
 }

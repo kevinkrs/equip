@@ -42,12 +42,12 @@ test("an unknown flag prints the usage and exits 2", () => {
 	assert.match(r.stderr, /Usage:/);
 });
 
-// An unknown mock task fails before any model call, so that error shows the flag was read.
+// A real task link without ASANA_TOKEN fails before any model call, so that error shows the flag was read.
 for (const out of [["--out=x.json"], ["--out", "x.json"]])
 	test(`${out.join(" ")} is accepted`, () => {
 		const r = cli("triage", "https://app.asana.com/0/0/9999", ...out);
 		assert.equal(r.status, 1);
-		assert.match(r.stderr, /No mock Asana task/);
+		assert.match(r.stderr, /Set ASANA_TOKEN/);
 	});
 
 // bun loads the project's own .env (a Convex app, say): its VITE_CONVEX_URL is not Orca's and must not be written to.
@@ -59,7 +59,10 @@ test("the project's VITE_CONVEX_URL is ignored", () => {
 		"https://app.asana.com/0/0/9999",
 	);
 	assert.equal(r.status, 1);
-	assert.equal(r.stderr, "Triage failed: No mock Asana task with id 9999\n");
+	assert.equal(
+		r.stderr,
+		"Triage failed: Set ASANA_TOKEN (an Asana personal access token) in .env, or paste the ticket text.\n",
+	);
 });
 
 test("an unreachable ORCA_CONVEX_URL is a warning, not the triage's failure", () => {
@@ -72,7 +75,7 @@ test("an unreachable ORCA_CONVEX_URL is a warning, not the triage's failure", ()
 	assert.equal(r.status, 1);
 	assert.match(
 		r.stderr,
-		/^warning {2}Could not record the triage in Convex at http:\/\/127\.0\.0\.1:9: .*\nTriage failed: No mock Asana task with id 9999\n$/,
+		/^warning {2}Could not record the triage in Convex at http:\/\/127\.0\.0\.1:9: .*\nTriage failed: Set ASANA_TOKEN .*\n$/,
 	);
 });
 

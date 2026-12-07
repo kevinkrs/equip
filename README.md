@@ -2,7 +2,7 @@
 
 Paste an Asana link or describe a task. The agent rates how hard the problem is and proposes the agent setup it deserves: who clarifies, which model does the work, and who reviews. The goal is the best quality for the fewest tokens in the shortest time, so a typo does not get the process a billing migration needs.
 
-The Asana tasks are mock data in `src/lib/asana.ts`; no Asana account is called.
+An Asana link is read through the Asana API with your personal access token in `ASANA_TOKEN`. The web app's five sample tasks are built in (`src/lib/asana.ts`) and need no token.
 
 ```mermaid
 flowchart TD
@@ -110,6 +110,7 @@ A personal endpoint or trace file the team turns off gets one note on stderr, e.
 | `OTEL_SERVICE_NAME` | | The service name on every span | `orca` |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | | Milliseconds one export may take, retries included. The CLI waits for the export before it exits, so this caps the wait when the backend is down; the web app does not wait | `10000` |
 | `VITE_CONVEX_URL` | | Where the web app stores triaged tickets | none; needed by the web app |
+| `ASANA_TOKEN` | | Your Asana personal access token, to read the task behind an Asana link. Create one in Asana under Settings, Apps, Developer apps | none; Asana links fail with a hint to set it or paste the text |
 | `ORCA_CONVEX_URL` | | Where the CLI records its triages for the canvas. If Convex can't be reached, the CLI warns and still prints the setup | none; the CLI records nothing |
 
 Rules pick a tier, not a model, so a team on another provider, or a mix of providers, only changes the tier settings. The web search is Anthropic's hosted tool and is switched off automatically when the triage model is not an `anthropic:` model.
