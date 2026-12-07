@@ -1,10 +1,12 @@
-import { resolve } from "node:path";
+import { statSync } from "node:fs";
+import { basename, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { repoRoot } from "#/lib/config";
+import { findSetup, orcaDir } from "#/lib/home";
 import { AUTH, EXTRA_ENV, runStages } from "./run";
 
 export const RUN_USAGE =
-	"Usage: orca run <setup.json> --record-root <dir> [--run-id <id>] [--tier-only]";
+	"Usage: orca run [<setup.json> or part of a saved setup's name] [--record-root <dir>] [--run-id <id>] [--tier-only]";
 
 /** orca run: runs a setup's stages with claude from PATH, prints run.json, and returns the exit code. */
 export function runCommand(
@@ -31,9 +33,8 @@ export function runCommand(
 		io.err(RUN_USAGE);
 		return 2;
 	}
-	const [setupFile, ...extra] = a.positionals;
-	const recordRoot = a.values["record-root"];
-	if (!setupFile || extra.length || !recordRoot) {
+	const [given, ...extra] = a.positionals;
+	if (extra.length) {
 		io.err(RUN_USAGE);
 		return 2;
 	}
@@ -50,15 +51,36 @@ export function runCommand(
 			? "billing: Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)"
 			: "billing: API key (ANTHROPIC_API_KEY)",
 	);
+	const repo = repoRoot(env);
+	const home = env.HOME || undefined;
+	// A file runs as given; a path that isn't one is an error; anything else names a saved setup.
+	let setupFile = given;
+	const isFile = given && statSync(given, { throwIfNoEntry: false })?.isFile();
+	if (given && !isFile && given.includes(sep)) {
+		io.err(`No such file: ${given}`);
+		return 2;
+	}
+	if (!isFile) {
+		const found = findSetup(given, repo, home);
+		if ("error" in found) {
+			io.err(found.error);
+			return 2;
+		}
+		setupFile = found.path;
+		io.err(`setup: ${basename(found.path)}`);
+	}
 	try {
 		const summary = runStages({
-			setupFile: resolve(setupFile),
-			repo: repoRoot(env),
+			setupFile: resolve(setupFile as string),
+			repo,
 			claudeBin: "claude",
 			auth: { [auth]: env[auth] as string },
 			runId:
 				a.values["run-id"] ?? new Date().toISOString().replace(/[:.]/g, "-"),
-			recordRoot: resolve(recordRoot),
+			// Default: outside the repo, so the agents can't edit their own record.
+			recordRoot: resolve(
+				a.values["record-root"] ?? orcaDir("runs", repo, home),
+			),
 			tierOnly: a.values["tier-only"],
 			// Telemetry and the proxy reach the claude processes; nothing else of this env does.
 			extraEnv: Object.fromEntries(
