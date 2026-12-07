@@ -148,7 +148,13 @@ if (
 			process.exitCode = 1;
 		}
 	} catch (e) {
-		console.error(`Triage failed: ${e instanceof Error ? e.message : e}`);
+		const why = e instanceof Error ? e.message : String(e);
+		console.error(`Triage failed: ${why}`);
+		// The SDKs' own messages for a missing key (Anthropic, then OpenAI); a key that used to sit in the project's .env is no longer read.
+		if (/API key not found|Missing credentials/.test(why))
+			console.error(
+				"Orca reads keys from ~/.orca/.env and the environment, not from a project's .env.",
+			);
 		process.exitCode = 1;
 	} finally {
 		await flushTracing();

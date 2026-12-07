@@ -732,6 +732,23 @@ test("a complex setup the handoff refuses points to /orca, because orca run skip
 	assert.match(r.stderr, /Setup saved: .+\nNext: \/orca\n$/);
 });
 
+test("a missing provider key says where Orca reads keys, for each provider", () => {
+	for (const model of ["anthropic:claude-sonnet-5-5", "openai:gpt-5"]) {
+		const r = run(
+			mkdtempSync(join(tmpdir(), "cli-")),
+			{ ORCA_AGENT_MODEL: model },
+			"triage",
+			"Fix the typo",
+		);
+		assert.equal(r.status, 1, model);
+		assert.match(
+			r.stderr,
+			/^Triage failed: .+\nOrca reads keys from ~\/\.orca\/\.env and the environment, not from a project's \.env\.$/m,
+			model,
+		);
+	}
+});
+
 test("a blank ticket prints the usage instead of a paid triage", () => {
 	for (const ticket of ["  ", "-"]) {
 		const r = cli("triage", ticket);
