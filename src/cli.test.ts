@@ -115,6 +115,31 @@ test("profile from a subfolder writes to the git root and notes each env overrid
 	);
 });
 
+// Run as `orca` runs after bun link: through the shebang. The test sandbox refuses any file named .env,
+// so the repo's file is .env.development, which Bun autoloads from the working directory the same way.
+test("orca ignores the working directory's env files and reads ~/.orca/env", () => {
+	const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	const other = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	const home = realpathSync(mkdtempSync(join(tmpdir(), "cli-home-")));
+	writeFileSync(join(cwd, ".env.development"), `ORCA_REPO=${other}\n`);
+	const profile = () =>
+		spawnSync(new URL("cli.ts", import.meta.url).pathname, ["profile"], {
+			cwd,
+			encoding: "utf8",
+			env: { PATH: process.env.PATH, HOME: home },
+		});
+	let r = profile();
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, new RegExp(`^Wrote ${join(cwd, ".orca")}`));
+	mkdirSync(join(home, ".orca"));
+	writeFileSync(join(home, ".orca/env"), `ORCA_REPO=${other}\n`, {
+		mode: 0o600,
+	});
+	r = profile();
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, new RegExp(`^Wrote ${join(other, ".orca")}`));
+});
+
 // Spawned without blocking, so the fake /v1/models server in this process can answer.
 test("init --yes writes the team file at the git root, checked against a fake /v1/models", async () => {
 	const ids = [

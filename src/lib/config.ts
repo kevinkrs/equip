@@ -1,11 +1,32 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseEnv } from "node:util";
 import { z } from "zod";
 import { MODEL_ID } from "./model";
 import { NAME } from "./name";
 
 export const CONFIG_FILE = `${NAME}.config.json`;
+
+// The personal env file: keys, endpoints and ORCA_* overrides. The CLI's shebang turns off Bun's .env
+// autoload, so a .env in the repo orca runs in is never read.
+export const USER_ENV = "~/.orca/env";
+export const userEnvPath = (home = homedir()) => join(home, ".orca", "env");
+
+// Adds the file's values to env; the process environment wins. Returns the error to print, if any.
+export function loadUserEnv(
+	env: Record<string, string | undefined> = process.env,
+	home = homedir(),
+) {
+	const path = userEnvPath(home);
+	const mode = statSync(path, { throwIfNoEntry: false })?.mode;
+	if (mode === undefined) return;
+	if (mode & 0o077)
+		return `${USER_ENV} must be private: run chmod 600 ${USER_ENV}`;
+	for (const [k, v] of Object.entries(parseEnv(readFileSync(path, "utf8"))))
+		env[k] ??= v;
+}
 
 const model = z
 	.string()

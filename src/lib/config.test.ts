@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
 import {
+	chmodSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -12,6 +13,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
 	ENV_KEYS,
+	loadUserEnv,
 	readConfig,
 	readTeamConfig,
 	repoRoot,
@@ -379,4 +381,33 @@ test("a team trace file resolves against the repo root, an env one against the w
 	assert.deepEqual(mine.notices, [
 		`note  ORCA_TRACE_FILE from your environment overrides tracing.file in orca.config.json (mine.jsonl instead of ${join(root, "traces/t.jsonl")}).`,
 	]);
+});
+
+test("~/.orca/env loads KEY=VALUE lines under the process environment, only while private", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const env: Record<string, string | undefined> = { KEEP: "shell" };
+	assert.equal(loadUserEnv(env, home), undefined);
+	assert.deepEqual(env, { KEEP: "shell" });
+	mkdirSync(join(home, ".orca"));
+	const file = join(home, ".orca/env");
+	writeFileSync(
+		file,
+		'# a comment\n\nA=1\nB="two words"\nC=\'$A\'\nD=$A\nKEEP=file\n',
+		{ mode: 0o644 },
+	);
+	chmodSync(file, 0o644);
+	assert.equal(
+		loadUserEnv(env, home),
+		"~/.orca/env must be private: run chmod 600 ~/.orca/env",
+	);
+	assert.deepEqual(env, { KEEP: "shell" });
+	chmodSync(file, 0o600);
+	assert.equal(loadUserEnv(env, home), undefined);
+	assert.deepEqual(env, {
+		KEEP: "shell",
+		A: "1",
+		B: "two words",
+		C: "$A",
+		D: "$A",
+	});
 });
