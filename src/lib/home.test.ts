@@ -42,6 +42,32 @@ test("the UI's list parses each saved file once: a later poll only lists the fol
 	assert.deepStrictEqual(listSetups(repo, home), first);
 });
 
+test("a setup read while it is still being written shows up on the next poll", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const repo = "/work/shop";
+	const path = saveSetup("", "Fix pay", repo, undefined, home);
+	assert.deepStrictEqual(listSetups(repo, home), []);
+	writeFileSync(
+		path,
+		JSON.stringify(
+			setupOf([
+				{
+					id: "a",
+					name: "a",
+					area: "backend",
+					complexity: 2,
+					reason: "",
+					dependsOn: [],
+					files: 1,
+					paths: [],
+					humanHours: 1,
+				},
+			]),
+		),
+	);
+	assert.equal(listSetups(repo, home).length, 1);
+});
+
 test("each repo gets its own folder under ~/.orca, named for the repo and stable for its path", () => {
 	const home = "/home/ada";
 	const a = orcaDir("setups", "/work/shop", home);
