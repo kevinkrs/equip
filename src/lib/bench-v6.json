@@ -1,0 +1,1435 @@
+[
+	{
+		"task": "8780",
+		"assessment": {
+			"risk": {
+				"score": 2,
+				"reason": "Ticket adds an opt-in 'show transfers' option to the Sankey report in desktop-client, which only changes report visualization and a saved widget flag, with no auth, money movement or data writes."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "Ticket specifies netting rules, link direction, cycle-safe getLayer with cache, hidden node key format, exported function signatures and per-column percentages, though UI label placement and widget-meta naming are left open."
+			},
+			"sensitive": [],
+			"packages": [
+				{
+					"id": "transfer-aggregation",
+					"name": "Transfer query and aggregateTransferPairs",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "Needs a new exported aggregateTransferPairs that pairs by transfer_id, nets opposite directions and orients links from the account the money left, plus a query for transfers in the date range and filters in sankey-spreadsheet.ts.",
+					"dependsOn": [],
+					"files": 1,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/sankey-spreadsheet.ts"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "layering-hidden-nodes",
+					"name": "Cycle-safe getLayer, multi-column accounts, hidden pass-through nodes",
+					"area": "frontend",
+					"complexity": 4,
+					"reason": "getLayer must take a cache, handle cycles without looping, be order-independent and put cycle nodes in one column. addHiddenNodes must be exported and push groups past the last account column using `<group key>_account_<column>__HIDDEN` keys.",
+					"dependsOn": [],
+					"files": 1,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/sankey-spreadsheet.ts"
+					],
+					"humanHours": 5
+				},
+				{
+					"id": "build-sankey-integration",
+					"name": "Wire transfer links into buildSankeyData and per-column percentages",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "Spent view with ungrouped accounts must add account-to-account links, and percentage labels must sum to 100% per drawn column with hidden nodes excluded.",
+					"dependsOn": ["transfer-aggregation", "layering-hidden-nodes"],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/sankey-spreadsheet.ts",
+						"packages/desktop-client/src/components/reports/graphs/SankeyGraph.tsx"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "widget-option-ui",
+					"name": "Show transfers option saved with widget",
+					"area": "frontend",
+					"complexity": 2,
+					"reason": "Add a 'show transfers' toggle persisted in the widget meta like 'group accounts', and pass it to the spreadsheet. The widget meta type may also need the new field.",
+					"dependsOn": [],
+					"files": 4,
+					"paths": [
+						"packages/desktop-client/src/components/reports/reports/Sankey.tsx",
+						"packages/desktop-client/src/components/reports/reports/SankeyCard.tsx",
+						"packages/loot-core/src/types/models/dashboard.ts",
+						"packages/desktop-client/src/components/reports/spreadsheets/sankey-spreadsheet.ts"
+					],
+					"humanHours": 2
+				},
+				{
+					"id": "tests-release-notes",
+					"name": "Unit tests and release note",
+					"area": "frontend",
+					"complexity": 2,
+					"reason": "Cover the netting cases, getLayer cycles and cache, the hidden node key and per-column percentages, and add an upcoming-release-notes entry.",
+					"dependsOn": ["build-sankey-integration"],
+					"files": 3,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/sankey-spreadsheet.test.ts",
+						"upcoming-release-notes"
+					],
+					"humanHours": 2.5
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 3,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "5 packages in order",
+								"does": "Transfer query and aggregateTransferPairs (frontend), then Cycle-safe getLayer, multi-column accounts, hidden pass-through nodes (frontend), then Show transfers option saved with widget (frontend), then Wire transfer links into buildSankeyData and per-column percentages (frontend), then Unit tests and release note (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 2/5 and the hardest package is 4/5",
+								"packages": [
+									"transfer-aggregation",
+									"layering-hidden-nodes",
+									"widget-option-ui",
+									"build-sankey-integration",
+									"tests-release-notes"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 2/5 and the hardest package is 4/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "8881",
+		"assessment": {
+			"risk": {
+				"score": 2,
+				"reason": "The change is confined to the experimental Monte Carlo report's simulation and pot settings, and it adds an allocation value and optional pot fields without touching auth, real money movement or production data."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket gives exact function signatures, the 'custom-mix' value, decimal-fraction storage, completeness and rounding rules, and the stats formulas. Only the UI details, such as the warning wording and the layout of the displayed stats, are left open."
+			},
+			"sensitive": [],
+			"packages": [
+				{
+					"id": "sim-core",
+					"name": "Custom mix types, weights and historical mix stats",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "Add 'custom-mix' to MonteCarloAllocationPreset, add the three share fields to MonteCarloPot, and implement getPotAssetWeights, getHistoricalMixStats and getHistoricalPresetStats. The simulation then uses historical returns for complete mixes and falls back to random draws for incomplete ones, with exact sum-to-1 handling and sample standard deviation.",
+					"dependsOn": [],
+					"files": 3,
+					"paths": [
+						"packages/desktop-client/src/components/reports/reports/monte-carlo/monteCarloSimulation.ts",
+						"packages/loot-core/src/types/models/dashboard.ts",
+						"packages/desktop-client/src/components/reports/reports/monte-carlo/monteCarloSimulation.test.ts"
+					],
+					"humanHours": 4
+				},
+				{
+					"id": "pot-ui",
+					"name": "Custom mix inputs, warning and historical stats cells",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "Add the 'Custom mix' option with Stocks/Bonds/Cash (%) inputs seeded from the current preset, save them with the widget like other pot settings, and show a warning when they don't total 100%. Under a historical model, the return and volatility cells of pots with a mix show the measured mean and volatility instead of an input.",
+					"dependsOn": ["sim-core"],
+					"files": 4,
+					"paths": [
+						"packages/desktop-client/src/components/reports/reports/monte-carlo/",
+						"packages/desktop-client/src/components/reports/reports/MonteCarlo.tsx",
+						"packages/desktop-client/src/components/reports/reports/monte-carlo/MonteCarloPotSettings.tsx"
+					],
+					"humanHours": 4
+				},
+				{
+					"id": "release-note",
+					"name": "Release note",
+					"area": "infra",
+					"complexity": 1,
+					"reason": "The repo convention is one file in upcoming-release-notes per change, and this one describes the new custom mix allocation.",
+					"dependsOn": [],
+					"files": 1,
+					"paths": ["upcoming-release-notes"],
+					"humanHours": 0.25
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 2,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "3 packages in order",
+								"does": "Custom mix types, weights and historical mix stats (frontend), then Release note (infra), then Custom mix inputs, warning and historical stats cells (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 2/5 and the hardest package is 3/5",
+								"packages": ["sim-core", "release-note", "pot-ui"]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 2/5 and the hardest package is 3/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "8948",
+		"assessment": {
+			"risk": {
+				"score": 2,
+				"reason": "Adds a new 'Tag' split option and scope selector to custom reports in the desktop client, which only reads and queries existing transaction data and has no auth or money mutation."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket's Expected and Interface sections give exact bucket semantics, accessible names, test id, saved scope model and TagMultiAutocomplete behavior, though the query and grouping implementation is left open."
+			},
+			"sensitive": [],
+			"packages": [
+				{
+					"id": "tag-multi-autocomplete",
+					"name": "Extend TagMultiAutocomplete (tags, inputProps, embedded, order-preserving value)",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The ticket requires optional `tags`, `inputProps` and `embedded` props, and picking or removing must preserve unknown names and order, e.g. '#missing #red' -> '#missing #red #circle' -> '#missing #circle'.",
+					"dependsOn": [],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/autocomplete/TagMultiAutocomplete.tsx"
+					],
+					"humanHours": 2.5
+				},
+				{
+					"id": "tag-grouping-data",
+					"name": "Tag split grouping in report data (exact tag-set buckets, drill-down, scope filter)",
+					"area": "backend",
+					"complexity": 4,
+					"reason": "Each transaction must land in one bucket for its exact tag set (e.g. '#circle + #red') with no double counting, honoring the `{mode:'all'|'selected', tagIds}` scope and drilling down to exactly those transactions.",
+					"dependsOn": [],
+					"files": 6,
+					"paths": [
+						"packages/loot-core/src/server/reports",
+						"packages/desktop-client/src/components/reports/spreadsheets",
+						"packages/loot-core/src/types/models"
+					],
+					"humanHours": 8
+				},
+				{
+					"id": "tag-scope-selector",
+					"name": "TagScopeSelector component with popover, Apply and change detection",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The ticket specifies a 'Tag scope: <summary>' button, a `tag-scope-popover` test id, and an Apply that only reports real set changes. Escape or an outside click discards edits, hidden tags are excluded, and selecting all or none saves `{mode:'all'}`.",
+					"dependsOn": ["tag-multi-autocomplete"],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/reports/TagScopeSelector.tsx"
+					],
+					"humanHours": 5
+				},
+				{
+					"id": "report-ui-integration",
+					"name": "Add Tag split option to custom report UI, persistence, stale-tag warning",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "Adds a 'Tag' split option next to the scope button, saves the scope with the report, and shows a warning when a saved scope refers to a deleted tag while split by tag.",
+					"dependsOn": ["tag-scope-selector", "tag-grouping-data"],
+					"files": 6,
+					"paths": [
+						"packages/desktop-client/src/components/reports/reports/CustomReport.tsx",
+						"packages/desktop-client/src/components/reports/ReportOptions.ts",
+						"packages/desktop-client/src/components/reports/ReportSidebar.tsx",
+						"packages/desktop-client/src/components/reports/ReportTopbar.tsx",
+						"packages/desktop-client/src/components/reports/ReportLegend.tsx"
+					],
+					"humanHours": 5
+				},
+				{
+					"id": "tests-release-note",
+					"name": "Unit tests and release note",
+					"area": "frontend",
+					"complexity": 2,
+					"reason": "The ticket's behaviors (accessible names, Apply change detection, value ordering, bucket semantics) need tests, and the repo expects an upcoming-release-notes entry.",
+					"dependsOn": ["report-ui-integration"],
+					"files": 5,
+					"paths": [
+						"packages/desktop-client/src/components/reports/TagScopeSelector.test.tsx",
+						"packages/desktop-client/src/components/autocomplete/TagMultiAutocomplete.test.tsx",
+						"upcoming-release-notes"
+					],
+					"humanHours": 3.5
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 4,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "5 packages in order",
+								"does": "Extend TagMultiAutocomplete (tags, inputProps, embedded, order-preserving value) (frontend), then Tag split grouping in report data (exact tag-set buckets, drill-down, scope filter) (backend), then TagScopeSelector component with popover, Apply and change detection (frontend), then Add Tag split option to custom report UI, persistence, stale-tag warning (frontend), then Unit tests and release note (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 2/5 and the hardest package is 4/5",
+								"packages": [
+									"tag-multi-autocomplete",
+									"tag-grouping-data",
+									"tag-scope-selector",
+									"report-ui-integration",
+									"tests-release-note"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 2/5 and the hardest package is 4/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "8956",
+		"assessment": {
+			"risk": {
+				"score": 2,
+				"reason": "The ticket adds progress reporting to the YNAB4/nYNAB importers and import modal, but it must not change how data is imported, and the scheduled-transaction ordering requirement touches import logic."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket specifies the event payload, the rate-limiting and end-of-step rules, the `runImportSteps` and `importScheduledTransactions` signatures, and the scheduled-transaction timing; only the modal layout and copy are left open."
+			},
+			"sensitive": [],
+			"packages": [
+				{
+					"id": "progress-core",
+					"name": "Progress runner and event types",
+					"area": "backend",
+					"complexity": 3,
+					"reason": "Needs the new `runImportSteps` module and the `import-progress` event type, with the 100 ms throttle, always-sent batches, end-of-step completion where the overall count only moves up, and the final 'finishing' report.",
+					"dependsOn": [],
+					"files": 3,
+					"paths": [
+						"packages/loot-core/src/server/importers/progress.ts",
+						"packages/loot-core/src/types/server-events.ts",
+						"packages/loot-core/src/server/importers/progress.test.ts"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "ynab4-progress",
+					"name": "Wire progress into the YNAB4 importer",
+					"area": "backend",
+					"complexity": 2,
+					"reason": "The YNAB4 import must be split into the named steps, each calling `tick` per item, with a batch tick for each account's transactions.",
+					"dependsOn": ["progress-core"],
+					"files": 2,
+					"paths": ["packages/loot-core/src/server/importers/ynab4.ts"],
+					"humanHours": 2
+				},
+				{
+					"id": "ynab5-progress",
+					"name": "Wire progress into the nYNAB importer and export importScheduledTransactions",
+					"area": "backend",
+					"complexity": 3,
+					"reason": "The nYNAB import needs the same steps. `importScheduledTransactions` must be exported with a new `tick` argument, and `tick` must run only after the category or split-rule update finishes, and not at all if schedule creation fails.",
+					"dependsOn": ["progress-core"],
+					"files": 2,
+					"paths": [
+						"packages/loot-core/src/server/importers/ynab5.ts",
+						"packages/loot-core/src/server/importers/ynab5.test.ts"
+					],
+					"humanHours": 3.5
+				},
+				{
+					"id": "import-modal-ui",
+					"name": "Progress UI in the import modal",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The modal must replace the bare spinner with the current stage, a stage progress bar, an overall progress bar and the account/amount batch message, driven by `import-progress` events.",
+					"dependsOn": ["progress-core"],
+					"files": 4,
+					"paths": [
+						"packages/desktop-client/src/components/modals/ImportYNAB4Modal.tsx",
+						"packages/desktop-client/src/components/modals/ImportYNAB5Modal.tsx",
+						"packages/component-library/src",
+						"upcoming-release-notes"
+					],
+					"humanHours": 4
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 2,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "4 packages in order",
+								"does": "Progress runner and event types (backend), then Wire progress into the YNAB4 importer (backend), then Wire progress into the nYNAB importer and export importScheduledTransactions (backend), then Progress UI in the import modal (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 2/5 and the hardest package is 3/5",
+								"packages": [
+									"progress-core",
+									"ynab4-progress",
+									"ynab5-progress",
+									"import-modal-ui"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 2/5 and the hardest package is 3/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "9158",
+		"assessment": {
+			"risk": {
+				"score": 2,
+				"reason": "The ticket only adds a chart to the experimental Monte Carlo report in desktop-client and changes how the cashflow chart gets its pot colours, with no data writes or auth."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket gives the exact function signatures, series keys, data shape, totals and tooltip group. Layout of the chart beside the cashflow chart and the chart's visual styling are left open."
+			},
+			"sensitive": [],
+			"packages": [
+				{
+					"id": "shared-pot-color",
+					"name": "Shared pot colour helper in cashflow chart util",
+					"area": "frontend",
+					"complexity": 2,
+					"reason": "The ticket requires getMonteCarloPotColor(potIndex) exported from monteCarloCashflowChart.ts, with the cashflow chart switching from its own inflow colouring to it.",
+					"dependsOn": [],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/reports/graphs/util/monteCarloCashflowChart.ts"
+					],
+					"humanHours": 1.5
+				},
+				{
+					"id": "pot-balances-builder",
+					"name": "buildMonteCarloPotBalancesChart data builder",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The new monteCarloPotBalancesChart.ts must return data, series, tooltipGroups and totals from the run rows. Missing pot balances count as 0, after-depletion years are flagged, and the pot labels match the cashflow chart.",
+					"dependsOn": ["shared-pot-color"],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/reports/graphs/util/monteCarloPotBalancesChart.ts",
+						"packages/desktop-client/src/components/reports/graphs/util/monteCarloPotBalancesChart.test.ts"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "pot-balances-chart-ui",
+					"name": "Pot balances stacked area chart in run detail",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The run detail needs a stacked-area pot balances chart next to the cashflow chart, with an age x-axis and a single 'Total' tooltip group that lists every pot.",
+					"dependsOn": ["pot-balances-builder"],
+					"files": 3,
+					"paths": [
+						"packages/desktop-client/src/components/reports/graphs/",
+						"packages/desktop-client/src/components/reports/reports/"
+					],
+					"humanHours": 4
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 3,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "3 packages in order",
+								"does": "Shared pot colour helper in cashflow chart util (frontend), then buildMonteCarloPotBalancesChart data builder (frontend), then Pot balances stacked area chart in run detail (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 2/5 and the hardest package is 3/5",
+								"packages": [
+									"shared-pot-color",
+									"pot-balances-builder",
+									"pot-balances-chart-ui"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 2/5 and the hardest package is 3/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "9402",
+		"assessment": {
+			"risk": {
+				"score": 2,
+				"reason": "The ticket changes which empty category rows the client-side custom report spreadsheets build, and the 'categories passed in are not changed' and unchanged-totals requirements keep it display-only, with no data writes."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket gives detailed rules for each operator, special rows, hidden categories and null ids, plus the test file and mocks, but how the logic is shared between the two spreadsheets is left open."
+			},
+			"sensitive": [],
+			"packages": [
+				{
+					"id": "eligible-rows-helper",
+					"name": "Client-side eligible category rows logic",
+					"area": "frontend",
+					"complexity": 4,
+					"reason": "A new helper must derive eligible categories, groups and special rows (Uncategorized, Transfers, Off budget) from `categories` and `conditions`. It has to cover is/isNot/oneOf/notOneOf by id, contains and doesNotContain with the `?` and `%` wildcards, a case-sensitive `matches` with the 256-character limit, null ids, 'any' vs 'all', and ignoring saved filters.",
+					"dependsOn": [],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/budgetDataQuery.ts",
+						"packages/desktop-client/src/components/reports/spreadsheets/categoryRows.ts"
+					],
+					"humanHours": 4
+				},
+				{
+					"id": "integrate-custom-spreadsheet",
+					"name": "Use eligible rows in createCustomSpreadsheet",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "For groupBy Category, Group and CategoryGroup, the empty rows added by 'Show empty rows' must come from the eligible set. Hidden categories and groups must be handled, groups left with no rows dropped, and totals and activity left unchanged.",
+					"dependsOn": ["eligible-rows-helper"],
+					"files": 1,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/custom-spreadsheet.ts"
+					],
+					"humanHours": 2
+				},
+				{
+					"id": "integrate-grouped-spreadsheet",
+					"name": "Use eligible rows in createGroupedSpreadsheet",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The grouped data behind the reports must apply the same category-filter-aware empty-row rules and still fetch transactions from fetchSpreadsheetQueryData.",
+					"dependsOn": ["eligible-rows-helper"],
+					"files": 1,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/grouped-spreadsheet.ts"
+					],
+					"humanHours": 2
+				},
+				{
+					"id": "category-rows-tests",
+					"name": "Add categoryRows.test.ts",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The ticket specifies a new test file that mocks the connection and fetchSpreadsheetQueryData. It must cover operator semantics, special rows, null ids and hidden categories across all three groupBy modes and the grouped spreadsheet.",
+					"dependsOn": [
+						"integrate-custom-spreadsheet",
+						"integrate-grouped-spreadsheet"
+					],
+					"files": 1,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/categoryRows.test.ts"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "release-note",
+					"name": "Add upcoming release note",
+					"area": "infra",
+					"complexity": 1,
+					"reason": "The repo keeps release notes for each change in upcoming-release-notes, and this bug fix needs one.",
+					"dependsOn": [],
+					"files": 1,
+					"paths": ["upcoming-release-notes"],
+					"humanHours": 0.25
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 3,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "5 packages in order",
+								"does": "Client-side eligible category rows logic (frontend), then Add upcoming release note (infra), then Use eligible rows in createCustomSpreadsheet (frontend), then Use eligible rows in createGroupedSpreadsheet (frontend), then Add categoryRows.test.ts (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 2/5 and the hardest package is 4/5",
+								"packages": [
+									"eligible-rows-helper",
+									"release-note",
+									"integrate-custom-spreadsheet",
+									"integrate-grouped-spreadsheet",
+									"category-rows-tests"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 2/5 and the hardest package is 4/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "9405",
+		"assessment": {
+			"risk": {
+				"score": 3,
+				"reason": "The ticket changes how budget template amounts are computed and written into users' budgets in shared loot-core budget code, but it adds a new template type and leaves the existing monthly average alone."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket gives the note syntax, the exact averaging window, edge cases, a worked January 2024 example, the `getCategoryWeeklyAverage` signature and the parsed template shape. Only the editor UI layout is left open."
+			},
+			"sensitive": ["money"],
+			"packages": [
+				{
+					"id": "template-parser-types",
+					"name": "Parse, type and serialize weeklyAverage template",
+					"area": "backend",
+					"complexity": 3,
+					"reason": "The ticket needs `#template average N weeks on <weekday> [increase X%]` parsed into the `weeklyAverage` shape and turned back into the same note line.",
+					"dependsOn": [],
+					"files": 4,
+					"paths": [
+						"packages/loot-core/src/server/budget/goal-template.pegjs",
+						"packages/loot-core/src/server/budget/types/templates.ts",
+						"packages/loot-core/src/server/budget/template-notes.ts"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "weekly-average-action",
+					"name": "Add getCategoryWeeklyAverage to actions.ts",
+					"area": "backend",
+					"complexity": 3,
+					"reason": "The ticket needs a signed, unrounded weekly average over N full 7-day weeks ending the day before the budget month. It must cap the end at yesterday for months not yet started, exclude off-budget accounts, and average only over weeks that have transactions.",
+					"dependsOn": [],
+					"files": 2,
+					"paths": [
+						"packages/loot-core/src/server/budget/actions.ts",
+						"packages/loot-core/src/server/budget/actions.test.ts"
+					],
+					"humanHours": 4
+				},
+				{
+					"id": "run-average-weekly",
+					"name": "Handle weeklyAverage in CategoryTemplateContext.runAverage",
+					"area": "backend",
+					"complexity": 3,
+					"reason": "The ticket says `runAverage` must multiply the weekly figure from `getCategoryWeeklyAverage` by the weekday's occurrences in the month (5 Mondays and 4 Fridays in January 2024) and apply the increase/decrease adjustment to the weekly amount.",
+					"dependsOn": ["template-parser-types", "weekly-average-action"],
+					"files": 2,
+					"paths": [
+						"packages/loot-core/src/server/budget/category-template-context.ts",
+						"packages/loot-core/src/server/budget/category-template-context.test.ts"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "automations-editor-ui",
+					"name": "Offer weekly average in budget automations editor",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The ticket asks the budget automations editor to offer the weekly average next to 'Average of previous months', with inputs for number of weeks, weekday and adjustment.",
+					"dependsOn": ["template-parser-types"],
+					"files": 4,
+					"paths": [
+						"packages/desktop-client/src/components/budget",
+						"packages/desktop-client/src/components/budget/goals"
+					],
+					"humanHours": 4
+				},
+				{
+					"id": "release-notes",
+					"name": "Add upcoming release note",
+					"area": "infra",
+					"complexity": 1,
+					"reason": "The project adds a release note file under upcoming-release-notes/ for each user-facing feature, and this ticket adds one.",
+					"dependsOn": [],
+					"files": 1,
+					"paths": ["upcoming-release-notes"],
+					"humanHours": 0.25
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 2,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "5 packages in order",
+								"does": "Parse, type and serialize weeklyAverage template (backend), then Add getCategoryWeeklyAverage to actions.ts (backend), then Add upcoming release note (infra), then Handle weeklyAverage in CategoryTemplateContext.runAverage (backend), then Offer weekly average in budget automations editor (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 3/5 and the hardest package is 3/5",
+								"packages": [
+									"template-parser-types",
+									"weekly-average-action",
+									"release-notes",
+									"run-average-weekly",
+									"automations-editor-ui"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 3/5 and the hardest package is 3/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "9541",
+		"assessment": {
+			"risk": {
+				"score": 2,
+				"reason": "The ticket changes how the custom report's average spending is calculated in the desktop-client reports UI. This is read-only display logic with no auth, money movement or data writes, though it does produce financial figures."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket gives the exact function signature, file path, counting rules, edge cases (timezones, 9999-12-31, saved filters, 'any'/'all') and the expected average of 0.00 for no coverage. It does not say exactly how the spreadsheet, table and widget call sites should pass the result."
+			},
+			"sensitive": [],
+			"packages": [
+				{
+					"id": "count-filtered-intervals",
+					"name": "Implement countFilteredIntervals helper",
+					"area": "frontend",
+					"complexity": 4,
+					"reason": "The ticket specifies a new pure function in countFilteredIntervals.ts. It must handle filter trees ($and/$or/between), placeholder day strings, interval boundaries, query-range clipping and timezone-independent date math up to 9999-12-31.",
+					"dependsOn": [],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/countFilteredIntervals.ts",
+						"packages/desktop-client/src/components/reports/spreadsheets/countFilteredIntervals.test.ts"
+					],
+					"humanHours": 6
+				},
+				{
+					"id": "wire-custom-spreadsheet",
+					"name": "Use filtered interval count in average calculations (summary, table, widget)",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "The ticket requires the summary's AVERAGE SPENDING, the data table's average column and the dashboard widget to divide by the filtered period count. Saved filters and the Budgeted balance type must keep the current behavior, and a zero count must show 0.00.",
+					"dependsOn": ["count-filtered-intervals"],
+					"files": 4,
+					"paths": [
+						"packages/desktop-client/src/components/reports/spreadsheets/custom-spreadsheet.ts",
+						"packages/desktop-client/src/components/reports/reports/CustomReport.tsx",
+						"packages/desktop-client/src/components/reports/reports/CustomReportListCards.tsx",
+						"packages/desktop-client/src/components/reports/ReportOptions.ts"
+					],
+					"humanHours": 4
+				},
+				{
+					"id": "release-notes",
+					"name": "Add release note",
+					"area": "infra",
+					"complexity": 1,
+					"reason": "The repo keeps a release note file per change in upcoming-release-notes.",
+					"dependsOn": [],
+					"files": 1,
+					"paths": ["upcoming-release-notes"],
+					"humanHours": 0.25
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 2,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "3 packages in order",
+								"does": "Implement countFilteredIntervals helper (frontend), then Add release note (infra), then Use filtered interval count in average calculations (summary, table, widget) (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 2/5 and the hardest package is 4/5",
+								"packages": [
+									"count-filtered-intervals",
+									"release-notes",
+									"wire-custom-spreadsheet"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 2/5 and the hardest package is 4/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "9576",
+		"assessment": {
+			"risk": {
+				"score": 3,
+				"reason": "The hang on retrying a failed budget open is probably in loot-core's browser worker and connection or budget-loading logic, which every desktop browser user goes through, and the fix could affect how a budget's local data is opened."
+			},
+			"clarity": {
+				"score": 2,
+				"reason": "The ticket gives the symptom (retrying the open in the same tab hangs on \"Loading...\") and the expected behaviour, but it doesn't name the failure case, the cause or the code involved, so the cause has to be found first."
+			},
+			"sensitive": ["production_data"],
+			"packages": [
+				{
+					"id": "diagnose-fix-retry-hang",
+					"name": "Reproduce and fix the same-tab retry hang after a failed budget open",
+					"area": "backend",
+					"complexity": 3,
+					"reason": "Opening the same budget again in the same tab after a failure never completes, so the worker or browser-side open or load state is probably not reset after the failed open.",
+					"dependsOn": [],
+					"files": 3,
+					"paths": [
+						"packages/loot-core/src/server",
+						"packages/loot-core/src/platform/server",
+						"packages/desktop-client/src/budgetfiles"
+					],
+					"humanHours": 4
+				},
+				{
+					"id": "regression-test-and-release-note",
+					"name": "Add a regression test and release note",
+					"area": "backend",
+					"complexity": 2,
+					"reason": "The ticket expects the retry to be handled like the first attempt, which needs a test for fail-then-retry, plus an entry in upcoming-release-notes.",
+					"dependsOn": ["diagnose-fix-retry-hang"],
+					"files": 2,
+					"paths": ["packages/loot-core/src", "upcoming-release-notes"],
+					"humanHours": 1.5
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "clarify first, 1 claude-sonnet-5-5 worker",
+				"waves": 2,
+				"steps": [
+					{
+						"stage": "clarify",
+						"label": "Clarify",
+						"agents": [
+							{
+								"id": "clarify-1",
+								"rule": "C1-clarify-first",
+								"role": "clarifier",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"does": "asks the ticket author the open questions and waits for the answers",
+								"because": "clarity is 2/5: The ticket gives the symptom (retrying the open in the same tab hangs on \"Loading...\") and the expected behaviour, but it doesn't name the failure case, the cause or the code involved, so the cause has to be found first.",
+								"packages": []
+							}
+						]
+					},
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "2 packages in order",
+								"does": "Reproduce and fix the same-tab retry hang after a failed budget open (backend), then Add a regression test and release note (backend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 3/5 and the hardest package is 3/5",
+								"packages": [
+									"diagnose-fix-retry-hang",
+									"regression-test-and-release-note"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "C1-clarify-first",
+					"decision": "Clarify before anything is built",
+					"because": "clarity is 2/5: The ticket gives the symptom (retrying the open in the same tab hangs on \"Loading...\") and the expected behaviour, but it doesn't name the failure case, the cause or the code involved, so the cause has to be found first.",
+					"lighterIf": "acceptance criteria in the ticket (clarity 3+) remove this step"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 3/5 and the hardest package is 3/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "9732",
+		"assessment": {
+			"risk": {
+				"score": 3,
+				"reason": "The ticket changes how amounts and signs are entered and saved in the schedule editor and budget transfer dialog, so a sign or parsing bug could save wrong money values. The change is limited to the experimental mobile frontend."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The signed variant's behaviour is specified in detail (labels, default sign, sign-keeping, expression override, zero handling, disabled state, = key). The exact styling and the transfer dialog's layout are not specified."
+			},
+			"sensitive": ["money"],
+			"packages": [
+				{
+					"id": "signed-variant",
+					"name": "Add signed variant to CalculatorAmountInput",
+					"area": "frontend",
+					"complexity": 4,
+					"reason": "The ticket defines a new 'signed' look with a +/- button, sign-preserving edits, expression sign override, zero-result sign retention, disabled state and hardware '=' evaluation.",
+					"dependsOn": [],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/mobile/transactions/CalculatorAmountInput.tsx",
+						"packages/desktop-client/src/components/mobile/transactions/CalculatorAmountInput.test.tsx"
+					],
+					"humanHours": 5
+				},
+				{
+					"id": "schedule-editor-calculator",
+					"name": "Use signed calculator input in schedule editor amount field",
+					"area": "frontend",
+					"complexity": 2,
+					"reason": "The schedule amount field must use the calculator input with variant=\"signed\" (with negate for payments) in place of the plain +/- amount input when the experimental mobile calculator is on.",
+					"dependsOn": ["signed-variant"],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/schedules",
+						"packages/desktop-client/src/components/mobile"
+					],
+					"humanHours": 2
+				},
+				{
+					"id": "transfer-dialog-calculator",
+					"name": "Use calculator input in budget transfer dialog",
+					"area": "frontend",
+					"complexity": 2,
+					"reason": "The budget transfer dialog's amount field should use the calculator keypad when the experimental mobile calculator is enabled, instead of the plain amount input.",
+					"dependsOn": [],
+					"files": 2,
+					"paths": [
+						"packages/desktop-client/src/components/modals",
+						"packages/desktop-client/src/components/budget",
+						"upcoming-release-notes"
+					],
+					"humanHours": 1.5
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 2,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "3 packages in order",
+								"does": "Add signed variant to CalculatorAmountInput (frontend), then Use calculator input in budget transfer dialog (frontend), then Use signed calculator input in schedule editor amount field (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 3/5 and the hardest package is 4/5",
+								"packages": [
+									"signed-variant",
+									"transfer-dialog-calculator",
+									"schedule-editor-calculator"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 3/5 and the hardest package is 4/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "9798",
+		"assessment": {
+			"risk": {
+				"score": 3,
+				"reason": "The ticket changes the shared `account-create` handler in loot-core. It must create a group, account, payee and balance atomically, with nothing left behind on failure, and it writes user financial data, which is hard to undo if the rollback is wrong."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket gives the handler's new fields (`accountGroupId`, `newAccountGroupName`), trimming, case-insensitive duplicate rejection with the existing error, rollback on later failures and ungrouped default. The UI form layout and the group-creation button's behavior are left open."
+			},
+			"sensitive": ["money", "production_data"],
+			"packages": [
+				{
+					"id": "core-account-create-group",
+					"name": "Atomic account creation with group in account-create handler",
+					"area": "backend",
+					"complexity": 4,
+					"reason": "The `account-create` handler needs `accountGroupId` and `newAccountGroupName`. It must trim the name, reject case-insensitive duplicates with the existing error before creating anything, and roll back the group and account if the transfer payee or starting balance step fails.",
+					"dependsOn": [],
+					"files": 4,
+					"paths": [
+						"packages/loot-core/src/server/accounts",
+						"packages/loot-core/src/server/main.ts",
+						"packages/loot-core/src/types/server-handlers.ts"
+					],
+					"humanHours": 4
+				},
+				{
+					"id": "core-tests",
+					"name": "Tests for grouped account creation and rollback",
+					"area": "backend",
+					"complexity": 3,
+					"reason": "The ticket says tests call `account-create` with the new fields. They need to cover an existing group, a new trimmed group, a duplicate name, rollback on payee or balance failure, and the ungrouped default.",
+					"dependsOn": ["core-account-create-group"],
+					"files": 2,
+					"paths": ["packages/loot-core/src/server/accounts"],
+					"humanHours": 2.5
+				},
+				{
+					"id": "client-create-account-modal-group",
+					"name": "Group picker or new-group input in the create-local-account modal",
+					"area": "frontend",
+					"complexity": 3,
+					"reason": "When creating a local account, the user can pick an existing group or type a new group name, and the form passes the chosen value to the handler and shows the 'already exists' error.",
+					"dependsOn": ["core-account-create-group"],
+					"files": 3,
+					"paths": [
+						"packages/desktop-client/src/components/modals",
+						"packages/desktop-client/src/accounts",
+						"packages/component-library/src"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "client-sidebar-create-group-button",
+					"name": "Create account group button in the new sidebar's accounts header",
+					"area": "frontend",
+					"complexity": 2,
+					"reason": "The ticket asks for a button in the experimental sidebar's accounts header that creates a new account group, reusing the existing group-creation API.",
+					"dependsOn": [],
+					"files": 3,
+					"paths": [
+						"packages/desktop-client/src/components/sidebar",
+						"packages/desktop-client/src/accounts"
+					],
+					"humanHours": 2
+				},
+				{
+					"id": "release-notes",
+					"name": "Release note entry",
+					"area": "infra",
+					"complexity": 1,
+					"reason": "The repo keeps release notes in upcoming-release-notes, so the change needs an entry there.",
+					"dependsOn": [],
+					"files": 1,
+					"paths": ["upcoming-release-notes"],
+					"humanHours": 0.25
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 2,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "5 packages in order",
+								"does": "Atomic account creation with group in account-create handler (backend), then Create account group button in the new sidebar's accounts header (frontend), then Release note entry (infra), then Tests for grouped account creation and rollback (backend), then Group picker or new-group input in the create-local-account modal (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 3/5 and the hardest package is 4/5",
+								"packages": [
+									"core-account-create-group",
+									"client-sidebar-create-group-button",
+									"release-notes",
+									"core-tests",
+									"client-create-account-modal-group"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 3/5 and the hardest package is 4/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	},
+	{
+		"task": "9806",
+		"assessment": {
+			"risk": {
+				"score": 1,
+				"reason": "The ticket only changes which date range the query editor displays for formula cards, behind an experimental setting, and does not change the stored data or the computed result."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket gives the exported function signature and the rules: live ranges move to end in the current month with the same length, a single month shows the current month, and static ranges are unchanged. It leaves open how missing fields in a Partial<TimeFrame> are handled and how day-precision live ranges are treated."
+			},
+			"sensitive": [],
+			"packages": [
+				{
+					"id": "resolve-live-timeframe",
+					"name": "Add resolveQueryTimeFrameDates and use it in the query editor",
+					"area": "frontend",
+					"complexity": 2,
+					"reason": "The ticket asks for a new exported function in QueryManager.tsx that shifts live ranges to the current month. The editor must use it in place of the saved dates, and the change needs tests and a release note.",
+					"dependsOn": [],
+					"files": 3,
+					"paths": [
+						"packages/desktop-client/src/components/formula/QueryManager.tsx",
+						"packages/desktop-client/src/components/formula/QueryManager.test.tsx",
+						"upcoming-release-notes"
+					],
+					"humanHours": 2
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "solo",
+				"summary": "1 claude-haiku-5-5 worker",
+				"waves": 1,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S1-light-worker",
+								"role": "worker",
+								"tier": "light",
+								"model": "anthropic:claude-haiku-5-5",
+								"title": "Add resolveQueryTimeFrameDates and use it in the query editor",
+								"does": "Add resolveQueryTimeFrameDates and use it in the query editor (frontend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 1/5 and complexity 2/5: The ticket asks for a new exported function in QueryManager.tsx that shifts live ranges to the current month. The editor must use it in place of the saved dates, and the change needs tests and a release note.",
+								"packages": ["resolve-live-timeframe"]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P1-solo",
+					"decision": "One agent does the work",
+					"because": "the ticket is one work package"
+				},
+				{
+					"rule": "S1-light-worker",
+					"decision": "claude-haiku-5-5 does the work",
+					"because": "risk is 1/5 and complexity 2/5: The ticket asks for a new exported function in QueryManager.tsx that shifts live ranges to the current month. The editor must use it in place of the saved dates, and the change needs tests and a release note."
+				}
+			]
+		}
+	},
+	{
+		"task": "9852",
+		"assessment": {
+			"risk": {
+				"score": 3,
+				"reason": "The ticket reports a wrong budgeted amount ($0 in the due month) in the schedule template and Cover schedule logic, which is shared budget code in loot-core and writes user budget values, but a fix is a contained logic change."
+			},
+			"clarity": {
+				"score": 4,
+				"reason": "The ticket gives exact repro steps, numbers (120.00 gives 30.00 in each of Dec–Mar) and the expected result, but it doesn't name the root cause, which looks tied to the linked previous transaction."
+			},
+			"sensitive": ["personal_data"],
+			"packages": [
+				{
+					"id": "fix-schedule-template-due-month",
+					"name": "Fix schedule template skipping due month when a transaction is linked",
+					"area": "backend",
+					"complexity": 3,
+					"reason": "The schedule goal template returns 0 for the due month when the schedule has a linked transaction, so the next-date and months-remaining logic needs to be found and corrected in loot-core, covering both the text template and the Cover schedule automation.",
+					"dependsOn": [],
+					"files": 2,
+					"paths": [
+						"packages/loot-core/src/server/budget",
+						"packages/loot-core/src/server/schedules"
+					],
+					"humanHours": 3
+				},
+				{
+					"id": "regression-tests",
+					"name": "Add regression tests for linked-transaction yearly schedule save-up",
+					"area": "backend",
+					"complexity": 2,
+					"reason": "The ticket gives a concrete scenario (yearly 120.00, previous occurrence linked, Dec–Mar) that translates directly into a unit test checking 30.00 in each month including March.",
+					"dependsOn": ["fix-schedule-template-due-month"],
+					"files": 1,
+					"paths": ["packages/loot-core/src/server/budget"],
+					"humanHours": 1.5
+				},
+				{
+					"id": "release-note",
+					"name": "Add release note",
+					"area": "infra",
+					"complexity": 1,
+					"reason": "The repo keeps a release-notes file for each change in upcoming-release-notes, so a bugfix entry is needed.",
+					"dependsOn": [],
+					"files": 1,
+					"paths": ["upcoming-release-notes"],
+					"humanHours": 0.2
+				}
+			]
+		},
+		"v6": {
+			"setup": {
+				"pattern": "pipeline",
+				"summary": "1 claude-sonnet-5-5 worker",
+				"waves": 2,
+				"steps": [
+					{
+						"stage": "work",
+						"label": "Work",
+						"agents": [
+							{
+								"id": "work-1",
+								"rule": "S2-standard-worker",
+								"role": "worker",
+								"tier": "standard",
+								"model": "anthropic:claude-sonnet-5-5",
+								"title": "3 packages in order",
+								"does": "Fix schedule template skipping due month when a transaction is linked (backend), then Add release note (infra), then Add regression tests for linked-transaction yearly schedule save-up (backend), then runs typecheck, lint and the tests of the touched files, and adds tests for new behaviour",
+								"because": "risk is 3/5 and the hardest package is 3/5",
+								"packages": [
+									"fix-schedule-template-due-month",
+									"release-note",
+									"regression-tests"
+								]
+							}
+						]
+					}
+				]
+			},
+			"decisions": [
+				{
+					"rule": "P2-pipeline",
+					"decision": "One agent works through the packages in order",
+					"because": "one agent keeps the context across the packages"
+				},
+				{
+					"rule": "S2-standard-worker",
+					"decision": "claude-sonnet-5-5 does the work",
+					"because": "risk is 3/5 and the hardest package is 3/5",
+					"lighterIf": "risk 2 or lower with every package at complexity 2 or lower uses the light tier"
+				}
+			]
+		}
+	}
+]

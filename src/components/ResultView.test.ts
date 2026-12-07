@@ -176,10 +176,10 @@ test("a session triage's meta line says tokens and cost are unknown; another har
 	const model = "Sonnet 5.5";
 	assert.strictEqual(
 		meta("session"),
-		`Triage ${model} in your session · tokens and cost unknown · ruleset v6`,
+		`Triage ${model} in your session · tokens and cost unknown · ruleset v7`,
 	);
 	assert.strictEqual(
 		meta("model"),
-		`Triage ${model} · 0 tokens · 0.0 s · ruleset v6`,
+		`Triage ${model} · 0 tokens · 0.0 s · ruleset v7`,
 	);
 });

@@ -19,7 +19,7 @@ import {
 import { OtelCallbackHandler, span } from "./tracing";
 
 type Package = Assessment["packages"][number];
-// An agent before it is numbered; only workers have packages.
+// An agent before it is numbered; reviewers of a complex ticket name packages too.
 type Draft = Omit<Agent, "id" | "packages"> & { packages?: string[] };
 
 // Packages whose dependencies are done form a wave; the worker does the waves in order.
@@ -43,7 +43,7 @@ function wavesOf(packages: Package[]): Package[][] {
 
 // The model only assesses. The setup comes from these rules, so it can never deviate from them,
 // and every decision records the rule, its reason and what would make the setup lighter.
-export const RULESET_VERSION = "6";
+export const RULESET_VERSION = "7";
 export function applyRuleset(
 	{ risk, clarity, sensitive, packages }: Assessment,
 	models: Record<Tier, string> = config.models,
@@ -83,6 +83,31 @@ export function applyRuleset(
 			"one agent keeps the context across the packages",
 		);
 
+	// v7: a big or risky ticket gets a design stop, a strong review and a design review; any other keeps v6's setup.
+	const hours = packages.reduce((n, p) => n + p.humanHours, 0);
+	const areas = new Set(packages.map((p) => p.area)).size;
+	const moneyOrAuth = sensitive.filter((x) => x === "money" || x === "auth");
+	const bySize = hours >= 16 && areas >= 2;
+	const byRisk = hardest >= 4 && moneyOrAuth.length > 0 && risk.score >= 4;
+	const complex = bySize || byRisk;
+	const strong = modelName(models.strong);
+	const names = (ps: Package[]) => ps.map((p) => p.name).join(", ");
+	const hard = packages.filter((p) => p.complexity >= 4);
+	if (complex)
+		decide(
+			"K-complex",
+			"Treat it as a complex ticket",
+			[
+				bySize &&
+					`the packages add up to ${+hours.toFixed(2)} h across ${areas} areas`,
+				byRisk &&
+					`a package is complexity ${hardest}/5 at risk ${risk.score}/5 and a mistake could damage ${moneyOrAuth.join(", ")}`,
+			]
+				.filter(Boolean)
+				.join(", and "),
+			"under 16 h or one area, and no complexity-4 package on money or auth at risk 4+, keeps the simple setup",
+		);
+
 	if (clarity.score <= 2)
 		steps.push({
 			stage: "clarify",
@@ -98,6 +123,29 @@ export function applyRuleset(
 						`clarity is ${clarity.score}/5: ${clarity.reason}`,
 						"acceptance criteria in the ticket (clarity 3+) remove this step",
 					),
+				},
+			],
+		});
+
+	// A reviewer-role agent has read-only tools, so the design step can't change code.
+	const design = complex && moneyOrAuth.length ? hard : [];
+	if (design.length)
+		steps.push({
+			stage: "design",
+			label: "Design",
+			agents: [
+				{
+					role: "reviewer",
+					...on("strong"),
+					title: "Design stop",
+					does: `writes a design for ${names(design)} and changes nothing; the session shows it and waits for your OK, then the design goes to the worker`,
+					...decide(
+						"K1-design-stop",
+						`${strong} writes a design you approve before the work starts`,
+						`${names(design)} ${design.length > 1 ? "are" : "is"} complexity 4 or higher and a mistake could damage ${moneyOrAuth.join(", ")}`,
+						"no complexity-4 package on money or auth drops the design stop",
+					),
+					packages: design.map((p) => p.id),
 				},
 			],
 		});
@@ -137,7 +185,30 @@ export function applyRuleset(
 	const security = exposed.length
 		? `, with a security and data-handling check because a mistake could damage ${exposed.join(", ").replaceAll("_", " ")}`
 		: "";
-	if (risk.score >= 4)
+	const review = !complex ? [] : exposed.length ? packages : hard;
+	if (review.length)
+		steps.push({
+			stage: "review",
+			label: "Review",
+			agents: [
+				{
+					role: "reviewer",
+					...on("strong"),
+					title: "Strong review",
+					does: `reviews the diff of ${names(review)}, sends findings back and reviews again, at most 2 rounds${security}`,
+					...decide(
+						"K4-strong-review",
+						`${strong} reviews the complex ticket`,
+						exposed.length
+							? `a mistake could damage ${exposed.join(", ").replaceAll("_", " ")}, so every package is reviewed`
+							: `${names(review)} ${review.length > 1 ? "are" : "is"} complexity 4 or higher`,
+						"no complexity-4 package and no money, auth or personal data falls back to the risk-based review",
+					),
+					packages: review.map((p) => p.id),
+				},
+			],
+		});
+	else if (risk.score >= 4)
 		steps.push({
 			stage: "review",
 			label: "Review",
@@ -170,11 +241,38 @@ export function applyRuleset(
 			],
 		});
 
+	const ui = complex ? packages.filter((p) => p.area === "frontend") : [];
+	if (ui.length)
+		steps.push({
+			stage: "design-review",
+			label: "Design review",
+			agents: [
+				{
+					role: "reviewer",
+					...on("strong"),
+					title: "Design review",
+					does: `reviews the UI changes of ${names(ui)}, with the impeccable skill if the session has it, and sends findings back with the review's`,
+					...decide(
+						"K3-design-review",
+						`${strong} reviews the UI changes`,
+						`${names(ui)} ${ui.length > 1 ? "change" : "changes"} the frontend`,
+						"no frontend package drops the design review",
+					),
+					packages: ui.map((p) => p.id),
+				},
+			],
+		});
+
 	const summary = [
+		complex && "complex ticket",
 		steps.some((s) => s.stage === "clarify") && "clarify first",
+		design.length && `${strong} design stop`,
 		`1 ${modelName(work.model)} worker`,
-		risk.score >= 4 &&
-			`${risk.score >= 5 ? `${modelName(models.strong)} review loop` : `one ${modelName(models.standard)} review`}${exposed.length ? " with a security check" : ""}`,
+		review.length
+			? `${strong} review of ${review.length} package${review.length > 1 ? "s" : ""}${exposed.length ? " with a security check" : ""}`
+			: risk.score >= 4 &&
+				`${risk.score >= 5 ? `${modelName(models.strong)} review loop` : `one ${modelName(models.standard)} review`}${exposed.length ? " with a security check" : ""}`,
+		ui.length && `${strong} design review`,
 	]
 		.filter(Boolean)
 		.join(", ");
