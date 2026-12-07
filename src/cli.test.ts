@@ -249,7 +249,8 @@ const runFixture = () => {
 	const fail = join(tools, "fail");
 	writeFileSync(
 		join(tools, "claude"),
-		`#!/bin/sh\ncat >/dev/null\n[ -f ${fail} ] && exit 3\necho '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok","total_cost_usd":0.25}'\n`,
+		// It also notes which auth variables reached it, by name only.
+		`#!/bin/sh\ncat >/dev/null\nenv | grep -E '^(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)=' | cut -d= -f1 >> ${tools}/auth\n[ -f ${fail} ] && exit 3\necho '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok","total_cost_usd":0.25}'\n`,
 		{ mode: 0o755 },
 	);
 	const setup = join(tools, "setup.json");
@@ -267,7 +268,7 @@ const runFixture = () => {
 			"run",
 			...args,
 		);
-	return { orca, setup, records, fail };
+	return { orca, setup, records, fail, auth: join(tools, "auth") };
 };
 const token = { CLAUDE_CODE_OAUTH_TOKEN: "fake-token" };
 
@@ -307,19 +308,58 @@ test("orca run exits 1 when a stage fails, and runs tier-only with --tier-only",
 	assert.match(id, /^[A-Za-z0-9_-]+$/);
 });
 
-test("orca run needs exactly one auth variable and a record root", () => {
+test("orca run prefers the subscription token, passes only it, and says what bills", () => {
 	const f = runFixture();
-	for (const env of [{}, { ...token, ANTHROPIC_API_KEY: "k" }]) {
-		const r = f.orca(env, f.setup, "--record-root", f.records);
-		assert.equal(r.status, 2);
-		assert.match(
-			r.stderr,
-			/^orca run needs exactly one of CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY set\.$/m,
-		);
-		assert.ok(!r.stderr.includes("fake-token") && !r.stderr.includes("=k"));
-	}
-	const r = f.orca(token, f.setup);
+	const r = f.orca(
+		{ ...token, ANTHROPIC_API_KEY: "k" },
+		f.setup,
+		"--record-root",
+		f.records,
+	);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(
+		r.stderr,
+		"billing: Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)\n",
+	);
+	assert.equal(
+		readFileSync(f.auth, "utf8"),
+		"CLAUDE_CODE_OAUTH_TOKEN\nCLAUDE_CODE_OAUTH_TOKEN\n",
+	);
+	// On a subscription, Claude Code's cost is its list-price estimate, not a charge.
+	assert.equal(
+		JSON.parse(r.stdout).billing,
+		"subscription: cost_usd is an estimate",
+	);
+});
+
+test("orca run with only an API key bills the API key", () => {
+	const f = runFixture();
+	const r = f.orca(
+		{ ANTHROPIC_API_KEY: "k" },
+		f.setup,
+		"--record-root",
+		f.records,
+	);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(r.stderr, "billing: API key (ANTHROPIC_API_KEY)\n");
+	assert.equal(
+		readFileSync(f.auth, "utf8"),
+		"ANTHROPIC_API_KEY\nANTHROPIC_API_KEY\n",
+	);
+	assert.equal(JSON.parse(r.stdout).billing, "API key");
+});
+
+test("orca run without auth says how to get a subscription token, and needs a record root", () => {
+	const f = runFixture();
+	let r = f.orca({}, f.setup, "--record-root", f.records);
+	assert.equal(r.status, 2);
+	assert.equal(
+		r.stderr,
+		"orca run needs CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` for a Claude subscription) or ANTHROPIC_API_KEY.\n",
+	);
+	r = f.orca(token, f.setup);
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /Usage: orca run <setup\.json> --record-root <dir>/);
 	assert.deepEqual(readdirSync(f.records), []);
+	assert.ok(!r.stderr.includes("fake-token"));
 });
