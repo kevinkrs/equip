@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -80,6 +81,20 @@ const sink = () => {
 	return { s, text: () => text };
 };
 
+// No test reaches the real Asana API: a call without its own fake fails the test.
+const noAsana = (async () => {
+	throw new Error("unexpected Asana call");
+}) as typeof fetch;
+const asanaAnswer = (status: number, body: unknown) => {
+	const calls: { url: string; auth: string | null }[] = [];
+	const fetcher = (async (url: string, init?: RequestInit) => {
+		calls.push({ url, auth: new Headers(init?.headers).get("authorization") });
+		return new Response(JSON.stringify(body), { status });
+	}) as typeof fetch;
+	return { calls, fetcher };
+};
+const ASANA = "asana-secret-token";
+
 // Runs init with typed lines as input; input running out stands for Ctrl+C.
 async function init(
 	argv: string[],
@@ -91,6 +106,7 @@ async function init(
 		isTTY?: boolean;
 		localServers?: [string, string][];
 		sampleTriage?: SampleTriage;
+		asanaFetch?: typeof fetch;
 	} = {},
 ) {
 	const root = o.root ?? gitRepo();
@@ -105,6 +121,7 @@ async function init(
 		localServers: o.localServers ?? [],
 		envFile: E,
 		sampleTriage: o.sampleTriage,
+		asanaFetch: o.asanaFetch ?? noAsana,
 	});
 	const all = out.text() + err.text();
 	assert.ok(
@@ -427,6 +444,9 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"Use this preset? [Y/n/c to customize]: ",
 			"",
 			"Send traces to an OTLP backend (Langfuse, LangSmith, Phoenix)? [y/N] ",
+			"",
+			"note  Asana links need ASANA_TOKEN in .env: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.",
+			"note  GitHub issue links aren't supported yet: paste the ticket text.",
 			"",
 			`Ready to write in ${r.root}`,
 			"",
@@ -1463,4 +1483,51 @@ test("interactive: when every triage option fails, the prompt shows no default",
 	});
 	none.close();
 	assert.match(r.out, /\nChoose 1-4 \[3\]: \nChoose 1-4: \n/);
+});
+
+test("interactive: a working ASANA_TOKEN is checked against Asana and named", async () => {
+	const a = asanaAnswer(200, { data: { name: "Ada" } });
+	const r = await tty(["", "", "", "", "", "", ""], {
+		env: { ...env, ASANA_TOKEN: ASANA },
+		asanaFetch: a.fetcher,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.match(r.out, /\nok {2}Asana token works \(Ada\)\.\n/);
+	assert.match(r.out, /note {2}GitHub issue links aren't supported yet/);
+	assert.deepEqual(a.calls, [
+		{
+			url: "https://app.asana.com/api/1.0/users/me?opt_fields=name",
+			auth: `Bearer ${ASANA}`,
+		},
+	]);
+	assert.ok(!(r.out + r.err).includes(ASANA));
+});
+
+test("interactive: a rejected ASANA_TOKEN warns and still writes the files", async () => {
+	const a = asanaAnswer(401, { errors: [{ message: "Not Authorized" }] });
+	const r = await tty(["", "", "", "", "", "", ""], {
+		env: { ...env, ASANA_TOKEN: ASANA },
+		asanaFetch: a.fetcher,
+	});
+	assert.equal(r.code, 0, r.err);
+	assert.match(
+		r.err,
+		/warning {2}Asana answered 401: check ASANA_TOKEN in \S*\.env\. Until then, paste the ticket text\.\n/,
+	);
+	assert.ok(!(r.out + r.err).includes(ASANA));
+	assert.ok(existsSync(join(r.root, "orca.config.json")));
+});
+
+test("--yes and --skip-checks make no Asana call", async () => {
+	for (const argv of [["--yes"], ["--skip-checks"]]) {
+		const a = asanaAnswer(200, { data: { name: "Ada" } });
+		const r = await init(argv, {
+			isTTY: argv[0] !== "--yes",
+			lines: ["", "", "", "", "", "", ""],
+			env: { ...env, ASANA_TOKEN: ASANA },
+			asanaFetch: a.fetcher,
+		});
+		assert.equal(r.code, 0, r.err);
+		assert.equal(a.calls.length, 0);
+	}
 });

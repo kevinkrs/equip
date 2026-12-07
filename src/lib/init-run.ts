@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs, parseEnv } from "node:util";
+import { asanaUser } from "./asana";
 import {
 	checkModel,
 	type Failure,
@@ -208,6 +209,7 @@ export async function runInit(
 		localServers?: [string, string][];
 		envFile?: string;
 		sampleTriage?: SampleTriage;
+		asanaFetch?: typeof fetch;
 	},
 ): Promise<number> {
 	const { io } = o;
@@ -992,6 +994,28 @@ export async function runInit(
 					if (e) set.OTEL_EXPORTER_OTLP_ENDPOINT = e;
 				}
 			}
+		}
+
+		// Ticket sources are checked, never set up: Orca reads Asana links with ASANA_TOKEN from the environment.
+		if (interactive) {
+			say("");
+			if (!env.ASANA_TOKEN) {
+				if (!f.quiet)
+					say(
+						"note  Asana links need ASANA_TOKEN in .env: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.",
+					);
+			} else if (!skip)
+				await asanaUser(env.ASANA_TOKEN, o.asanaFetch).then(
+					(name) => say(`ok  Asana token works (${name}).`),
+					(e: Error) =>
+						warn(
+							`warning  ${e.message}: check ASANA_TOKEN in ${envName}. Until then, paste the ticket text.`,
+						),
+				);
+			if (!f.quiet)
+				say(
+					"note  GitHub issue links aren't supported yet: paste the ticket text.",
+				);
 		}
 
 		// The same validation every later run does, on what would be written.

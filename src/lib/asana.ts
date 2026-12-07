@@ -115,3 +115,26 @@ export async function ticketText(
 		throw new Error(`Asana sent no name and notes for task ${gid}.`);
 	return `${task.data.data.name}\n\n${task.data.data.notes}`;
 }
+
+// Who the token belongs to: init's check that ASANA_TOKEN works, without reading any task.
+export async function asanaUser(
+	token: string,
+	fetcher: typeof fetch = fetch,
+): Promise<string> {
+	const res = await fetcher(
+		"https://app.asana.com/api/1.0/users/me?opt_fields=name",
+		{
+			headers: { authorization: `Bearer ${token}` },
+			signal: AbortSignal.timeout(15_000),
+		},
+	).catch((e) => {
+		throw new Error(
+			`Could not reach Asana: ${e instanceof Error ? e.message : e}`,
+		);
+	});
+	if (!res.ok) throw new Error(`Asana answered ${res.status}`);
+	const body = (await res.json().catch(() => undefined)) as
+		| { data?: { name?: unknown } }
+		| undefined;
+	return typeof body?.data?.name === "string" ? body.data.name : "no name";
+}
