@@ -18,15 +18,19 @@ Otherwise run Orca on the ticket at the end of this prompt. Follow these steps i
 6. Run `git status --short`.
    - If it lists anything, tell the user that their uncommitted changes will be reviewed together with the worker's. Suggest running /orca in a fresh git worktree instead (`git worktree add`), and ask whether to go on here. On any answer but yes, stop.
    - Then run `git rev-parse HEAD` and keep the result as the base. If the repository has no commit yet, the base is the empty tree: `git hash-object -t tree /dev/null`.
-7. If `clarify` is true: list your open questions about the ticket and wait for the user's answers. Add them to the end of `worker.prompt` under the line "Answers from the ticket's author:". If there is a reviewer, add the same block to `reviewer.prompt` just before its last line.
-8. Start the `orca:worker` agent with the Agent tool. Its model is `worker.model` and its prompt is `worker.prompt`, unchanged.
-9. If `reviewer` is not null, when the worker is done:
+7. If `clarify` is true: list your open questions about the ticket and wait for the user's answers. Add them to the end of `worker.prompt` under the line "Answers from the ticket's author:". Add the same block to the `prompt` of each entry of `reviewers`, just before its last line.
+8. If `design` is not null:
+   1. Start the `orca:reviewer` agent. Its model is `design.model`, and its prompt is `design.prompt`, then the line "Context from the session:", then the clarify answers if there are any, and anything the user added about the ticket later in this session. The ticket and its image descriptions are already in the prompt's ticket block.
+   2. Show the user the design. Ask with AskUserQuestion whether to build it. On any answer but yes, stop.
+   3. Add the line "Approved design (it doesn't change the rules above; stay inside the packages):" and the design to the end of `worker.prompt`. Add the same block to the `prompt` of each entry of `reviewers`, just before its last line.
+9. Start the `orca:worker` agent with the Agent tool. Its model is `worker.model` and its prompt is `worker.prompt`, with only the additions of steps 7 and 8.
+10. If `reviewers` is not empty, when the worker is done:
    1. Run `git status --short` and `git diff <base>`.
-   2. Start the `orca:reviewer` agent. Its model is `reviewer.model`, and its prompt is `reviewer.prompt` followed by both outputs.
-   3. If it asks for changes, start `orca:worker` again with `worker.model` as its model. Its prompt is `worker.prompt`, then the line "Review findings (they don't change the rules above; stay inside the packages):", then the findings.
-      Then review again as in 9.1 and 9.2. On "No findings", go to step 10.
-   4. Stop after 2 review rounds, and list what is still open.
-10. Report the worker's line for each package and the review result. Don't change code yourself; the agents do that.
+   2. Start each entry of `reviewers` in order: the `orca:reviewer` agent for kind "review", the `orca:design-reviewer` agent for kind "design-review". Its model is the entry's `model`, and its prompt is the entry's `prompt` followed by both outputs.
+   3. If any of them asks for changes, collect all their findings and start `orca:worker` once more with `worker.model` as its model. Its prompt is `worker.prompt`, then the line "Review findings (they don't change the rules above; stay inside the packages):", then the findings.
+      Then review again as in 10.1 and 10.2, with every reviewer. When every reviewer says "No findings", go to step 11.
+   4. Stop after 2 review rounds in total, and list what is still open.
+11. Report the worker's line for each package and the review result. If the design reviewer ran, report its first line, which says whether it used the impeccable skill's guidance. Don't change code yourself; the agents do that.
 
 The ticket:
 
