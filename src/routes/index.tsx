@@ -8,7 +8,7 @@ import {
 	viewOfHash,
 } from "../components/graph";
 import { Handoff } from "../components/Handoff";
-import { ResultView } from "../components/ResultView";
+import { ResultView, TriageMeta } from "../components/ResultView";
 import { TriageCanvas } from "../components/TriageCanvas";
 
 export const Route = createFileRoute("/")({ component: Home });
@@ -205,6 +205,12 @@ function Home() {
 						<Handoff key={ticket.id} t={t} prompt={false} />
 					)}
 				</div>
+				{/* The triage's cost is always on screen; the reasoning shows it in its verdict band. */}
+				{t && graph && (
+					<div className="mt-2">
+						<TriageMeta t={t} />
+					</div>
+				)}
 				{/* Always in the DOM, so a screen reader announces the line when it appears. */}
 				<output
 					className={
