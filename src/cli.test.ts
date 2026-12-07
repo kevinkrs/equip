@@ -342,6 +342,10 @@ test("orca run with only an API key bills the API key", () => {
 	);
 	assert.equal(r.status, 0, r.stderr);
 	assert.equal(r.stderr, "billing: API key (ANTHROPIC_API_KEY)\n");
+	assert.equal(
+		readFileSync(f.auth, "utf8"),
+		"ANTHROPIC_API_KEY\nANTHROPIC_API_KEY\n",
+	);
 	assert.equal(JSON.parse(r.stdout).billing, "API key");
 });
 

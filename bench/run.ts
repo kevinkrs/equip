@@ -578,7 +578,7 @@ async function runOrca(
 	mkdirSync(work);
 	chmodSync(work, 0o777);
 	if (o.setup) copyFileSync(o.setup, join(work, "setup.json"));
-	// A fake claude has no credential, and orca run still wants exactly one auth variable.
+	// A fake claude has no credential, and orca run still wants an auth variable.
 	const dry: Record<string, string> = o.claudeBin
 		? { CLAUDE_CODE_OAUTH_TOKEN: "fake-claude" }
 		: {};
