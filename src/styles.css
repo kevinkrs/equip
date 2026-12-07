@@ -347,9 +347,6 @@ button.control-primary:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: var(--line);
   background: var(--panel);
 }
-.agent-row .model {
-  text-transform: none;
-}
 .agent[data-hit] .agent-row {
   border-color: var(--hue);
 }
@@ -628,7 +625,6 @@ button.handoff-btn[aria-disabled="true"] {
   align-items: center;
   gap: 6px;
   font-weight: 800;
-  text-transform: capitalize;
   color: var(--hue);
 }
 .model::before {
@@ -670,6 +666,7 @@ button.handoff-btn[aria-disabled="true"] {
   gap: 14px;
   padding: 5px 12px;
   font-size: 0.75rem;
+  text-transform: capitalize;
 }
 .zoom {
   left: 14px;

@@ -3,7 +3,14 @@ import { test } from "node:test";
 import { parallelOf } from "#/executor/fixtures";
 import { applyRuleset } from "../lib/agent";
 import type { Assessment, Setup } from "../lib/setup";
-import { buildGraph, decisionsFor, viewOfHash } from "./graph";
+import { buildGraph, decisionsFor, modelLabel, viewOfHash } from "./graph";
+
+test("the UI names Claude models by family and version, anything else by its raw ID", () => {
+	assert.equal(modelLabel("claude-sonnet-5-5"), "Sonnet 5.5");
+	assert.equal(modelLabel("anthropic:claude-fable-5-2"), "Fable 5.2");
+	assert.equal(modelLabel("anthropic:claude-haiku-5-5-20261001"), "Haiku 5.5");
+	assert.equal(modelLabel("openai:gpt-5.1-mini"), "gpt-5.1-mini");
+});
 
 test("a link names a ticket, and maybe an agent; a broken escape drops only the agent", () => {
 	const file = "2026-12-07T09-04-22-372Z-fix-login";

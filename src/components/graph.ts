@@ -1,8 +1,16 @@
+import { modelName } from "../lib/model";
 import type { Assessment, Setup } from "../lib/setup";
 
 export type Triage = Setup;
 export type Step = Triage["setup"]["steps"][number];
 export type Agent = Step["agents"][number];
+
+// The UI's name for a model: claude-sonnet-5-5 reads "Sonnet 5.5". Anything else stays its raw ID; the setup keeps the full one.
+export function modelLabel(id: string) {
+	const name = modelName(id);
+	const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(name);
+	return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : name;
+}
 
 // A link's hash: `#<file>` opens that ticket on the canvas, `#<file>/<agent>` its reasoning at that agent.
 export function viewOfHash(hash: string) {

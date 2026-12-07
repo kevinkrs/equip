@@ -4,7 +4,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setupOf } from "../executor/fixtures";
 import { applyRuleset } from "../lib/agent";
-import { modelName } from "../lib/model";
 import type { Assessment } from "../lib/setup";
 import {
 	driverRows,
@@ -174,7 +173,7 @@ test("a session triage's meta line says tokens and cost are unknown; another har
 				},
 			}),
 		).replace(/<[^>]+>/g, "");
-	const model = modelName("anthropic:claude-sonnet-5-5");
+	const model = "Sonnet 5.5";
 	assert.strictEqual(
 		meta("session"),
 		`Triage ${model} in your session · tokens and cost unknown · ruleset v6`,
