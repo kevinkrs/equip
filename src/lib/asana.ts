@@ -59,8 +59,16 @@ export async function ticketText(
 		);
 	const res = await fetcher(
 		`https://app.asana.com/api/1.0/tasks/${gid}?opt_fields=name,notes`,
-		{ headers: { authorization: `Bearer ${env.ASANA_TOKEN}` } },
-	);
+		{
+			headers: { authorization: `Bearer ${env.ASANA_TOKEN}` },
+			// A stalled connection would hold the triage, and the web app's reply, forever.
+			signal: AbortSignal.timeout(15_000),
+		},
+	).catch((e) => {
+		throw new Error(
+			`Could not reach Asana for task ${gid}: ${e instanceof Error ? e.message : e}. Paste the ticket text instead.`,
+		);
+	});
 	if (!res.ok)
 		throw new Error(
 			`Asana answered ${res.status} for task ${gid}: check that ASANA_TOKEN is valid and its user can see the task, or paste the ticket text.`,

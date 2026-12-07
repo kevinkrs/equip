@@ -86,3 +86,16 @@ test("an Asana answer without a name and notes is an error", async () => {
 		/Asana sent no name and notes for task 1209876543210/,
 	);
 });
+
+test("an unreachable Asana fails with the task and the way out, and a stall is cut off", async () => {
+	let signal: AbortSignal | null | undefined;
+	const down = (async (_url: string, init?: RequestInit) => {
+		signal = init?.signal;
+		throw new TypeError("fetch failed");
+	}) as typeof fetch;
+	await assert.rejects(
+		ticketText(taskUrl("1209876543210"), { ASANA_TOKEN: TOKEN }, down),
+		/^Error: Could not reach Asana for task 1209876543210: fetch failed\. Paste the ticket text instead\.$/,
+	);
+	assert.ok(signal instanceof AbortSignal);
+});
