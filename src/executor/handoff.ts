@@ -39,18 +39,21 @@ const printable = (s: string) =>
 		.map((c) => (c !== "\n" && c !== "\t" && isControl(c) ? " " : c))
 		.join("");
 
+// Model-written fields above the data rule: one line each, so they can't start a rule of their own.
+const oneLine = (s: string) => printable(s).replace(/\s+/g, " ").trim();
+
 // Design's template (orca-knowledge-base workstreams/handoff.md): plan first, the untrusted ticket last.
 export function handoffPrompt(setup: Setup) {
 	const { lead, order, reviewer, clarify } = parts(setup);
 	return [
 		`Orca setup: hardness ${setup.hardness.score}/5, ${setup.setup.pattern}`,
 		"",
-		`You are the ${lead.role}. Work through the packages below in this session.`,
+		`You are the ${oneLine(lead.role)}. Work through the packages below in this session.`,
 		"",
 		"Packages:",
 		...setup.assessment.packages.map(
 			(p, i) =>
-				`${i + 1}. ${p.id} ${p.name} (${p.area})${p.paths.length ? `: ${p.paths.join(", ")}` : ""}`,
+				`${i + 1}. ${oneLine(p.id)} ${oneLine(p.name)} (${p.area})${p.paths.length ? `: ${p.paths.map(oneLine).join(", ")}` : ""}`,
 		),
 		"",
 		"Rules:",
