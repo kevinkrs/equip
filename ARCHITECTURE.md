@@ -92,7 +92,7 @@ The research supports the ideas behind the rules. It does not support any specif
 | A test stage in every setup | Self-correction works with reliable external feedback ([Kamoi et al., 2024](https://arxiv.org/abs/2406.01297)); executable checks are that feedback | Follows the evidence; the three test levels are a design choice |
 
 **What the research says is missing:**
-- **Better difficulty signals.** How long a human would need ([METR](https://arxiv.org/abs/2503.14499)) and how many files a change touches ([SWE-Bench Pro](https://arxiv.org/abs/2509.16941)) predict agent success best. The assessment estimates both per work package, but the rules do not use them yet.
+- **Better difficulty signals.** How long a human would need ([METR](https://arxiv.org/abs/2503.14499)) and how many files a change touches ([SWE-Bench Pro](https://arxiv.org/abs/2509.16941)) predict agent success best. The assessment estimates both per work package. Ruleset v7 uses the hours for K-size; the file estimate is still unused.
 - **Escalation on failure.** Routing research uses cascades that escalate to a stronger model when a check fails. The ruleset fixes the model up front.
 
 **How far to trust it:**
