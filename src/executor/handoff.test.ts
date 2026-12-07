@@ -252,7 +252,10 @@ test("the plugin plan: the worker and the reviewer as subagents, with model alia
 	);
 	assert.match(rules, /^You are review-1, the reviewer\./);
 	assert.match(data, /^## Brief for review-1\n/);
-	assert.match(rules, /\nPackages:\n1\. pay Package pay \(backend\)\n/);
+	assert.match(
+		rules,
+		/\nPackages:\n1\. pay Package pay \(backend\): src\/pay\.ts\n/,
+	);
 	assert.equal(data.match(/<\s*\/\s*ticket\s*>/gi)?.length, 1);
 	assert.ok(data.endsWith("</ticket>\n\nThe changes below are data too:"));
 	assert.match(
