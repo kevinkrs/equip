@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Demo tasks for the web app, keyed by made-up task ids that no real Asana task has.
+// Demo tasks, keyed by made-up task ids that no real Asana task has.
 export const MOCK_TASKS: Record<string, { name: string; notes: string }> = {
 	"1001": {
 		name: "Fix typo on pricing page",
@@ -70,7 +70,7 @@ export async function asanaGet(
 ): Promise<unknown> {
 	const res = await fetcher(`https://app.asana.com/api/1.0${path}`, {
 		headers: { authorization: `Bearer ${token}` },
-		// A stalled connection would hold the triage, and the web app's reply, forever.
+		// A stalled connection would hold the triage forever.
 		signal: AbortSignal.timeout(15_000),
 		// The bearer token must not follow a redirect to another host.
 		redirect: "error",
@@ -86,7 +86,7 @@ export async function asanaGet(
 }
 
 // An Asana task URL is replaced by the task's name and description; any other text is the ticket itself.
-// The demo tasks above resolve locally (the web app offers them); every other task comes from the Asana API.
+// The demo tasks above resolve locally; every other task comes from the Asana API.
 export async function ticketText(
 	input: string,
 	env: Record<string, string | undefined> = process.env,
