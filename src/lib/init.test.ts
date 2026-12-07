@@ -173,6 +173,18 @@ test("a failed rename leaves no temp file, and ~/.orca/.env is renamed last", ()
 	assert.equal(leftovers, "", "a temp file still holds the key");
 });
 
+test("a ~/.orca that can't be created leaves no temp folder in .git", () => {
+	const root = gitRepo();
+	const p = planFiles(root, answers({ env: { ANTHROPIC_API_KEY: "sk-1" } }));
+	writeFileSync(homeOf(root), "");
+	assert.throws(() => writeFiles(p));
+	assert.deepEqual(
+		readdirSync(join(root, ".git")).filter((f) => f.startsWith("orca-init-")),
+		[],
+	);
+	assert.deepEqual(readdirSync(root), [".git"]);
+});
+
 test("an existing ~/.orca/.env gets mode 600 even when no line changes, and the repo gets no .gitignore", () => {
 	const root = gitRepo();
 	writeFiles(planFiles(root, answers()));

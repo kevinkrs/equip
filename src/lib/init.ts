@@ -300,43 +300,53 @@ export function summary(
 	return out.join("\n");
 }
 
-// Each repo file goes through a temp file in the git directory, which is never committed and on the same filesystem;
-// ~/.orca/.env goes through one next to it, as home may be on another filesystem.
-// ~/.orca/.env is renamed last, so a failure before it never leaves a key elsewhere; every remaining temp file is removed.
+// Each file goes through a temp folder on its own filesystem: the repo's files through one in the git directory,
+// which is never committed, and ~/.orca/.env through one next to it, as home may be on another filesystem.
+// ~/.orca/.env is last, so a failure before its rename never leaves a key elsewhere; every temp folder is removed.
 // An unchanged config is not rewritten, and a ~/.orca/.env that only needs its mode is chmod-ed in place.
 export function writeFiles(p: Plan) {
-	const files = [
-		p.gitignore && { ...p.gitignore, name: ".gitignore" },
-		p.config.write && { ...p.config, name: CONFIG_FILE },
-	].filter((f) => !!f);
-	const env = p.env?.keys.length ? p.env : undefined;
-	if (p.env && !env) chmodSync(p.env.path, 0o600);
+	if (p.env && !p.env.keys.length) chmodSync(p.env.path, 0o600);
 	const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
 		cwd: p.root,
 		encoding: "utf8",
 	}).trim();
-	const dir = mkdtempSync(join(gitDir, "orca-init-"));
-	if (env) mkdirSync(dirname(env.path), { recursive: true, mode: 0o700 });
-	const envDir = env && mkdtempSync(join(dirname(env.path), "init-"));
+	const temps: string[] = [];
+	const temp = (near: string) => {
+		const dir = mkdtempSync(join(near, "orca-init-"));
+		temps.push(dir);
+		return dir;
+	};
 	try {
-		for (const f of files)
-			writeFileSync(join(dir, f.name), f.text, { mode: 0o644 });
-		if (env && envDir)
-			writeFileSync(join(envDir, "env"), env.text, { mode: 0o600 });
-		const done = files.map((f) => {
-			renameSync(join(dir, f.name), f.path);
-			return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}`;
+		const repo = temp(gitDir);
+		const env = p.env?.keys.length ? p.env : undefined;
+		if (env) mkdirSync(dirname(env.path), { recursive: true, mode: 0o700 });
+		const files = [
+			p.gitignore && {
+				...p.gitignore,
+				name: ".gitignore",
+				temp: join(repo, "gitignore"),
+				mode: 0o644,
+			},
+			p.config.write && {
+				...p.config,
+				name: CONFIG_FILE,
+				temp: join(repo, CONFIG_FILE),
+				mode: 0o644,
+			},
+			env && {
+				...env,
+				name: USER_ENV,
+				temp: join(temp(dirname(env.path)), "env"),
+				mode: 0o600,
+			},
+		].filter((f) => !!f);
+		for (const f of files) writeFileSync(f.temp, f.text, { mode: f.mode });
+		return files.map((f) => {
+			renameSync(f.temp, f.path);
+			if (f.mode === 0o600) chmodSync(f.path, 0o600);
+			return `ok  ${f.exists ? "Updated" : "Wrote"} ${f.name}${f.mode === 0o600 ? " (mode 600)" : ""}`;
 		});
-		if (env && envDir) {
-			renameSync(join(envDir, "env"), env.path);
-			chmodSync(env.path, 0o600);
-			done.push(
-				`ok  ${env.exists ? "Updated" : "Wrote"} ${USER_ENV} (mode 600)`,
-			);
-		}
-		return done;
 	} finally {
-		rmSync(dir, { recursive: true, force: true });
-		if (envDir) rmSync(envDir, { recursive: true, force: true });
+		for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 	}
 }
