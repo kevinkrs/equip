@@ -35,6 +35,8 @@ The rules produce one of two patterns:
 
 The worker is on the light tier when risk and every package's complexity are 2 or lower, and on the standard tier otherwise. It runs typecheck, lint and the tests of the touched files itself, and adds tests for new behaviour. Around the work, the rules add stages only where they are needed: a clarify step for unclear tickets, and a review at risk 4 or higher (one standard-tier review at risk 4, a strong-tier review loop at risk 5). Money, auth or personal data add a security check to that review, not another agent.
 
+Ruleset v7 adds one branch for complex tickets: the packages' `humanHours` add up to 16 or more across at least 2 areas (K-size), or a package has complexity 4 or higher, `sensitive` includes money or auth, and risk is 4 or higher (K-risk). A complex ticket keeps the clarify step and the single worker, and adds three strong-tier agents in the `reviewer` role, each naming its packages: a `design` step before the work for the complexity-4 packages when money or auth is flagged (K1), a `review` step that replaces the risk-based review for the complexity-4 packages, or all packages on money, auth or personal data (K4; with no such package the risk-based review applies), and a `design-review` step for the frontend packages (K3). Any other ticket gets exactly the v6 setup.
+
 ### Output (Built)
 
 The triage returns one JSON document of schema `orca.setup/1.0`, defined in zod in `src/lib/setup.ts` and validated before it is returned. `bun run schema` writes its JSON Schema to `schema/orca-setup-1.json`, and a test fails when the two drift.
@@ -74,7 +76,7 @@ The team settings live in `orca.config.json` at the repository root, committed; 
 
 ## Scientific foundation
 
-The rules rest on published research and vendor measurements, collected in `docs/research/triage-foundations.md` with a verdict per rule and the full source list. That research reviewed ruleset version 3; version 5 adopted its main suggestions: split only independent work, clarify unclear tickets first, and use the strongest model as an advisor that sees the whole ticket. Version 6 drops the advisor, the orchestrator, parallel work and the separate tester, because in benchmark pilot 2 a single standard-tier agent solved all 9 tasks without them; the table below still lists the evidence for those rules.
+The rules rest on published research and vendor measurements, collected in `docs/research/triage-foundations.md` with a verdict per rule and the full source list. That research reviewed ruleset version 3; version 5 adopted its main suggestions: split only independent work, clarify unclear tickets first, and use the strongest model as an advisor that sees the whole ticket. Version 6 drops the advisor, the orchestrator, parallel work and the separate tester, because in benchmark pilot 2 a single standard-tier agent solved all 9 tasks without them. Version 7 adds the complex branch, whose thresholds come from a replay of the saved bench triages, not from a measured run; the table below still lists the evidence for those rules.
 
 The research supports the ideas behind the rules. It does not support any specific threshold (the light tier at risk and complexity 2 or lower, one review at risk 4, a review loop at risk 5). Those are unmeasured guesses.
 

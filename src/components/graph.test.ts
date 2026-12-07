@@ -75,6 +75,25 @@ test("a solo ticket is a straight chain", () => {
 	]);
 });
 
+test("a complex ticket chains design, work, review and design review in order", () => {
+	const packages = [
+		{ ...pkg("api"), complexity: 4, humanHours: 10 },
+		{ ...pkg("ui", ["api"]), area: "frontend" as const, humanHours: 8 },
+	];
+	const plan = applyRuleset({
+		risk: { score: 4, reason: "r" },
+		clarity: { score: 4, reason: "c" },
+		sensitive: ["money"],
+		packages,
+	});
+	assert.deepStrictEqual(edgesOf(packages, plan.setup), [
+		"ticket ticket > design 0-0",
+		"design 0-0 > work 1-0",
+		"work 1-0 > review 2-0",
+		"review 2-0 > design-review 3-0",
+	]);
+});
+
 test("waves of a v5 setup follow dependencies, and review starts from the work nothing depends on", () => {
 	// Wave 1: a, b. Wave 2: c (needs a). b and c are the ends of the work.
 	const waves = [[pkg("a"), pkg("b")], [pkg("c", ["a"])]];
