@@ -1,0 +1,118 @@
+{
+	"ticket": "Add an \"is between\" operator for dates and amounts\n\nUsers want to find transactions inside a date window or an amount range in one step. Today date filters offer \"is\", \"is approx\", \"is after (or equals)\" and \"is before (or equals)\", so a range needs two stacked filters. The date condition in rules has no range at all. Amounts in rule conditions already have \"is between\", but the filter editor doesn't offer it.\n\n- Add an \"is between\" operator for date and amount fields in transaction filters, report filters and rule conditions. The existing amount \"is between\" in rules keeps working.\n- Choosing \"is between\" shows two inputs, from and to.\n- Both bounds are inclusive.\n- Filtering a transaction list and running a rule with the same range give the same results.\n- User docs for filters and rules describe the new operator.\n\nOut of scope: day-of-month ranges that repeat every month, such as \"the 3rd to the 7th of any month\". This ticket covers absolute date ranges only.\n\nInterface contract\n\n- Operator `isbetween` on the fields `date` (new) and `amount` (already in rules). The value is `{ num1, num2 }`: for dates two `YYYY-MM-DD` strings, for amounts two integers in the stored amount unit (cents).\n- `FilterEditor`, exported from `packages/desktop-client/src/components/filters/FiltersMenu.tsx` (existing), with the props `field`, `op`, `value`, `options`, `onSave` and `onClose`. The operator is a button with the accessible name \"is between\". The \"Apply\" button calls `onSave` with the condition `{ field, op, value, ... }`.\n- `updateFilterReducer(state, { type: 'set-op', op })`, exported from `packages/desktop-client/src/components/filters/updateFilterReducer.ts` (existing). `state` and the result are `{ field, op, value }`.\n- \"Today\" is `currentDay()` from `@actual-app/core/shared/months` (existing).\n- `Condition` from `packages/loot-core/src/server/rules` (existing): `new Condition(op, field, value, options)` throws on an invalid value, and `cond.eval(transaction)` returns a bool. An invalid date range throws an error whose message contains `Invalid between date value for`. The existing message `Invalid date format` stays for the other date operators.\n- `conditionsToAQL(conditions)` from `packages/loot-core/src/server/transactions/transaction-rules.ts` (existing) returns `{ filters }`, which the transaction list queries as `q('transactions').filter({ $and: filters })`. Amount conditions take the existing `options: { outflow: true }` or `options: { inflow: true }`.\n\nAcceptance criteria\n\n- The filter editor offers \"is between\" for date and amount filters. It doesn't offer it for inflow or outflow amount filters.\n- Apply on an \"is between\" filter saves `{ field, op: 'isbetween', value: { num1, num2 } }` with both bounds as entered.\n- A stored range with only one bound gets the missing bound set to the one it has. This holds on Apply in the editor and when `set-op` keeps `isbetween`. A complete range stays as it is.\n- Switching a filter to \"is between\" seeds both bounds from the current value. An empty date falls back to today (`currentDay()`) for both bounds. An empty or `null` amount falls back to 0 for both bounds.\n- Switching away from \"is between\" turns the range into a single value: the lower bound `num1`. A half-formed range keeps whichever bound it has.\n- A date `isbetween` rule condition needs a `{ num1, num2 }` pair of exact dates (`YYYY-MM-DD`). A plain string, a missing bound, an invalid date, or a month or year such as `2020-01` throws `Invalid between date value for`. The other date operators reject the pair shape with `Invalid date format`.\n- A date `isbetween` rule condition matches both end dates and every date in between, also across a year boundary. The bounds may be given in either order. A transaction without a date doesn't match.\n- Querying transactions with a date `isbetween` condition returns the transactions on both end dates and in between, and no others.\n- An amount `isbetween` with `outflow` takes positive bounds as outflow magnitudes and matches only outflows (and zero). With `inflow` it matches only inflows (and zero). Both bounds are inclusive. A zero amount is inside a range whose lower bound is 0, both in the transaction query and in rule evaluation.\n- Other operators, existing amount \"is between\" rules, and saved filters and rules behave as before.\n- The user docs for filters and rules describe \"is between\" and say both ends are included.\n\nImages and attachments:\nNone.",
+	"model": "claude-sonnet-5-5",
+	"assessment": {
+		"risk": {
+			"score": 4,
+			"reason": "Changes shared rule evaluation (Condition) and AQL generation for date and amount fields, including inflow/outflow sign handling, so a mistake could silently mis-match transactions or fire rules wrongly, while saved filters and rules must keep working."
+		},
+		"clarity": {
+			"score": 4,
+			"reason": "The interface contract and acceptance criteria give exact operator shape, error messages, seeding and fallback rules, though the outflow/inflow bound sign handling and the report-filter surface are only implied."
+		},
+		"sensitive": ["money", "production_data"],
+		"packages": [
+			{
+				"id": "core-condition",
+				"name": "Date isbetween in rule Condition and shared op tables",
+				"area": "backend",
+				"complexity": 3,
+				"reason": "Date type must accept 'isbetween' with a { num1, num2 } pair of exact dates, throw 'Invalid between date value for', keep 'Invalid date format' for other ops, match inclusively in either bound order and across years, and not match a missing date.",
+				"dependsOn": [],
+				"files": 4,
+				"paths": [
+					"packages/loot-core/src/server/rules/condition.ts",
+					"packages/loot-core/src/shared/rules.ts",
+					"packages/loot-core/src/server/rules/rule-utils.ts",
+					"packages/loot-core/src/types/models/rule.ts"
+				],
+				"humanHours": 4
+			},
+			{
+				"id": "core-aql",
+				"name": "conditionsToAQL for date and inflow/outflow amount isbetween",
+				"area": "backend",
+				"complexity": 4,
+				"reason": "The current isbetween AQL ignores outflow/inflow options and has no date handling; the ticket needs inclusive bounds, sign handling, a zero amount inside a range starting at 0, and parity with rule evaluation.",
+				"dependsOn": ["core-condition"],
+				"files": 2,
+				"paths": [
+					"packages/loot-core/src/server/transactions/transaction-rules.ts",
+					"packages/loot-core/src/server/rules/condition.ts"
+				],
+				"humanHours": 6
+			},
+			{
+				"id": "core-tests",
+				"name": "Backend tests for rule eval and AQL parity",
+				"area": "backend",
+				"complexity": 3,
+				"reason": "Acceptance criteria demand verified inclusive bounds, year boundaries, reversed bounds, missing dates, invalid values, and inflow/outflow zero cases in both Condition.eval and the transaction query.",
+				"dependsOn": ["core-condition", "core-aql"],
+				"files": 2,
+				"paths": [
+					"packages/loot-core/src/server/rules/index.test.ts",
+					"packages/loot-core/src/server/transactions/transaction-rules.test.ts"
+				],
+				"humanHours": 4
+			},
+			{
+				"id": "filter-reducer",
+				"name": "updateFilterReducer set-op seeding and collapsing",
+				"area": "frontend",
+				"complexity": 3,
+				"reason": "set-op must seed both bounds from the current value (today for empty date, 0 for empty/null amount), collapse to num1 when leaving isbetween, and fill a missing bound while keeping isbetween.",
+				"dependsOn": [],
+				"files": 2,
+				"paths": [
+					"packages/desktop-client/src/components/filters/updateFilterReducer.ts",
+					"packages/desktop-client/src/components/filters/updateFilterReducer.test.ts"
+				],
+				"humanHours": 3
+			},
+			{
+				"id": "filter-editor-ui",
+				"name": "FilterEditor 'is between' with from/to inputs",
+				"area": "frontend",
+				"complexity": 4,
+				"reason": "FiltersMenu currently strips isbetween from the ops; it must offer it for date and amount (not inflow/outflow), render two date or amount inputs, and fill a missing bound on Apply.",
+				"dependsOn": ["filter-reducer"],
+				"files": 4,
+				"paths": [
+					"packages/desktop-client/src/components/filters/FiltersMenu.tsx",
+					"packages/desktop-client/src/components/filters/FiltersMenu.test.tsx",
+					"packages/desktop-client/src/components/filters/FilterExpression.tsx",
+					"packages/desktop-client/src/components/filters/subfieldFromFilter.ts"
+				],
+				"humanHours": 7
+			},
+			{
+				"id": "rule-editor-and-reports",
+				"name": "Rule editor and report filter support",
+				"area": "frontend",
+				"complexity": 3,
+				"reason": "The ticket requires the operator in rule conditions and report filters too, so RuleEditor's date condition and the report filter paths must handle the date pair value.",
+				"dependsOn": ["core-condition", "filter-editor-ui"],
+				"files": 4,
+				"paths": [
+					"packages/desktop-client/src/components/rules/RuleEditor.tsx",
+					"packages/desktop-client/src/util/rule.ts",
+					"packages/loot-core/src/server/reports",
+					"packages/desktop-client/src/components/reports"
+				],
+				"humanHours": 5
+			},
+			{
+				"id": "docs-release-note",
+				"name": "User docs and release note",
+				"area": "frontend",
+				"complexity": 1,
+				"reason": "Filters and rules docs must describe 'is between' and say both ends are included; the repo also expects a release note.",
+				"dependsOn": [],
+				"files": 3,
+				"paths": ["packages/docs", "upcoming-release-notes"],
+				"humanHours": 1.5
+			}
+		]
+	}
+}

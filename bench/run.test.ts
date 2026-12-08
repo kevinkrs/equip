@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { Input } from "#/lib/session-triage";
 import {
 	ARMS,
 	benchRun,
@@ -23,6 +24,7 @@ import {
 	redact,
 	redactRunFiles,
 	redactTree,
+	TRIAGE_DIR,
 	takePatch,
 } from "./run";
 import type { Task } from "./task";
@@ -188,6 +190,7 @@ test("arms pin their models, and only B appends a prompt", () => {
 			D: "orca",
 			"D-tier": "orca",
 			"D-triage": "orca",
+			E: "claude-opus-5-5",
 		},
 	);
 	const b = planArm({ ...run, arm: "B" });
@@ -200,11 +203,51 @@ test("arms pin their models, and only B appends a prompt", () => {
 	}
 });
 
+test("arm E is an Opus lead running /orca with the plugin, the Agent tool, a spend cap and the headless rules", () => {
+	const p = planArm({ ...run, arm: "E" });
+	const at = (flag: string) => p.argv[p.argv.indexOf(flag) + 1];
+	assert.equal(at("--model"), "claude-opus-5-5");
+	assert.equal(at("--tools"), "Read,Grep,Glob,Edit,Write,Bash,Agent");
+	assert.equal(at("--plugin-dir"), "/bench/plugin");
+	assert.equal(at("--max-budget-usd"), "12");
+	assert.ok(p.stdin.startsWith(`/orca:orca ${task.problem_statement}`));
+	assert.match(
+		p.files[at("--append-system-prompt-file")],
+		/Skip steps 3 and 4.*orca plan - < \/bench\/triage\.json.*answered yes/s,
+	);
+	// The prompt names the skill's steps by number: step 5 must still be the first one after the plan.
+	assert.match(
+		readFileSync(
+			join(TRIAGE_DIR, "../../../plugin/skills/orca/SKILL.md"),
+			"utf8",
+		),
+		/\n5\. Show the user the plan's `summary`/,
+	);
+});
+
+test("arm E is refused for a task without a fixed triage, and both epics have one orca plan accepts", () => {
+	assert.throws(
+		() =>
+			prepare({
+				arms: ["E"],
+				tasks: [{ ...task, id: "no-such-task" }],
+				reps: 1,
+				timeout: 1,
+				claudeBin: armB,
+			}),
+		/arm E has no fixed triage for no-such-task/,
+	);
+	for (const id of ["actual-8878", "wagtail-14477"])
+		Input.parse(
+			JSON.parse(readFileSync(join(TRIAGE_DIR, `${id}.json`), "utf8")),
+		);
+});
+
 test("a run is refused for an unknown arm, arm B without its file, or an empty arm B file", () => {
 	const base = { arms: ["A"], tasks: [], reps: 1, timeout: 1 };
 	assert.throws(
-		() => prepare({ ...base, arms: ["A", "E"] }),
-		/Unknown arms: E/,
+		() => prepare({ ...base, arms: ["A", "Z"] }),
+		/Unknown arms: Z/,
 	);
 	assert.throws(() => prepare({ ...base, arms: ["B"] }), /arm B needs/);
 	assert.throws(
