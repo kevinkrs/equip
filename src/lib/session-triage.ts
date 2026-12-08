@@ -25,7 +25,7 @@ Then write one JSON object with these fields:
 - "model": the model ID you run as, such as claude-sonnet-5-5;
 - "assessment": an object that matches the JSON schema at the end.`;
 
-const Input = z.object({
+export const Input = z.object({
 	ticket: z.string().trim().min(1),
 	link: z.string().nullish(),
 	model: z.string().trim().min(1),

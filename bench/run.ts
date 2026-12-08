@@ -3,6 +3,7 @@ import {
 	appendFileSync,
 	chmodSync,
 	copyFileSync,
+	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -39,6 +40,7 @@ import { timedOut } from "./tokens";
  * A Claude Code arm is a model plus an optional appended prompt; nothing else differs. C is in
  * the table, not in the pilot set. D and D-tier are Orca: triage, then orca run, whose setup picks
  * the models. D-triage only triages, so its setups can be compared without paying for runs.
+ * E is Equip: an Opus lead runs the /orca skill from the task's fixed session triage.
  */
 export const ARMS: Record<
 	string,
@@ -46,6 +48,7 @@ export const ARMS: Record<
 		model: string;
 		appendPrompt: boolean;
 		orca?: { tierOnly: boolean; triageOnly?: boolean };
+		equip?: true;
 	}
 > = {
 	A: { model: "claude-sonnet-5-5", appendPrompt: false },
@@ -59,6 +62,7 @@ export const ARMS: Record<
 		appendPrompt: false,
 		orca: { tierOnly: false, triageOnly: true },
 	},
+	E: { model: "claude-opus-5-5", appendPrompt: false, equip: true },
 };
 // bench marker's one call: Haiku, cheapest, since it only has to repeat a line of its prompt.
 export const MARKER_MODEL = "claude-haiku-5-5";
@@ -74,6 +78,17 @@ const sha256 = (data: string | Buffer) =>
 // Arm D in the container: the orca binary and a fake claude in bin/, setup and run records in orca/.
 const ORCA_BIN = `${IN}/bin/orca`;
 const ORCA_DIR = `${IN}/orca`;
+// Arm E: the lead's spend cap, subagents included, and its fixed triage per task: the assessment
+// a session triage wrote, which `orca plan` turns into the setup.
+const EQUIP_BUDGET_USD = 12;
+export const TRIAGE_DIR = fileURLToPath(
+	new URL("epics/triage", import.meta.url),
+);
+const PLUGIN_DIR = fileURLToPath(new URL("../plugin", import.meta.url));
+const EQUIP_PROMPT = `This is a headless benchmark run: nobody answers questions.
+- The ticket's triage is already done. Skip steps 3 and 4 of the /orca skill: run \`orca plan - < ${IN}/triage.json\` once from the repository root, take its JSON output as the plan, and continue at step 5. If it fails, stop.
+- Every question the skill asks with AskUserQuestion is answered yes. Don't call AskUserQuestion; go on as after a yes.
+- If the plan's \`clarify\` is true, there are no answers: add none and go on.`;
 
 /** docker exec as agent in the run container, with the arm timeout. The credential goes in as -e NAME: its value is only in the docker CLI's env. */
 export const execArgs = (o: {
@@ -187,14 +202,19 @@ export function planArm(o: {
 }) {
 	const arm = ARMS[o.arm];
 	const plain = o.marker === undefined;
-	return planWorker({
+	const equip = plain && !!arm.equip;
+	const p = planWorker({
 		stage: "bench",
 		agent: `arm-${o.arm.toLowerCase()}`,
 		model: plain ? arm.model : MARKER_MODEL,
-		tools: plain ? WRITE : [],
+		tools: !plain ? [] : equip ? [...WRITE, "Agent"] : WRITE,
 		maxTurns: plain ? MAX_TURNS : 1,
-		prompt: o.marker ?? (arm.appendPrompt ? o.armPrompt : null),
-		task: o.task.problem_statement,
+		prompt:
+			o.marker ??
+			(arm.appendPrompt ? o.armPrompt : equip ? EQUIP_PROMPT : null),
+		task: equip
+			? `/orca:orca ${o.task.problem_statement}`
+			: o.task.problem_statement,
 		cwd: o.cwd,
 		runDir: IN,
 		// A fresh container per run, so this config dir is fresh too.
@@ -206,6 +226,14 @@ export function planArm(o: {
 			"bench.rep": String(o.rep),
 		},
 	});
+	if (equip)
+		p.argv.push(
+			"--plugin-dir",
+			`${IN}/plugin`,
+			"--max-budget-usd",
+			String(EQUIP_BUDGET_USD),
+		);
+	return p;
 }
 
 export const TOKEN_TYPES = [
@@ -819,8 +847,21 @@ export async function runOne(
 		chmodSync(join(stage, "claude"), 0o755);
 		bin = `${IN}/claude`;
 	}
+	const equip = ARMS[arm].equip && o.marker === undefined;
+	const triage = join(TRIAGE_DIR, `${t.id}.json`);
+	if (equip) {
+		if (!o.orcaBin) throw new Error(`arm ${arm} has no orca binary`);
+		mkdirSync(join(stage, "bin"));
+		copyFileSync(o.orcaBin, join(stage, "bin", "orca"));
+		chmodSync(join(stage, "bin", "orca"), 0o755);
+		cpSync(PLUGIN_DIR, join(stage, "plugin"), { recursive: true });
+		copyFileSync(triage, join(stage, "triage.json"));
+	}
 	const env = { ...taskEnv(), ...p.env };
-	const argv = [bin, ...p.argv];
+	// The skill runs orca from PATH.
+	const argv = equip
+		? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", bin, ...p.argv]
+		: [bin, ...p.argv];
 	const name = `orca-bench-run-${randomBytes(4).toString("hex")}`;
 	let credential_seen = false;
 	const clean = (text: string) => {
@@ -908,9 +949,21 @@ export async function runOne(
 			(inside, to) => must(["docker", "cp", `${name}:${inside}`, to]),
 			dir,
 			t.base_commit,
+			equip ? [".orca"] : [],
 		);
 		patchError = taken.error;
 		patch = clean(taken.patch ?? "");
+		// The lead's and its subagents' transcripts: the proof that the skill and its agents ran.
+		if (equip) {
+			docker([
+				"cp",
+				`${name}:/home/agent/claude-config/projects`,
+				join(dir, "transcripts"),
+			]);
+			credential_seen =
+				redactTree(join(dir, "transcripts"), Object.values(o.credential)) ||
+				credential_seen;
+		}
 	} finally {
 		docker(["rm", "-f", name]);
 		rmSync(stage, { recursive: true, force: true });
@@ -947,6 +1000,12 @@ export async function runOne(
 					: null,
 				argv,
 				env,
+				equip: equip
+					? {
+							triage_sha256: sha256(readFileSync(triage)),
+							budget_usd: EQUIP_BUDGET_USD,
+						}
+					: null,
 				credential_env: Object.keys(o.credential),
 				max_turns: MAX_TURNS,
 				timeout_seconds: o.timeout,
@@ -1034,6 +1093,13 @@ export function prepare(o: RunRequest) {
 	}
 	if (o.claudeBin && !existsSync(o.claudeBin))
 		throw new Error(`${o.claudeBin} does not exist`);
+	const missing = arms.some((a) => ARMS[a].equip)
+		? o.tasks.filter((t) => !existsSync(join(TRIAGE_DIR, `${t.id}.json`)))
+		: [];
+	if (missing.length)
+		throw new Error(
+			`arm E has no fixed triage for ${missing.map((t) => t.id).join(", ")} in ${TRIAGE_DIR}`,
+		);
 	const orca = arms.some((a) => ARMS[a].orca);
 	if (orca && o.setup && !existsSync(o.setup))
 		throw new Error(`${o.setup} does not exist`);
@@ -1063,7 +1129,7 @@ export async function benchRun(o: RunRequest) {
 	const runDir = join(RUNS_DIR, runId);
 	// Before the sandbox: image builds and the orca binaries need the network, the runs do not.
 	const images = new Map(o.tasks.map((t) => [t.id, agentImage(t)]));
-	const orcaBins = arms.some((a) => ARMS[a].orca)
+	const orcaBins = arms.some((a) => ARMS[a].orca || ARMS[a].equip)
 		? new Map(
 				[...new Set(o.tasks.map(orcaArch))].map((arch) => [
 					arch,

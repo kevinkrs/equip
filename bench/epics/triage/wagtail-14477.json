@@ -1,0 +1,119 @@
+{
+	"ticket": "Write API: bearer token authentication\n\nThe v3 write API (RFC 115, preview in Wagtail 8.0) needs a way for scripts, integrations and the CLI to act as a specific Wagtail user. Wagtail has no API token concept today. This ticket adds personal API tokens, sent as standard bearer tokens on v3 requests. A valid token makes the request act as the token's owner, with that user's permissions.\n\n- A user can have many tokens. Each token has a name, and records when it was created, when it was last used and whether it was revoked.\n- Token secrets are never stored in plain text. The token string carries a short non-secret part that is safe to display, so people can tell tokens apart.\n- The secret is shown once, when the token is created. It can't be retrieved later.\n- Users manage tokens in the Wagtail admin, next to user management: create, rename and revoke. Access follows the same rules as managing users. A management command creates, lists and revokes tokens. Revoking keeps the token's record. Creating and revoking are audit-logged.\n- Anonymous reads of public data keep working. Protected endpoints need a token. v3 doesn't accept a session cookie as authentication.\n\nOut of scope: token expiry, scopes, rotation, OAuth2 and SSO; a username/password-to-token exchange endpoint; a `whoami` endpoint.\n\nInterface contract\n\n- Model `APIToken`, importable from `wagtail.models` (app label `wagtailcore`, so its Django permissions are `add_apitoken`, `view_apitoken`, `change_apitoken` and `delete_apitoken`). Fields: `user` (foreign key to the user model), `name`, `prefix` (the first 12 characters of the plaintext token), `key_hash` (the stored digest), `created`, `last_used_at` (nullable), `revoked_at` (nullable).\n- `APIToken.create_token(*, user, name)` returns `(instance, plaintext)`.\n- `instance.revoke()` sets `revoked_at` and keeps the row.\n- `APIToken.generate_token()` returns a new plaintext token string.\n- `APIToken.validate_token_format(token)` returns a bool. It is an offline check of the format and the checksum.\n- `APIToken.hash_token(token)` returns the digest that is stored in `key_hash` for that plaintext token, under the current `SECRET_KEY`.\n- Module `wagtail.models.api` defines `TOKEN_PREFIX = \"wagtail_\"`, `KEY_SECRET_LENGTH` and `KEY_CHECKSUM_LENGTH`. A token is `TOKEN_PREFIX`, then `KEY_SECRET_LENGTH` base62 secret characters, then `KEY_CHECKSUM_LENGTH` base62 checksum characters computed from the rest.\n- Module `wagtail.api.v3.auth` defines `BearerTokenAuth` and `AllowAnonymous`. `BearerTokenAuth()` is called with a Django request. It returns the matching `APIToken` and sets `request.user` to the token's owner, or returns `None`. `AllowAnonymous` marks operations that also serve anonymous callers.\n- Header: `Authorization: Bearer <token>`.\n- OpenAPI: the security scheme is named `BearerTokenAuth`, in the schema of the existing `wagtail.api.v3.api.api` object (`api.get_openapi_schema()`).\n- Setting `WAGTAILAPI_TOKEN_LAST_USED_INTERVAL`: the minimum number of seconds between two writes of `last_used_at` for one token. The default is a positive number; `None` turns the writes off.\n- A 401 is the existing v3 problem response: content type `application/problem+json`, with `status`, `title`, `type` and `detail`.\n- Existing v3 URL names used: `wagtailapi_v3:list_sites`, `wagtailapi_v3:list_schemas`, `wagtailapi_v3:list_redirects`, `wagtailapi_v3:detail_redirect` (kwarg `redirect_id`).\n- Management command `api_tokens`, errors raised as `CommandError`:\n  - `create --user <USERNAME_FIELD value> --name <name> [--json]` prints the bare token. With `--json` it prints a JSON object with the keys `token`, `name` and `user` (the username).\n  - `list [--user <username>] [--include-revoked]`.\n  - `revoke --id <pk>`, or `revoke --user <username> --prefix <prefix>`, where the given prefix matches the start of a token's `prefix`.\n- Admin URL namespace `wagtailusers_api_tokens`, with the names `index`, `add`, `edit` (arg: token pk) and `delete` (arg: token pk; this is the revoke view).\n  - The add form has the fields `user` (a user pk) and `name`. The edit form has the field `name`.\n  - Index query parameters: `user` (a user pk), `created_from` and `created_to` (`YYYY-MM-DD`), `revoked` (`True` or `False`).\n- Log actions: `wagtail.apitoken.create` and `wagtail.apitoken.revoke`, logged for the token.\n\nAcceptance criteria\n\n1. **A1** `generate_token()` returns a different token on every call. `validate_token_format()` rejects a token whose last character was changed.\n2. **A2** `revoke()` sets `revoked_at` and keeps the token's row.\n3. **A3** `BearerTokenAuth` accepts `Authorization: Bearer <token>` for a valid token: it returns the token and sets `request.user` to its owner. It returns `None` when the header is missing, when the value isn't a token, for another scheme such as `Token <token>`, for a revoked token and for a token whose owner is inactive.\n3b. **A3b** `AllowAnonymous()` called with a request always returns a truthy value, and it clears a session user: `request.user` is then anonymous.\n4. **A4** Tokens are bound to `SECRET_KEY`. After `SECRET_KEY` changes, existing tokens stop working, unless the old key is listed in `SECRET_KEY_FALLBACKS`.\n5. **A5** The first successful authentication sets `last_used_at`. Another one within `WAGTAILAPI_TOKEN_LAST_USED_INTERVAL` leaves it unchanged. With the setting `None`, `last_used_at` is never written.\n6. **A6** Every operation in the v3 OpenAPI schema lists the `BearerTokenAuth` security scheme. A protected endpoint, such as the schema list, answers a request without a token with a 401 problem response. A session login alone doesn't authenticate: the request gets the same 401.\n7. **A7** Redirect listing and redirect detail are public reads. They return 200 and the same data to an anonymous caller and to a token user without any redirect permission.\n8. **A8** `api_tokens create` prints only the bare token, and the stored `key_hash` matches it. With `--json` it prints `token`, `name` and `user`. An unknown user raises `CommandError`.\n9. **A9** `api_tokens list` shows each token's name and prefix, and never its hash or plaintext. It hides revoked tokens unless `--include-revoked` is given. `revoke --id` and `revoke --user --prefix` revoke one token. A prefix that matches more than one of the user's tokens, or a revoke without `--id` or `--user`/`--prefix`, raises `CommandError`.\n10. **A10** The token index is open to superusers. A user without admin access, or with admin access but without `view_apitoken`, gets redirected (302). The add form has the fields `name` and `user`.\n11. **A11** With `add_apitoken`, a user can create a token for themselves (the POST redirects). A token for another user also needs `change_<user model>`. Superusers' tokens can only be created by superusers. A disallowed owner is a form error on `user` (status 200), and no token is created. Creating a token logs `wagtail.apitoken.create`.\n12. **A12** The index shows superusers every token. A user with `view_apitoken` and `change_<user model>` sees every token except superusers' tokens. A user with only `view_apitoken` sees only their own tokens, and a `user` filter can't widen that. The index filters by `user`, by creation date (`created_from`/`created_to`, whole days) and by `revoked` (`True`/`False`).\n13. **A13** Each index row links to the token's `edit` and `delete` views. The action is labelled \"Revoke\"; no button is labelled \"Delete\". With `change_apitoken`, a user can rename a token they may manage (POST `name`, then a redirect). Edit and revoke views of a token the user may not manage return 404. A POST to the revoke view sets `revoked_at`, keeps the row and logs `wagtail.apitoken.revoke`.\n14. **A14** Existing v3, snippets and redirects behaviour stays the same, with tests authenticating by token instead of session.\n15. **A15** A docs page describes token authentication and the setting.\n\nImages and attachments:\nNone.",
+	"model": "claude-sonnet-5-5",
+	"assessment": {
+		"risk": {
+			"score": 5,
+			"reason": "Adds credential storage, hashing bound to SECRET_KEY and authentication for every v3 endpoint (dropping session auth), plus permission-scoped admin views where a mistake could allow privilege escalation via tokens for superusers."
+		},
+		"clarity": {
+			"score": 4,
+			"reason": "The interface contract and acceptance criteria A1-A15 are detailed, but the hash algorithm, checksum scheme, default interval, and how existing v3 endpoints/tests are marked public or protected are left open."
+		},
+		"sensitive": ["auth", "personal_data"],
+		"packages": [
+			{
+				"id": "token-model",
+				"name": "APIToken model, token format, hashing and migration",
+				"area": "backend",
+				"complexity": 4,
+				"reason": "A1, A2, A4: needs generate/validate with checksum, SECRET_KEY/SECRET_KEY_FALLBACKS-bound hashing, revoke, and a wagtailcore migration with new permissions.",
+				"dependsOn": [],
+				"files": 5,
+				"paths": [
+					"wagtail/models/api.py",
+					"wagtail/models/__init__.py",
+					"wagtail/migrations",
+					"wagtail/tests"
+				],
+				"humanHours": 6
+			},
+			{
+				"id": "v3-auth",
+				"name": "BearerTokenAuth, AllowAnonymous, 401 problem response, OpenAPI security and last_used_at",
+				"area": "backend",
+				"complexity": 4,
+				"reason": "A3, A3b, A5, A6, A7: replaces session auth on v3, marks public redirect reads anonymous, throttles last_used_at writes and adds the security scheme to every operation.",
+				"dependsOn": ["token-model"],
+				"files": 8,
+				"paths": [
+					"wagtail/api/v3/auth.py",
+					"wagtail/api/v3/api.py",
+					"wagtail/api/v3/errors.py",
+					"wagtail/api/v3/routers",
+					"wagtail/api/v3/tests"
+				],
+				"humanHours": 10
+			},
+			{
+				"id": "mgmt-command",
+				"name": "api_tokens management command",
+				"area": "backend",
+				"complexity": 2,
+				"reason": "A8, A9: create/list/revoke subcommands with JSON output, prefix matching and CommandError cases.",
+				"dependsOn": ["token-model"],
+				"files": 3,
+				"paths": ["wagtail/management/commands", "wagtail/tests"],
+				"humanHours": 4
+			},
+			{
+				"id": "audit-log",
+				"name": "Audit log actions for token create and revoke",
+				"area": "backend",
+				"complexity": 2,
+				"reason": "Log actions wagtail.apitoken.create and wagtail.apitoken.revoke are required for the admin and the command.",
+				"dependsOn": ["token-model"],
+				"files": 3,
+				"paths": [
+					"wagtail/models/audit_log.py",
+					"wagtail/wagtail_hooks.py",
+					"wagtail/tests"
+				],
+				"humanHours": 2
+			},
+			{
+				"id": "admin-views",
+				"name": "Admin token management views under wagtail.users",
+				"area": "backend",
+				"complexity": 4,
+				"reason": "A10-A13: index with filters, add/edit/revoke views, permission-scoped querysets (own, non-superuser, all), owner validation, 404s and menu/URL registration.",
+				"dependsOn": ["token-model", "audit-log"],
+				"files": 12,
+				"paths": [
+					"wagtail/users/views",
+					"wagtail/users/urls",
+					"wagtail/users/forms.py",
+					"wagtail/users/templates",
+					"wagtail/users/tests"
+				],
+				"humanHours": 16
+			},
+			{
+				"id": "test-migration",
+				"name": "Switch existing v3, snippets and redirects tests to token auth",
+				"area": "backend",
+				"complexity": 3,
+				"reason": "A14: existing tests that log in by session must authenticate by token while behaviour stays the same.",
+				"dependsOn": ["v3-auth"],
+				"files": 10,
+				"paths": [
+					"wagtail/api/v3/tests",
+					"wagtail/snippets/tests",
+					"wagtail/contrib/redirects/tests"
+				],
+				"humanHours": 6
+			},
+			{
+				"id": "docs",
+				"name": "Docs for token authentication and setting",
+				"area": "infra",
+				"complexity": 1,
+				"reason": "A15: a docs page describing bearer token auth and WAGTAILAPI_TOKEN_LAST_USED_INTERVAL, plus release notes.",
+				"dependsOn": [],
+				"files": 3,
+				"paths": ["docs"],
+				"humanHours": 2
+			}
+		]
+	}
+}
