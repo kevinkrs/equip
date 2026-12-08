@@ -14,7 +14,7 @@ import {
 import { benchRun, prepare, RUN_TIMEOUT, RUNS_DIR } from "./run";
 import { must, sh, yieldToSignals } from "./sh";
 import {
-	actualImage,
+	EPICS_DIR,
 	filesOf,
 	type GoldRow,
 	goldCheck,
@@ -27,6 +27,7 @@ import {
 	TASKS_DIR,
 	type Task,
 	TaskSchema,
+	taskImage,
 	VITEST_REPORT,
 } from "./task";
 import { benchTokens } from "./tokens";
@@ -214,7 +215,7 @@ const importActual = async (pr: string) => {
 		fail_to_pass: ["pending"],
 		pass_to_pass: [],
 		test_cmd: `cd packages/${pkg} && ${ACTUAL_TEST_ENV[pkg]}yarn vitest run --reporter=json --outputFile=${VITEST_REPORT} ${files.join(" ")}; cat ${VITEST_REPORT}`,
-		image: actualImage(meta.base.sha),
+		image: taskImage("actual", meta.base.sha),
 		scored: true,
 	};
 	ensureImage(draft);
@@ -252,7 +253,7 @@ const args = (() => {
 const [command, ...rest] = args?.positionals ?? [];
 const list = (v?: string) => v?.split(",").filter(Boolean);
 const pickTasks = (want?: string[]) => {
-	const all = loadTasks();
+	const all = want ? [...loadTasks(), ...loadTasks(EPICS_DIR)] : loadTasks();
 	const unknown = want?.filter((id) => !all.some((t) => t.id === id)) ?? [];
 	if (unknown.length) throw new Error(`Unknown tasks: ${unknown.join(", ")}`);
 	return all.filter((t) => !want || want.includes(t.id));

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { docker, must } from "./sh";
-import { DOCKERFILE, type Task } from "./task";
+import { dockerfileOf, type Task } from "./task";
 
 /** Resource caps for every bench container. */
 export const LIMITS = ["--memory", "4g", "--pids-limit", "1024"];
@@ -13,7 +13,7 @@ const AGENT_DOCKERFILE = fileURLToPath(
 export const platform = (t: Task) =>
 	t.source === "swe-rebench" ? ["--platform", "linux/amd64"] : [];
 
-/** Builds the Actual image or pulls the SWE-rebench one, unless it is already local. */
+/** Builds the Actual or wagtail image or pulls the SWE-rebench one, unless it is already local. */
 export const ensureImage = (t: Task) => {
 	if (!docker(["image", "inspect", t.image]).code) return;
 	console.error(`${t.id}: getting image ${t.image}`);
@@ -31,7 +31,7 @@ export const ensureImage = (t: Task) => {
 				`BASE_COMMIT=${t.base_commit}`,
 				"-",
 			],
-			readFileSync(DOCKERFILE, "utf8"),
+			readFileSync(dockerfileOf(t.source), "utf8"),
 		);
 };
 

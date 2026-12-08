@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-	actualImage,
+	EPICS_DIR,
 	goldCheck,
 	goldTable,
 	isExcluded,
@@ -16,6 +16,7 @@ import {
 	selectTests,
 	splitPatch,
 	TaskSchema,
+	taskImage,
 } from "./task";
 
 const task = {
@@ -357,8 +358,42 @@ test("every committed manifest parses, and no Actual task is a ticket-ladder PR"
 test("every manifest pins its image: Actual by base commit and Dockerfile hash, SWE-rebench by digest", () => {
 	for (const t of loadTasks())
 		if (t.source === "actual")
-			assert.strictEqual(t.image, actualImage(t.base_commit), t.id);
+			assert.strictEqual(t.image, taskImage("actual", t.base_commit), t.id);
 		else assert.match(t.image, /@sha256:[0-9a-f]{64}$/, t.id);
+});
+
+test("every epic manifest parses, pins its built image and stays out of the default task list", () => {
+	const epics = loadTasks(EPICS_DIR);
+	assert.deepStrictEqual(
+		epics.map((t) => t.id),
+		["wagtail-14477"],
+	);
+	for (const t of epics) {
+		if (t.source === "swe-rebench") assert.fail(t.id);
+		assert.strictEqual(t.image, taskImage(t.source, t.base_commit), t.id);
+	}
+	assert.ok(!loadTasks().some((t) => t.id === "wagtail-14477"));
+});
+
+test("Django's verbose runner gives dotted ids; a docstring line, skips and import failures are read", () => {
+	const log = [
+		"Found 5 test(s).",
+		"test_a (pkg.tests.test_x.TestX.test_a) ... ok",
+		"test_b (pkg.tests.test_x.TestX.test_b)",
+		"The docstring's first line ... FAIL",
+		"test_c (pkg.tests.test_x.TestX.test_c) ... skipped 'no db'",
+		"test_d (pkg.tests.test_x.TestX.test_d) ... expected failure",
+		"pkg.tests.test_y (unittest.loader._FailedTest.pkg.tests.test_y) ... ERROR",
+		"======================================================================",
+		"FAIL: test_b (pkg.tests.test_x.TestX.test_b)",
+	].join("\n");
+	assert.deepStrictEqual(parseResults("wagtail", log), [
+		{ name: "pkg.tests.test_x.TestX.test_a", passed: true },
+		{ name: "pkg.tests.test_x.TestX.test_b", passed: false },
+		{ name: "pkg.tests.test_x.TestX.test_c", passed: false },
+		{ name: "pkg.tests.test_x.TestX.test_d", passed: true },
+		{ name: "pkg.tests.test_y", passed: false },
+	]);
 });
 
 test("a pytest junit report (xunit1) gives node ids and outcomes; xfail passes, a failure, error or skip does not", () => {
