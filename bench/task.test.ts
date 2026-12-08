@@ -366,7 +366,7 @@ test("every epic manifest parses, pins its built image and stays out of the defa
 	const epics = loadTasks(EPICS_DIR);
 	assert.deepStrictEqual(
 		epics.map((t) => t.id),
-		["wagtail-14477"],
+		["actual-8878", "wagtail-14477"],
 	);
 	for (const t of epics) {
 		if (t.source === "swe-rebench") assert.fail(t.id);
