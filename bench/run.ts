@@ -324,6 +324,7 @@ const stageDir = () => {
 };
 
 const JUNIT_REPORT = "/tmp/bench-junit.xml";
+const DJANGO_REPORT = "/tmp/bench-django.log";
 // Per source: where the test report lands, how to ask for it, and how to read it.
 const REPORTS = {
 	actual: {
@@ -336,6 +337,12 @@ const REPORTS = {
 		cmd: (t: Task) =>
 			`${t.test_cmd} -o junit_family=xunit1 --junitxml=${JUNIT_REPORT}`,
 		parse: parseJunit,
+	},
+	// Django's runner writes its per-test lines to stderr.
+	wagtail: {
+		path: DJANGO_REPORT,
+		cmd: (t: Task) => `${t.test_cmd} 2> ${DJANGO_REPORT}`,
+		parse: (text: string) => parseResults("wagtail", text),
 	},
 };
 

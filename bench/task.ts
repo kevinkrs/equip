@@ -7,7 +7,7 @@ import { z } from "zod";
 export const TaskSchema = z
 	.object({
 		id: z.string().regex(/^[a-zA-Z0-9_.-]+$/),
-		source: z.enum(["actual", "swe-rebench"]),
+		source: z.enum(["actual", "swe-rebench", "wagtail"]),
 		repo: z.string(),
 		base_commit: z.string(),
 		problem_statement: z.string(),
@@ -28,16 +28,21 @@ export const TaskSchema = z
 export type Task = z.infer<typeof TaskSchema>;
 
 export const TASKS_DIR = fileURLToPath(new URL("tasks/", import.meta.url));
+// Epic tasks run only when named, never in a run over the whole bench.
+export const EPICS_DIR = fileURLToPath(new URL("epics/", import.meta.url));
 // Where an Actual test_cmd has vitest write its JSON report.
 export const VITEST_REPORT = "/tmp/vitest.json";
-export const DOCKERFILE = fileURLToPath(
-	new URL("images/actual/Dockerfile", import.meta.url),
-);
+/** A source whose image is built here; SWE-rebench images are pulled instead. */
+type Built = Exclude<Task["source"], "swe-rebench">;
 
-/** The Actual image tag: base commit plus Dockerfile hash, so a Dockerfile edit can't reuse a stale image. */
-export const actualImage = (baseCommit: string) =>
-	`orca-bench/actual:${baseCommit.slice(0, 12)}-${createHash("sha256")
-		.update(readFileSync(DOCKERFILE))
+/** The Dockerfile that builds a task image. */
+export const dockerfileOf = (source: Built) =>
+	fileURLToPath(new URL(`images/${source}/Dockerfile`, import.meta.url));
+
+/** A built task image's tag: base commit plus Dockerfile hash, so a Dockerfile edit can't reuse a stale image. */
+export const taskImage = (source: Built, baseCommit: string) =>
+	`orca-bench/${source}:${baseCommit.slice(0, 12)}-${createHash("sha256")
+		.update(readFileSync(dockerfileOf(source)))
 		.digest("hex")
 		.slice(0, 12)}`;
 const EXCLUDED = "excluded.json";
@@ -204,11 +209,22 @@ export const goldTable = (rows: GoldRow[]) => {
 
 export type TestResult = { name: string; passed: boolean };
 
-/** Reads per-test outcomes from a test_cmd log: pytest -rA summary lines, or Actual's vitest JSON report. */
+/** Reads per-test outcomes from a test_cmd log: pytest -rA summary lines, Django's verbose runner, or Actual's vitest JSON report. */
 export const parseResults = (
 	source: Task["source"],
 	log: string,
 ): TestResult[] => {
+	if (source === "wagtail")
+		// Django's runner at verbosity 2: "name (module.Class.name)", an optional docstring line, " ... status".
+		// A module that fails to import reports as unittest.loader._FailedTest.<module>.
+		return [
+			...log.matchAll(
+				/^[\w.]+ \(([\w.]+)\)\n?(?:.*?) \.\.\. (ok|FAIL|ERROR|skipped|expected failure|unexpected success)/gm,
+			),
+		].map(([, id, status]) => ({
+			name: (id as string).replace(/^unittest\.loader\._FailedTest\./, ""),
+			passed: status === "ok" || status === "expected failure",
+		}));
 	if (source === "swe-rebench")
 		// Same rule as SWE-bench's parse_log_pytest: "<STATUS> <name>" lines.
 		return [
