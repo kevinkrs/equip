@@ -32,32 +32,24 @@ test("the scripted user answers a closing question by its kind, and ends the run
 	assert.equal(heavyReply("Tabs or spaces?"), REPLIES.other);
 });
 
-test("a run of several rounds sums cost, turns and tokens, and keeps the last round's session", () => {
+test("a run of several rounds takes the last round's session totals, which the CLI already sums on resume", () => {
 	const m = mergeResults([
+		{ session_id: "a", total_cost_usd: 0.2, num_turns: 8 },
 		{
 			session_id: "a",
-			total_cost_usd: 1.5,
-			num_turns: 3,
-			modelUsage: { opus: { inputTokens: 10, outputTokens: 1 } },
+			subtype: "success",
+			total_cost_usd: 2.6,
+			num_turns: 97,
+			modelUsage: { opus: { outputTokens: 36856 } },
 		},
 		undefined,
-		{
-			session_id: "b",
-			subtype: "success",
-			total_cost_usd: 0.5,
-			num_turns: 2,
-			modelUsage: { opus: { inputTokens: 5 }, sonnet: { outputTokens: 7 } },
-		},
 	]);
-	assert.equal(m?.session_id, "b");
-	assert.equal(m?.total_cost_usd, 2);
-	assert.equal(m?.num_turns, 5);
-	assert.deepEqual(m?.modelUsage?.opus, {
-		inputTokens: 15,
-		outputTokens: 1,
-		cacheReadInputTokens: 0,
-		cacheCreationInputTokens: 0,
-	});
+	assert.equal(m?.total_cost_usd, 2.6);
+	assert.equal(m?.num_turns, 97);
+	assert.equal(m?.modelUsage?.opus?.outputTokens, 36856);
+	assert.equal(m?.is_error, true);
+	assert.equal(m?.subtype, "error_during_execution");
+	assert.equal(mergeResults([m, { total_cost_usd: 3 }])?.is_error, undefined);
 	assert.equal(mergeResults([undefined]), undefined);
 });
 
