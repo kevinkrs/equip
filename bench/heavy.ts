@@ -116,28 +116,12 @@ export function heavyReply(text: string | undefined): string | undefined {
 	return REPLIES.other;
 }
 
-const USAGE = [
-	"inputTokens",
-	"outputTokens",
-	"cacheReadInputTokens",
-	"cacheCreationInputTokens",
-] as const;
-
-/** One result for a run of several -p rounds: the last round's fields, with cost, turns and tokens summed. */
+/** One result for a run of several -p rounds. On --resume the CLI reports cost, turns and modelUsage
+ * for the whole session so far, so the last round that returned a result already holds the totals. */
 export function mergeResults(rs: (Result | undefined)[]): Result | undefined {
-	const ok = rs.filter((r): r is Result => !!r);
-	if (!ok.length) return undefined;
-	const modelUsage: NonNullable<Result["modelUsage"]> = {};
-	for (const r of ok)
-		for (const [model, u] of Object.entries(r.modelUsage ?? {})) {
-			modelUsage[model] ??= {};
-			const t = modelUsage[model];
-			for (const k of USAGE) t[k] = (t[k] ?? 0) + (u[k] ?? 0);
-		}
-	return {
-		...(ok.at(-1) as Result),
-		total_cost_usd: ok.reduce((s, r) => s + (r.total_cost_usd ?? 0), 0),
-		num_turns: ok.reduce((s, r) => s + (r.num_turns ?? 0), 0),
-		modelUsage,
-	};
+	const last = rs.filter((r): r is Result => !!r).at(-1);
+	// A last round killed before its JSON leaves an earlier round's totals: mark them as not final.
+	return last && !rs.at(-1)
+		? { ...last, is_error: true, subtype: "error_during_execution" }
+		: last;
 }
