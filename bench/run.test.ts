@@ -191,6 +191,8 @@ test("arms pin their models, and only B appends a prompt", () => {
 			"D-tier": "orca",
 			"D-triage": "orca",
 			E: "claude-opus-5-5",
+			P: "claude-opus-5-5",
+			H: "claude-opus-5-5",
 		},
 	);
 	const b = planArm({ ...run, arm: "B" });
@@ -223,6 +225,17 @@ test("arm E is an Opus lead running /orca with the plugin, the Agent tool, a spe
 		),
 		/\n5\. Show the user the plan's `summary`/,
 	);
+});
+
+test("arm P is plain Opus on the ticket alone: the Agent tool and arm E's spend cap, no plugin, no prompt", () => {
+	const p = planArm({ ...run, arm: "P" });
+	const e = planArm({ ...run, arm: "E" });
+	const at = (q: typeof p, flag: string) => q.argv[q.argv.indexOf(flag) + 1];
+	for (const flag of ["--model", "--tools", "--max-budget-usd", "--max-turns"])
+		assert.equal(at(p, flag), at(e, flag), flag);
+	assert.ok(!p.argv.includes("--plugin-dir"));
+	assert.ok(!p.argv.includes("--append-system-prompt-file"));
+	assert.equal(p.stdin, task.problem_statement);
 });
 
 test("arm E is refused for a task without a fixed triage, and both epics have one orca plan accepts", () => {
