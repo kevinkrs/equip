@@ -23,6 +23,18 @@ import {
 	WRITE,
 } from "#/executor/claude-code";
 import { collectorUsage } from "./cost";
+import {
+	HEAVY_DIR,
+	HEAVY_HOME,
+	heavyPlugins,
+	heavyReply,
+	heavySetup,
+	MAX_REPLIES,
+	mergeResults,
+	REPLIES,
+	STUBS,
+	treeHash,
+} from "./heavy";
 import { agentImage, type Image, LIMITS, platform } from "./image";
 import { credentialEnv, NETWORK, PROXY, taskEnv, withSandbox } from "./sandbox";
 import { docker, must, yieldToSignals } from "./sh";
@@ -49,6 +61,10 @@ export const ARMS: Record<
 		appendPrompt: boolean;
 		orca?: { tierOnly: boolean; triageOnly?: boolean };
 		equip?: true;
+		// Plain Claude Code has the Agent tool; these arms keep it, with a spend cap per run.
+		agents?: { budgetUsd: number };
+		// Arm H: the developer's own configuration from HEAVY_DIR, and scripted replies.
+		heavy?: true;
 	}
 > = {
 	A: { model: "claude-sonnet-5-5", appendPrompt: false },
@@ -62,7 +78,23 @@ export const ARMS: Record<
 		appendPrompt: false,
 		orca: { tierOnly: false, triageOnly: true },
 	},
-	E: { model: "claude-opus-5-5", appendPrompt: false, equip: true },
+	E: {
+		model: "claude-opus-5-5",
+		appendPrompt: false,
+		equip: true,
+		agents: { budgetUsd: 12 },
+	},
+	P: {
+		model: "claude-opus-5-5",
+		appendPrompt: false,
+		agents: { budgetUsd: 12 },
+	},
+	H: {
+		model: "claude-opus-5-5",
+		appendPrompt: false,
+		agents: { budgetUsd: 12 },
+		heavy: true,
+	},
 };
 // bench marker's one call: Haiku, cheapest, since it only has to repeat a line of its prompt.
 export const MARKER_MODEL = "claude-haiku-5-5";
@@ -80,7 +112,6 @@ const ORCA_BIN = `${IN}/bin/orca`;
 const ORCA_DIR = `${IN}/orca`;
 // Arm E: the lead's spend cap, subagents included, and its fixed triage per task: the assessment
 // a session triage wrote, which `orca plan` turns into the setup.
-const EQUIP_BUDGET_USD = 12;
 export const TRIAGE_DIR = fileURLToPath(
 	new URL("epics/triage", import.meta.url),
 );
@@ -199,26 +230,37 @@ export function planArm(o: {
 	runId: string;
 	cwd: string;
 	marker?: string;
+	heavyPlugins?: string[];
 }) {
 	const arm = ARMS[o.arm];
 	const plain = o.marker === undefined;
 	const equip = plain && !!arm.equip;
+	const heavy = plain && !!arm.heavy;
 	const p = planWorker({
 		stage: "bench",
 		agent: `arm-${o.arm.toLowerCase()}`,
 		model: plain ? arm.model : MARKER_MODEL,
-		tools: !plain ? [] : equip ? [...WRITE, "Agent"] : WRITE,
+		tools: !plain
+			? []
+			: heavy
+				? [...WRITE, "Agent", "Skill"]
+				: arm.agents
+					? [...WRITE, "Agent"]
+					: WRITE,
 		maxTurns: plain ? MAX_TURNS : 1,
 		prompt:
 			o.marker ??
 			(arm.appendPrompt ? o.armPrompt : equip ? EQUIP_PROMPT : null),
 		task: equip
 			? `/orca:orca ${o.task.problem_statement}`
-			: o.task.problem_statement,
+			: heavy
+				? `${o.task.problem_statement}\n\nLet's go`
+				: o.task.problem_statement,
 		cwd: o.cwd,
 		runDir: IN,
 		// A fresh container per run, so this config dir is fresh too.
-		configDir: "/home/agent/claude-config",
+		// The heavy arm's configuration reads ~/.claude paths.
+		configDir: heavy ? `${HEAVY_HOME}/.claude` : "/home/agent/claude-config",
 		attributes: {
 			"bench.run_id": o.runId,
 			"bench.arm": o.arm,
@@ -226,13 +268,15 @@ export function planArm(o: {
 			"bench.rep": String(o.rep),
 		},
 	});
-	if (equip)
-		p.argv.push(
-			"--plugin-dir",
-			`${IN}/plugin`,
-			"--max-budget-usd",
-			String(EQUIP_BUDGET_USD),
-		);
+	if (equip) p.argv.push("--plugin-dir", `${IN}/plugin`);
+	if (heavy) {
+		// The developer's user settings: CLAUDE.md and skills. Project settings stay off, as in every arm.
+		p.argv[p.argv.indexOf("--setting-sources=")] = "--setting-sources=user";
+		for (const name of o.heavyPlugins ?? [])
+			p.argv.push("--plugin-dir", `${IN}/heavy/plugins/${name}`);
+	}
+	if (plain && arm.agents)
+		p.argv.push("--max-budget-usd", String(arm.agents.budgetUsd));
 	return p;
 }
 
@@ -509,6 +553,8 @@ type RunOptions = {
 	orcaBin?: string;
 	setup?: string;
 	dotenv?: string;
+	// Arm H: the frozen configuration snapshot.
+	heavy?: { sha256: string; plugins: string[] };
 };
 
 // SWE-rebench images are amd64; Actual's are built for the host.
@@ -834,6 +880,7 @@ export async function runOne(
 		runId: o.runId,
 		cwd: img.cwd,
 		marker: o.marker,
+		heavyPlugins: o.heavy?.plugins,
 	});
 	const stage = stageDir();
 	for (const [path, text] of Object.entries(p.files)) {
@@ -857,11 +904,24 @@ export async function runOne(
 		cpSync(PLUGIN_DIR, join(stage, "plugin"), { recursive: true });
 		copyFileSync(triage, join(stage, "triage.json"));
 	}
+	const heavy = ARMS[arm].heavy && o.marker === undefined;
+	if (heavy) {
+		if (!o.heavy) throw new Error(`arm ${arm} has no configuration snapshot`);
+		cpSync(HEAVY_DIR, join(stage, "heavy"), { recursive: true });
+		mkdirSync(join(stage, "bin"), { recursive: true });
+		for (const [file, text] of Object.entries(STUBS)) {
+			writeFileSync(join(stage, "bin", file), text);
+			chmodSync(join(stage, "bin", file), 0o755);
+		}
+	}
 	const env = { ...taskEnv(), ...p.env };
-	// The skill runs orca from PATH.
-	const argv = equip
-		? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", bin, ...p.argv]
-		: [bin, ...p.argv];
+	// The skill runs orca from PATH; the heavy arm's stubs come first on it too.
+	const wrap = (a: string[]) =>
+		equip || heavy
+			? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", bin, ...a]
+			: [bin, ...a];
+	const argv = wrap(p.argv);
+	const replies: { reply: string; cost_usd?: number }[] = [];
 	const name = `orca-bench-run-${randomBytes(4).toString("hex")}`;
 	let credential_seen = false;
 	const clean = (text: string) => {
@@ -874,6 +934,8 @@ export async function runOne(
 	let stdout: string;
 	let patch = "";
 	let patchError: string | undefined;
+	let patchFrom: string | undefined;
+	let patchCandidates: { from: string; bytes: number }[] = [];
 	try {
 		must([
 			"docker",
@@ -891,37 +953,110 @@ export async function runOne(
 			"infinity",
 		]);
 		must(["docker", "cp", stage, `${name}:${IN}`]);
-		const start = performance.now();
-		// The credential goes in as -e NAME: its value is only in the docker CLI's env.
-		const r = docker(
-			[
+		if (heavy)
+			must([
+				"docker",
 				"exec",
-				"-i",
 				"-u",
 				"agent",
-				"-w",
-				p.cwd,
-				...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
-				...Object.keys(o.credential).flatMap((k) => ["-e", k]),
 				name,
-				"timeout",
-				"-k",
-				"10",
-				String(o.timeout),
-				...argv,
-			],
-			p.stdin,
-			o.credential,
-			o.timeout + 30,
-		);
+				"sh",
+				"-c",
+				heavySetup(IN, p.env.CLAUDE_CONFIG_DIR),
+			]);
+		const start = performance.now();
+		// The credential goes in as -e NAME: its value is only in the docker CLI's env.
+		const round = (a: string[], stdin: string, seconds: number) =>
+			docker(
+				[
+					"exec",
+					"-i",
+					"-u",
+					"agent",
+					"-w",
+					p.cwd,
+					...Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
+					...Object.keys(o.credential).flatMap((k) => ["-e", k]),
+					name,
+					"timeout",
+					"-k",
+					"10",
+					String(seconds),
+					...a,
+				],
+				stdin,
+				o.credential,
+				seconds + 30,
+			);
+		// The repo's files, refs, HEAD and worktrees: unchanged means the lead did nothing yet.
+		const repoState = () =>
+			docker(
+				[
+					"exec",
+					"-u",
+					"agent",
+					"-w",
+					p.cwd,
+					name,
+					"sh",
+					"-c",
+					"git status --porcelain --untracked-files=all; git for-each-ref; git rev-parse HEAD; git worktree list",
+				],
+				undefined,
+				undefined,
+				60,
+			).out;
+		const initialState = heavy ? repoState() : "";
+		let r = round(argv, p.stdin, o.timeout);
 		// Ctrl-C reaches docker too, which may exit 0. Yield first, so a pending SIGINT runs
 		// withSandbox's handler (teardown, exit 130) before any diff, grading or row.
 		await yieldToSignals();
+		const outs = [r.out];
+		const errs = [r.err];
+		// Arm H: a lead that ends on a question gets the scripted reply, in the same session, within
+		// what is left of the spend cap (resumed rounds don't count toward --max-budget-usd) and time.
+		while (heavy && replies.length < MAX_REPLIES) {
+			const last = parseResult(r.out);
+			// A lead that stops before changing or committing anything is waiting, however it asked.
+			const reply =
+				r.code === 0
+					? (heavyReply(last?.result) ??
+						(repoState() === initialState ? REPLIES.other : undefined))
+					: undefined;
+			const sofar = mergeResults(outs.map((out) => parseResult(out)));
+			const left =
+				(ARMS[arm].agents?.budgetUsd ?? 0) - (sofar?.total_cost_usd ?? 0);
+			const turns = MAX_TURNS - (sofar?.num_turns ?? 0);
+			const seconds = Math.floor(
+				o.timeout - (performance.now() - start) / 1000,
+			);
+			// One lead turn can start subagents, so a round needs room for more than one turn's spend.
+			if (!reply || !last?.session_id || left < 2 || turns < 1 || seconds < 60)
+				break;
+			replies.push({ reply, cost_usd: last.total_cost_usd });
+			const next = [...p.argv, "--resume", last.session_id];
+			next[next.indexOf("--max-budget-usd") + 1] = left.toFixed(2);
+			next[next.indexOf("--max-turns") + 1] = String(turns);
+			r = round(wrap(next), reply, seconds);
+			await yieldToSignals();
+			outs.push(r.out);
+			errs.push(r.err);
+		}
 		wall_seconds = (performance.now() - start) / 1000;
 		exit_code = r.code;
-		stdout = clean(r.out);
+		stdout = clean(
+			heavy
+				? (JSON.stringify(mergeResults(outs.map((out) => parseResult(out)))) ??
+						r.out)
+				: r.out,
+		);
 		writeFileSync(join(dir, "result.json"), stdout);
-		writeFileSync(join(dir, "claude.stderr.log"), clean(r.err));
+		if (heavy)
+			writeFileSync(
+				join(dir, "rounds.json"),
+				clean(JSON.stringify({ replies, results: outs }, null, 2)),
+			);
+		writeFileSync(join(dir, "claude.stderr.log"), clean(errs.join("\n")));
 		if (o.marker !== undefined) return stdout;
 		// The repo is the agent's: no fsmonitor or hook it set may run.
 		const git = (args: string[]) =>
@@ -944,20 +1079,54 @@ export async function runOne(
 				undefined,
 				60,
 			);
-		const taken = takePatch(
+		const copyOut = (inside: string, to: string) =>
+			must(["docker", "cp", `${name}:${inside}`, to]);
+		// The heavy configuration may finish in a git worktree. Each worktree is left out of the
+		// checkout's patch (it would show as a gitlink), and the largest patch is the run's.
+		const trees = heavy
+			? git(["worktree", "list", "--porcelain"])
+					.out.split("\n")
+					.filter((l) => l.startsWith("worktree "))
+					.map((l) => l.slice(9))
+					.filter((w) => w !== p.cwd)
+			: [];
+		let taken: ReturnType<typeof takePatch> & { from?: string } = takePatch(
 			git,
-			(inside, to) => must(["docker", "cp", `${name}:${inside}`, to]),
+			copyOut,
 			dir,
 			t.base_commit,
-			equip ? [".orca"] : [],
+			equip
+				? [".orca"]
+				: heavy
+					? [
+							".claude",
+							...trees
+								.filter((w) => w.startsWith(`${p.cwd}/`))
+								.map((w) => relative(p.cwd, w)),
+						]
+					: [],
 		);
+		patchCandidates = [{ from: p.cwd, bytes: taken.patch?.length ?? 0 }];
+		for (const path of trees) {
+			const other = takePatch(
+				(a) => git(["-C", path, ...a]),
+				copyOut,
+				dir,
+				t.base_commit,
+				[".claude"],
+			);
+			patchCandidates.push({ from: path, bytes: other.patch?.length ?? 0 });
+			if ((other.patch?.length ?? 0) > (taken.patch?.length ?? 0))
+				taken = { ...other, from: path };
+		}
 		patchError = taken.error;
+		patchFrom = taken.from;
 		patch = clean(taken.patch ?? "");
 		// The lead's and its subagents' transcripts: the proof that the skill and its agents ran.
-		if (equip) {
+		if (equip || heavy) {
 			docker([
 				"cp",
-				`${name}:/home/agent/claude-config/projects`,
+				`${name}:${p.env.CLAUDE_CONFIG_DIR}/projects`,
 				join(dir, "transcripts"),
 			]);
 			credential_seen =
@@ -1003,7 +1172,17 @@ export async function runOne(
 				equip: equip
 					? {
 							triage_sha256: sha256(readFileSync(triage)),
-							budget_usd: EQUIP_BUDGET_USD,
+							budget_usd: ARMS[arm].agents?.budgetUsd,
+						}
+					: null,
+				heavy: heavy
+					? {
+							config_sha256: o.heavy?.sha256,
+							plugins: o.heavy?.plugins,
+							budget_usd: ARMS[arm].agents?.budgetUsd,
+							replies,
+							patch_from: patchFrom,
+							patch_candidates: patchCandidates,
 						}
 					: null,
 				credential_env: Object.keys(o.credential),
@@ -1100,6 +1279,19 @@ export function prepare(o: RunRequest) {
 		throw new Error(
 			`arm E has no fixed triage for ${missing.map((t) => t.id).join(", ")} in ${TRIAGE_DIR}`,
 		);
+	let heavy: RunOptions["heavy"];
+	if (arms.some((a) => ARMS[a].heavy)) {
+		if (!existsSync(join(HEAVY_DIR, "CLAUDE.md")))
+			throw new Error(`arm H needs its configuration snapshot in ${HEAVY_DIR}`);
+		heavy = {
+			sha256: treeHash(HEAVY_DIR),
+			plugins: heavyPlugins(HEAVY_DIR),
+		};
+		if (!heavy.plugins.length)
+			throw new Error(
+				`arm H's snapshot has no plugins in ${HEAVY_DIR}/plugins`,
+			);
+	}
 	const orca = arms.some((a) => ARMS[a].orca);
 	if (orca && o.setup && !existsSync(o.setup))
 		throw new Error(`${o.setup} does not exist`);
@@ -1118,12 +1310,12 @@ export function prepare(o: RunRequest) {
 	const notice = !name
 		? "bench run: no credential, --claude-bin is a dry run"
 		: `bench run: ${name} from BENCH_CREDENTIAL (an exported BENCH_CREDENTIAL beats .env.bench)${name === "ANTHROPIC_API_KEY" ? "; an API key bills per token" : ""}`;
-	return { arms, armFile, credential, notice };
+	return { arms, armFile, credential, notice, heavy };
 }
 
 /** bench run: every task × arm × rep inside one sandbox. Returns the run dir. */
 export async function benchRun(o: RunRequest) {
-	const { arms, armFile, credential, notice } = prepare(o);
+	const { arms, armFile, credential, notice, heavy } = prepare(o);
 	console.error(notice);
 	const runId = new Date().toISOString().replace(/[:.]/g, "-");
 	const runDir = join(RUNS_DIR, runId);
@@ -1157,6 +1349,7 @@ export async function benchRun(o: RunRequest) {
 					orcaBin: orcaBins?.get(orcaArch(t)),
 					setup: o.setup,
 					dotenv: o.dotenv,
+					heavy,
 				});
 			} catch (e) {
 				// One broken run must not cost the rest of the matrix.
