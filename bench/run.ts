@@ -103,9 +103,9 @@ export const MAX_TURNS = 100;
 export const RUN_TIMEOUT = 1800;
 export const RUNS_DIR = ".bench/runs";
 // In the run container: the settings and prompt files, and a fake claude when one is given.
-const IN = "/bench";
+export const IN = "/bench";
 const GRADE_TIMEOUT = 600;
-const sha256 = (data: string | Buffer) =>
+export const sha256 = (data: string | Buffer) =>
 	createHash("sha256").update(data).digest("hex");
 // Arm D in the container: the orca binary and a fake claude in bin/, setup and run records in orca/.
 const ORCA_BIN = `${IN}/bin/orca`;
@@ -395,10 +395,27 @@ const stageDir = () => {
 	return d;
 };
 
+/** A stage dir holding a plan's files at their paths under IN, and the fake claude when one is given; bin is the claude to run. */
+export function stagePlan(
+	files: Record<string, string>,
+	claudeBin: string | null,
+) {
+	const stage = stageDir();
+	for (const [path, text] of Object.entries(files)) {
+		const f = join(stage, relative(IN, path));
+		mkdirSync(dirname(f), { recursive: true });
+		writeFileSync(f, text);
+	}
+	if (!claudeBin) return { stage, bin: "claude" };
+	copyFileSync(claudeBin, join(stage, "claude"));
+	chmodSync(join(stage, "claude"), 0o755);
+	return { stage, bin: `${IN}/claude` };
+}
+
 const JUNIT_REPORT = "/tmp/bench-junit.xml";
 const DJANGO_REPORT = "/tmp/bench-django.log";
 // Per source: where the test report lands, how to ask for it, and how to read it.
-const REPORTS = {
+export const REPORTS = {
 	actual: {
 		path: VITEST_REPORT,
 		cmd: (t: Task) => t.test_cmd,
@@ -882,18 +899,7 @@ export async function runOne(
 		marker: o.marker,
 		heavyPlugins: o.heavy?.plugins,
 	});
-	const stage = stageDir();
-	for (const [path, text] of Object.entries(p.files)) {
-		const f = join(stage, relative(IN, path));
-		mkdirSync(dirname(f), { recursive: true });
-		writeFileSync(f, text);
-	}
-	let bin = "claude";
-	if (o.claudeBin) {
-		copyFileSync(o.claudeBin, join(stage, "claude"));
-		chmodSync(join(stage, "claude"), 0o755);
-		bin = `${IN}/claude`;
-	}
+	const { stage, bin } = stagePlan(p.files, o.claudeBin);
 	const equip = ARMS[arm].equip && o.marker === undefined;
 	const triage = join(TRIAGE_DIR, `${t.id}.json`);
 	if (equip) {

@@ -32,7 +32,7 @@ test("the scripted user answers a closing question by its kind, and ends the run
 	assert.equal(heavyReply("Tabs or spaces?"), REPLIES.other);
 });
 
-test("a run of several rounds takes the last round's session totals, which the CLI already sums on resume", () => {
+test("a run of several rounds takes the last round's cost and usage, which the CLI sums on resume, and sums the per-round turns", () => {
 	const m = mergeResults([
 		{ session_id: "a", total_cost_usd: 0.2, num_turns: 8 },
 		{
@@ -45,7 +45,7 @@ test("a run of several rounds takes the last round's session totals, which the C
 		undefined,
 	]);
 	assert.equal(m?.total_cost_usd, 2.6);
-	assert.equal(m?.num_turns, 97);
+	assert.equal(m?.num_turns, 105);
 	assert.equal(m?.modelUsage?.opus?.outputTokens, 36856);
 	assert.equal(m?.is_error, true);
 	assert.equal(m?.subtype, "error_during_execution");

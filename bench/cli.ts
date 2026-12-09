@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { ensureImage, LIMITS, platform } from "./image";
+import { benchJudge } from "./judge";
 import {
 	benchMarker,
 	checkUsage,
@@ -12,6 +13,7 @@ import {
 	pilotPlan,
 } from "./pilot";
 import { benchRun, prepare, RUN_TIMEOUT, RUNS_DIR } from "./run";
+import { collectCells, goldOnly, scoreTable, testImports } from "./score";
 import { must, sh, yieldToSignals } from "./sh";
 import {
 	EPICS_DIR,
@@ -45,12 +47,17 @@ import { benchTokens } from "./tokens";
 //                                        Refuses unless the usage file (or BENCH_USAGE_FILE) reads seven_day_pct under 30.
 // bun bench marker --arm-b-file f [--usage-file f] [--force] [--claude-bin f]
 //                                        one Haiku run that must answer with a nonce appended to arm B's prompt
+// bun bench judge <run-dir>... [--claude-bin f]
+//                                        blind diff judge on the epics' runs: random labels, a sealed mapping, one
+//                                        claude -p per diff; needs BENCH_CREDENTIAL. --claude-bin swaps in a fake claude.
+// bun bench score <run-dir>...           per run: resolved, hidden-test share, F2P/P2P, and the same without gold-only tests
 // The 3 SWE-rebench manifests are rows of nebius/SWE-rebench-leaderboard, committed as-is.
 const usage =
 	"Usage: bench gold [--tasks a,b] [--timeout seconds] | bench import actual <pr> | bench sandbox-check\n" +
 	"  | bench run --arms A,B --tasks a,b [--reps n] [--timeout seconds] [--arm-b-file path] [--claude-bin path] [--setup path] | bench tokens <run-id>\n" +
 	"  | bench pilot [--tasks a,b] [--usage-file path] [--force] [--timeout seconds] [--arm-b-file path] [--claude-bin path]\n" +
-	"  | bench marker --arm-b-file path [--usage-file path] [--force] [--claude-bin path]";
+	"  | bench marker --arm-b-file path [--usage-file path] [--force] [--claude-bin path]\n" +
+	"  | bench judge <run-dir>... [--claude-bin path] | bench score <run-dir>...";
 
 // Test env per Actual package, from each package's own "test" script.
 const ACTUAL_TEST_ENV: Record<string, string> = {
@@ -362,6 +369,25 @@ try {
 		const { text, ok } = benchTokens(join(RUNS_DIR, rest[0]));
 		console.log(text);
 		if (!ok) process.exitCode = 1;
+	} else if (command === "judge" && rest.length) {
+		console.log(
+			await benchJudge({
+				runDirs: rest,
+				tasks: loadTasks(EPICS_DIR),
+				claudeBin: args?.values["claude-bin"],
+			}),
+		);
+	} else if (command === "score" && rest.length) {
+		const cells = collectCells(rest, [...loadTasks(), ...loadTasks(EPICS_DIR)]);
+		if (!cells.length) throw new Error("no runs with a model.patch found");
+		const tasks = new Map(cells.map((c) => [c.task.id, c.task]));
+		const gold = new Map(
+			[...tasks.values()].map((t) => [
+				t.id,
+				t.source === "wagtail" ? goldOnly(t, testImports(t)) : undefined,
+			]),
+		);
+		console.log(scoreTable(cells, gold));
 	} else if (command === "sandbox-check" && !rest.length) {
 		await import("./sandbox-check");
 	} else {

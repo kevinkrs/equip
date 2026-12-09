@@ -116,12 +116,21 @@ export function heavyReply(text: string | undefined): string | undefined {
 	return REPLIES.other;
 }
 
-/** One result for a run of several -p rounds. On --resume the CLI reports cost, turns and modelUsage
- * for the whole session so far, so the last round that returned a result already holds the totals. */
+/**
+ * One result for a run of several -p rounds. On --resume the CLI reports cost and modelUsage for
+ * the whole session so far, but num_turns for its own round only (measured on the arm H runs of
+ * 2026-12-09), so the last round that returned a result gives the totals and the turns are summed.
+ */
 export function mergeResults(rs: (Result | undefined)[]): Result | undefined {
-	const last = rs.filter((r): r is Result => !!r).at(-1);
+	const done = rs.filter((r): r is Result => !!r);
+	const last = done.at(-1);
+	if (!last) return undefined;
+	const merged = {
+		...last,
+		num_turns: done.reduce((n, r) => n + (r.num_turns ?? 0), 0),
+	};
 	// A last round killed before its JSON leaves an earlier round's totals: mark them as not final.
-	return last && !rs.at(-1)
-		? { ...last, is_error: true, subtype: "error_during_execution" }
-		: last;
+	return rs.at(-1)
+		? merged
+		: { ...merged, is_error: true, subtype: "error_during_execution" };
 }
