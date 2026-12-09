@@ -117,7 +117,7 @@ export const splitPatch = (diff: string, pr?: string) => {
 };
 
 /** Names whose every result passed: a teardown ERROR or a failing duplicate name counts against it. */
-const passedNames = (results: TestResult[]) => {
+export const passedNames = (results: TestResult[]) => {
 	const failed = new Set(results.filter((t) => !t.passed).map((t) => t.name));
 	return new Set(
 		results.filter((t) => t.passed && !failed.has(t.name)).map((t) => t.name),
@@ -180,6 +180,18 @@ export type GoldRow = {
 	seconds: number;
 };
 
+/** Rows as aligned columns, two spaces apart; the last column is not padded. */
+export const padTable = (rows: string[][]) => {
+	const widths = rows[0].map((_, i) =>
+		Math.max(...rows.map((r) => r[i]?.length ?? 0)),
+	);
+	return rows
+		.map((r) =>
+			r.map((v, i) => (i < r.length - 1 ? v.padEnd(widths[i]) : v)).join("  "),
+		)
+		.join("\n");
+};
+
 export const goldTable = (rows: GoldRow[]) => {
 	const cells = [
 		["task", "source", "before", "after", "seconds", "gold"],
@@ -192,17 +204,8 @@ export const goldTable = (rows: GoldRow[]) => {
 			r.before && r.after ? "pass" : "FAIL",
 		]),
 	];
-	const widths = cells[0].map((_, i) =>
-		Math.max(...cells.map((c) => c[i].length)),
-	);
 	return {
-		text: cells
-			.map((c) =>
-				c
-					.map((v, i) => (i < c.length - 1 ? v.padEnd(widths[i]) : v))
-					.join("  "),
-			)
-			.join("\n"),
+		text: padTable(cells),
 		ok: rows.every((r) => r.before && r.after),
 	};
 };
