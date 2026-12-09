@@ -921,7 +921,7 @@ export async function runOne(
 			? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", bin, ...a]
 			: [bin, ...a];
 	const argv = wrap(p.argv);
-	const replies: { reply: string; cost_usd?: number }[] = [];
+	const replies: { reply: string; cost_usd?: number; guard?: true }[] = [];
 	const name = `orca-bench-run-${randomBytes(4).toString("hex")}`;
 	let credential_seen = false;
 	const clean = (text: string) => {
@@ -989,24 +989,32 @@ export async function runOne(
 				seconds + 30,
 			);
 		// The repo's files, refs, HEAD and worktrees: unchanged means the lead did nothing yet.
-		const repoState = () =>
-			docker(
-				[
-					"exec",
-					"-u",
-					"agent",
-					"-w",
-					p.cwd,
-					name,
-					"sh",
-					"-c",
-					"git status --porcelain --untracked-files=all; git for-each-ref; git rev-parse HEAD; git worktree list",
-				],
-				undefined,
-				undefined,
-				60,
-			).out;
-		const initialState = heavy ? repoState() : "";
+		// A failed or hung check counts as changed, so it ends the loop and the record is still written.
+		const repoState = () => {
+			try {
+				const g = "git -c core.fsmonitor=false -c core.hooksPath=/dev/null";
+				const s = docker(
+					[
+						"exec",
+						"-u",
+						"agent",
+						"-w",
+						p.cwd,
+						name,
+						"sh",
+						"-c",
+						`set -e; ${g} status --porcelain --untracked-files=all; ${g} for-each-ref; ${g} rev-parse HEAD; ${g} worktree list`,
+					],
+					undefined,
+					undefined,
+					60,
+				);
+				return s.code ? undefined : s.out;
+			} catch {
+				return undefined;
+			}
+		};
+		const initialState = heavy ? repoState() : undefined;
 		let r = round(argv, p.stdin, o.timeout);
 		// Ctrl-C reaches docker too, which may exit 0. Yield first, so a pending SIGINT runs
 		// withSandbox's handler (teardown, exit 130) before any diff, grading or row.
@@ -1018,11 +1026,15 @@ export async function runOne(
 		while (heavy && replies.length < MAX_REPLIES) {
 			const last = parseResult(r.out);
 			// A lead that stops before changing or committing anything is waiting, however it asked.
-			const reply =
-				r.code === 0
-					? (heavyReply(last?.result) ??
-						(repoState() === initialState ? REPLIES.other : undefined))
-					: undefined;
+			// Once in a row only: a lead that rightly changes nothing isn't pushed into a change.
+			const asked = r.code === 0 ? heavyReply(last?.result) : undefined;
+			const guard =
+				r.code === 0 &&
+				!asked &&
+				!replies.at(-1)?.guard &&
+				initialState !== undefined &&
+				repoState() === initialState;
+			const reply = asked ?? (guard ? REPLIES.other : undefined);
 			const sofar = mergeResults(outs.map((out) => parseResult(out)));
 			const left =
 				(ARMS[arm].agents?.budgetUsd ?? 0) - (sofar?.total_cost_usd ?? 0);
@@ -1033,7 +1045,11 @@ export async function runOne(
 			// One lead turn can start subagents, so a round needs room for more than one turn's spend.
 			if (!reply || !last?.session_id || left < 2 || turns < 1 || seconds < 60)
 				break;
-			replies.push({ reply, cost_usd: last.total_cost_usd });
+			replies.push({
+				reply,
+				cost_usd: last.total_cost_usd,
+				...(guard && { guard: true }),
+			});
 			const next = [...p.argv, "--resume", last.session_id];
 			next[next.indexOf("--max-budget-usd") + 1] = left.toFixed(2);
 			next[next.indexOf("--max-turns") + 1] = String(turns);
