@@ -143,7 +143,7 @@ figcaption { margin-top: 0.85rem; font-size: 0.9375rem; color: var(--muted); }
 /* Sections */
 section { padding-block: 5rem; }
 h2 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.1; font-weight: 800; letter-spacing: -0.03em; text-wrap: balance; }
-.intro { margin: 1rem 0 0; max-width: 60ch; color: var(--muted); }
+.intro, .note { margin: 1rem 0 0; max-width: 60ch; color: var(--muted); }
 
 /* How it works: a sequence with one gate */
 .steps { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(4, 1fr); counter-reset: step; }
@@ -311,8 +311,10 @@ claude plugin install equip@equip-local</code></pre>
       </div>
       <p class="then">Then, in the repository your ticket belongs to:</p>
       <div class="code small">
-        <pre><code>/equip &lt;Asana link or ticket text&gt;</code></pre>
+        <pre><code>/equip &lt;ticket link or text&gt;</code></pre>
       </div>
+      <p class="note">Bring the ticket from Asana, or paste its text. Your session reads it with the tools it already has, such as an Asana connector; <code>/equip</code> itself connects to nothing.</p>
+      <p class="note">In the web UI (<code>/equip ui</code>), paste the ticket's text, or an Asana link once you've added an Asana token.</p>
       <p class="fine">Claude Code only, macOS or Linux, one worker per setup. <a href="https://github.com/kevinkrs/equip#requirements-and-limits">Requirements and limits →</a></p>
     </div>
   </section>
