@@ -76,7 +76,7 @@ The plugin loads in place from the clone, so after a `git pull` a new session or
 From inside the repository the ticket belongs to:
 
 ```
-/equip <Asana or GitHub issue link, or ticket text>
+/equip <ticket link or text>
 /equip ui
 ```
 
