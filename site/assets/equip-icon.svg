@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Equip icon">
+  <defs>
+    <clipPath id="tile">
+      <rect width="512" height="512" rx="116"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="#0A1226"/>
+    <!-- white chin -->
+    <path d="M512 318 C404 330 268 396 196 512 L512 512 Z" fill="#E8EEFF"/>
+    <!-- eye patch -->
+    <ellipse cx="292" cy="196" rx="104" ry="46" transform="rotate(14 292 196)" fill="#E8EEFF"/>
+  </g>
+  <!-- border in the UI line-strong colour -->
+  <rect x="5" y="5" width="502" height="502" rx="111" fill="none" stroke="#6EA8FF" stroke-opacity="0.38" stroke-width="10"/>
+</svg>
