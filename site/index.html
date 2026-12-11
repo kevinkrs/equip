@@ -196,7 +196,6 @@ h2 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.1; font-w
 .code .copy:hover { background: #16244a; }
 .then { margin: 2rem 0 0; }
 .code.small pre { font-size: 0.95rem; }
-.prompt { color: #9fb0d6; user-select: none; }
 
 /* Closing and footer */
 .closing { text-align: left; border-top: 1px solid var(--line); }
@@ -243,9 +242,9 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: c
       </a>
     </div>
     <p class="fine">Open source, Apache-2.0. A Claude Code plugin.</p>
-    <figure class="shot-fig">
+    <figure>
       <div class="shot">
-        <img src="assets/canvas.png" width="2994" height="1722" alt="The Equip UI showing one ticket's setup: the ticket node, rated 4 of 5 hard, connected to a Sonnet 5.5 worker that handles 3 packages in order.">
+        <img src="assets/canvas.png" width="2994" height="1722" alt="The Equip UI showing one ticket's setup: the ticket, rated 5 of 5 very hard, then an Opus 5.5 design stop, a Sonnet 5.5 worker on 7 packages in order, and an Opus 5.5 strong review.">
       </div>
       <figcaption>The setup for one ticket: each stage, its agent and its model tier.</figcaption>
     </figure>
@@ -265,11 +264,11 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: c
         </li>
         <li class="gate">
           <h3>You approve</h3>
-          <p>You see the setup and the rule behind each choice. Unclear tickets get their questions first; complex ones get a design for your OK.</p>
+          <p>You see the setup and the rule behind each choice. Unclear tickets get their questions first; complex ones on money or auth get a design for your OK.</p>
         </li>
         <li>
           <h3>It runs in your session</h3>
-          <p>A worker on the chosen model makes the change; reviewers check it for up to 2 rounds. Anything still open is listed.</p>
+          <p>A worker on the chosen model makes the change; on risky work, reviewers check it for up to 2 rounds. Anything still open is listed.</p>
         </li>
       </ol>
       <figure>
@@ -306,7 +305,7 @@ cd equip
 bun install &amp;&amp; bun run build &amp;&amp; bun link
 claude plugin marketplace add "$PWD"
 claude plugin install equip@equip-local</code></pre>
-        <button class="copy" type="button" data-copy="install-cmd" hidden>Copy</button>
+        <button class="copy" type="button" data-copy="install-cmd" aria-live="polite" hidden>Copy</button>
       </div>
       <p class="then">Then, in the repository your ticket belongs to:</p>
       <div class="code small">
