@@ -123,7 +123,7 @@ test("profile from a subfolder writes to the git root and notes each env overrid
 	);
 });
 
-// Run as `equip` runs after bun link: through the shebang. The test sandbox refuses any file named .env,
+// Run as the source runs directly: through its bun shebang. The test sandbox refuses any file named .env,
 // so the repo's file is .env.development, which Bun autoloads from the working directory the same way.
 test("equip ignores the working directory's env files and reads ~/.equip/.env", () => {
 	const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));

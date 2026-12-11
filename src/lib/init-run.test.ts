@@ -451,7 +451,7 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"",
 			"Done. Commit equip.config.json so your team triages the same way.",
 			'Next: equip triage "<ticket link or text>"',
-			"Web view: equip ui. Run bun run build in this clone once first.",
+			"Web view: equip ui",
 			"",
 		].join("\n"),
 	);

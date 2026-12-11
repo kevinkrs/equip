@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { loadUserEnv } from "./lib/config";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
 
-// Runs from inside the project a ticket lands in, as equip after bun link, or as bun --no-env-file <this repo>/src/cli.ts:
+// Runs from inside the project a ticket lands in, as equip (the Node build in dist/cli), or as bun --no-env-file <this repo>/src/cli.ts:
 //   equip install                                 add the equip plugin to Claude Code (claude plugin marketplace add, then install)
 //   equip init [flags]                            set up equip.config.json and ~/.equip/.env, asking, or from flags with --yes
 //   equip profile                                 build or refresh the project profile
@@ -17,7 +17,7 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //                                                without a path, the repo's newest saved setup or the one whose name matches
 //   equip ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
 // Settings come from the environment and ~/.equip/.env, then equip.config.json at the project's root.
-// No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by equip.
+// No other .env is read: Node loads none, and this file's shebang turns Bun's autoload off, so a repo's key is never billed by equip.
 const envError = loadUserEnv(
 	process.env,
 	homedir(),
