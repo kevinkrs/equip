@@ -470,7 +470,7 @@ test("interactive: a typed key is checked, echoed by its last 4 characters only,
 		r.out,
 		/Anthropic API key \(input hidden\): \nok {2}Key …1234 works with Anthropic \(4 models available\)\./,
 	);
-	assert.match(r.out, / {2}~\/\.equip\/\.env {8}adds ANTHROPIC_API_KEY\n/);
+	assert.match(r.out, / {2}~\/\.equip\/\.env {7}adds ANTHROPIC_API_KEY\n/);
 	assert.equal(
 		readFileSync(envAt(r.root), "utf8"),
 		"ANTHROPIC_API_KEY=sk-typed-abcd1234\n",

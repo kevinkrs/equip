@@ -103,7 +103,7 @@ test("~/.equip/.env keeps every line it doesn't own, updates its own in place, a
 	assert.equal(p.gitignore, undefined);
 	assert.match(
 		summary(p, { tiers: "custom", baseUrl: "http://localhost:11434/v1" }),
-		/providers {9}openai-compatible \(http:\/\/localhost:11434\/v1\)\n[\s\S]*~\/\.equip\/\.env {8}updates OPENAI_API_KEY, adds OPENAI_BASE_URL, other lines unchanged\n {22}file mode 600, outside the repo/,
+		/providers {9}openai-compatible \(http:\/\/localhost:11434\/v1\)\n[\s\S]*~\/\.equip\/\.env {7}updates OPENAI_API_KEY, adds OPENAI_BASE_URL, other lines unchanged\n {22}file mode 600, outside the repo/,
 	);
 	assert.ok(!summary(p, { tiers: "custom" }).includes("sk-new"));
 	writeFiles(p);
@@ -267,7 +267,7 @@ test("a local server without a key gets the OPENAI_API_KEY=local placeholder in 
 	);
 	assert.match(
 		summary(p, { tiers: "custom" }),
-		/\n {2}~\/\.equip\/\.env {8}adds OPENAI_API_KEY=local \(a placeholder: the OpenAI client needs a key, your local server ignores it\)\n/,
+		/\n {2}~\/\.equip\/\.env {7}adds OPENAI_API_KEY=local \(a placeholder: the OpenAI client needs a key, your local server ignores it\)\n/,
 	);
 	writeFiles(p);
 	assert.equal(readFileSync(envAt(root), "utf8"), "OPENAI_API_KEY=local\n");
