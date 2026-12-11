@@ -55,8 +55,8 @@ const n = (v: unknown) => {
 
 /**
  * Every priced request in the collector's files, keyed by the cell it belongs to:
- * `bench:<run>/<task>/<arm>/<rep>` from a Claude Code arm's resource, `orca:<run id>` from an
- * orca run's claude processes, and `svc:<service.name>` from Orca's own triage spans.
+ * `bench:<run>/<task>/<arm>/<rep>` from a Claude Code arm's resource, `equip:<run id>` from an
+ * equip run's claude processes, and `svc:<service.name>` from Equip's own triage spans.
  */
 function requests(files: Record<string, string>) {
 	const out: {
@@ -95,8 +95,8 @@ function requests(files: Record<string, string>) {
 				const r = attrs(rl.resource?.attributes);
 				const key = r["bench.run_id"]
 					? `bench:${r["bench.run_id"]}/${r["bench.task"]}/${r["bench.arm"]}/${r["bench.rep"]}`
-					: r["orca.run_id"]
-						? `orca:${r["orca.run_id"]}`
+					: r["equip.run_id"]
+						? `equip:${r["equip.run_id"]}`
 						: undefined;
 				if (!key) continue;
 				for (const sl of rl.scopeLogs ?? [])
@@ -125,8 +125,8 @@ function requests(files: Record<string, string>) {
 				const service = attrs(rs.resource?.attributes)["service.name"];
 				if (!service) continue;
 				for (const ss of rs.scopeSpans ?? []) {
-					// Only Orca's own chat spans: the Anthropic SDK traces the same call again.
-					if (ss.scope?.name !== "orca") continue;
+					// Only Equip's own chat spans: the Anthropic SDK traces the same call again.
+					if (ss.scope?.name !== "equip") continue;
 					for (const s of ss.spans ?? []) {
 						const a = attrs(s.attributes);
 						if (a["gen_ai.usage.input_tokens"] === undefined) continue;

@@ -8,9 +8,9 @@ import { NAME } from "./name";
 // The project profile: built once by scanning the repository, stored in it, and read by the triage and the executor.
 // It is a plain scan, no model call, so it costs nothing and comes out the same every time.
 export const PROFILE_VERSION = 1;
-// The per-project folder Orca writes into the repository.
-export const ORCA_DIR = `.${NAME}`;
-export const PROFILE_PATH = join(ORCA_DIR, "profile.json");
+// The per-project folder Equip writes into the repository.
+export const EQUIP_DIR = `.${NAME}`;
+export const PROFILE_PATH = join(EQUIP_DIR, "profile.json");
 
 const MANIFESTS = [
 	"package.json",
@@ -43,7 +43,7 @@ const SKIP = new Set([
 	"build",
 	".venv",
 	"vendor",
-	ORCA_DIR,
+	EQUIP_DIR,
 ]);
 const MAX_AREAS = 40;
 
@@ -182,7 +182,7 @@ const sha256 = (bytes: string | Buffer) =>
 	createHash("sha256").update(bytes).digest("hex");
 
 // The stored profile is reused; it is built and written into the repository the first time.
-// hash is the sha256 of the file's bytes, so it matches sha256sum of .orca/profile.json in any layout.
+// hash is the sha256 of the file's bytes, so it matches sha256sum of .equip/profile.json in any layout.
 export async function loadProfile(
 	root: string,
 ): Promise<{ profile: Profile; hash: string }> {
@@ -199,7 +199,7 @@ export async function loadProfile(
 
 async function storeProfile(root: string, profile: Profile) {
 	const json = `${JSON.stringify(profile, null, 2)}\n`;
-	await mkdir(join(root, ORCA_DIR), { recursive: true });
+	await mkdir(join(root, EQUIP_DIR), { recursive: true });
 	// A temp file and a rename, so a stopped run never leaves half a profile.
 	const tmp = join(root, `${PROFILE_PATH}.${process.pid}.tmp`);
 	await writeFile(tmp, json);

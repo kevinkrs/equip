@@ -17,7 +17,7 @@ import {
 	csvLine,
 	execArgs,
 	planArm,
-	planOrca,
+	planEquip,
 	planRuns,
 	prepare,
 	readCopied,
@@ -41,7 +41,7 @@ test("credential values are redacted from run output, and the redaction is repor
 
 test("the proxy log and every otel file, rotated ones too, are redacted in place, and the run notes it", () => {
 	const secret = "sk-ant-oat01-secret";
-	const dir = mkdtempSync(join(tmpdir(), "orca-redact-"));
+	const dir = mkdtempSync(join(tmpdir(), "equip-redact-"));
 	const rotated = join(dir, "otel", "otel-2026-12-05T18-00-00.000.jsonl");
 	mkdirSync(join(dir, "otel"));
 	writeFileSync(join(dir, "proxy-access.log"), `GET http://x/${secret} 403\n`);
@@ -58,12 +58,12 @@ test("the proxy log and every otel file, rotated ones too, are redacted in place
 		"clean\n",
 	);
 	assert.equal(redactRunFiles(dir, [secret]), false);
-	const empty = mkdtempSync(join(tmpdir(), "orca-empty-"));
+	const empty = mkdtempSync(join(tmpdir(), "equip-empty-"));
 	assert.equal(redactRunFiles(empty, [secret]), false);
 });
 
 test("a failing or throwing diff step gives a patch error, not a thrown run", () => {
-	const dir = mkdtempSync(join(tmpdir(), "orca-patch-"));
+	const dir = mkdtempSync(join(tmpdir(), "equip-patch-"));
 	const ok = () => ({ code: 0, err: "" });
 	const write = (_inside: string, to: string) =>
 		writeFileSync(to, "diff --git a/x b/x\n");
@@ -92,20 +92,20 @@ test("a failing or throwing diff step gives a patch error, not a thrown run", ()
 			error: "the diff file was not a file",
 		},
 	);
-	// Arm D leaves Orca's own .orca/ out of both the add and the diff.
+	// Arm D leaves Equip's own .equip/ out of both the add and the diff.
 	const calls: string[][] = [];
 	const seen = (args: string[]) => {
 		calls.push(args);
 		return { code: 0, err: "" };
 	};
-	takePatch(seen, write, dir, "base", [".orca"]);
+	takePatch(seen, write, dir, "base", [".equip"]);
 	for (const args of calls)
-		assert.deepEqual(args.slice(-3), ["--", ".", ":(exclude).orca"]);
+		assert.deepEqual(args.slice(-3), ["--", ".", ":(exclude).equip"]);
 	assert.equal(calls.length, 2);
 });
 
 test("a copied report counts only as a regular file, not a symlink, a directory or nothing", () => {
-	const d = mkdtempSync(join(tmpdir(), "orca-copied-"));
+	const d = mkdtempSync(join(tmpdir(), "equip-copied-"));
 	writeFileSync(join(d, "real.json"), "{}");
 	symlinkSync(join(d, "real.json"), join(d, "link.json"));
 	mkdirSync(join(d, "dir.json"));
@@ -136,7 +136,7 @@ const run = {
 	cwd: "/repo",
 	armPrompt: "Plan first.",
 };
-const tmp = mkdtempSync(join(tmpdir(), "orca-run-"));
+const tmp = mkdtempSync(join(tmpdir(), "equip-run-"));
 const armB = join(tmp, "AGENTS.md");
 writeFileSync(armB, "Plan first.\n");
 const empty = join(tmp, "empty.md");
@@ -187,9 +187,9 @@ test("arms pin their models, and only B appends a prompt", () => {
 			"A-light": "claude-haiku-5-5",
 			B: "claude-sonnet-5-5",
 			C: "claude-fable-5-2",
-			D: "orca",
-			"D-tier": "orca",
-			"D-triage": "orca",
+			D: "equip",
+			"D-tier": "equip",
+			"D-triage": "equip",
 			E: "claude-opus-5-5",
 			P: "claude-opus-5-5",
 			H: "claude-opus-5-5",
@@ -205,22 +205,22 @@ test("arms pin their models, and only B appends a prompt", () => {
 	}
 });
 
-test("arm E is an Opus lead running /orca with the plugin, the Agent tool, a spend cap and the headless rules", () => {
+test("arm E is an Opus lead running /equip with the plugin, the Agent tool, a spend cap and the headless rules", () => {
 	const p = planArm({ ...run, arm: "E" });
 	const at = (flag: string) => p.argv[p.argv.indexOf(flag) + 1];
 	assert.equal(at("--model"), "claude-opus-5-5");
 	assert.equal(at("--tools"), "Read,Grep,Glob,Edit,Write,Bash,Agent");
 	assert.equal(at("--plugin-dir"), "/bench/plugin");
 	assert.equal(at("--max-budget-usd"), "12");
-	assert.ok(p.stdin.startsWith(`/orca:orca ${task.problem_statement}`));
+	assert.ok(p.stdin.startsWith(`/equip:equip ${task.problem_statement}`));
 	assert.match(
 		p.files[at("--append-system-prompt-file")],
-		/Skip steps 3 and 4.*orca plan - < \/bench\/triage\.json.*answered yes/s,
+		/Skip steps 3 and 4.*equip plan - < \/bench\/triage\.json.*answered yes/s,
 	);
 	// The prompt names the skill's steps by number: step 5 must still be the first one after the plan.
 	assert.match(
 		readFileSync(
-			join(TRIAGE_DIR, "../../../plugin/skills/orca/SKILL.md"),
+			join(TRIAGE_DIR, "../../../plugin/skills/equip/SKILL.md"),
 			"utf8",
 		),
 		/\n5\. Show the user the plan's `summary`/,
@@ -238,7 +238,7 @@ test("arm P is plain Opus on the ticket alone: the Agent tool and arm E's spend 
 	assert.equal(p.stdin, task.problem_statement);
 });
 
-test("arm E is refused for a task without a fixed triage, and both epics have one orca plan accepts", () => {
+test("arm E is refused for a task without a fixed triage, and both epics have one equip plan accepts", () => {
 	assert.throws(
 		() =>
 			prepare({
@@ -373,7 +373,7 @@ test("a CSV row follows the header, with known_easy false unless the manifest sa
 });
 
 test("arm D triages with web search off and its own service name, then runs the setup", () => {
-	const { id, steps } = planOrca({
+	const { id, steps } = planEquip({
 		arm: "D",
 		task,
 		rep: 2,
@@ -388,25 +388,25 @@ test("arm D triages with web search off and its own service name, then runs the 
 	);
 	const [triage, run] = steps;
 	assert.deepEqual(triage.argv, [
-		"/bench/bin/orca",
+		"/bench/bin/equip",
 		"triage",
 		"--out",
-		"/bench/orca/setup.json",
+		"/bench/equip/setup.json",
 		"--",
 		task.problem_statement,
 	]);
-	assert.equal(triage.env.ORCA_WEB_SEARCH, "false");
-	assert.equal(triage.env.OTEL_SERVICE_NAME, `orca-triage-${id}`);
+	assert.equal(triage.env.EQUIP_WEB_SEARCH, "false");
+	assert.equal(triage.env.OTEL_SERVICE_NAME, `equip-triage-${id}`);
 	assert.equal(
 		triage.env.OTEL_EXPORTER_OTLP_ENDPOINT,
-		"http://orca-bench-otel:4318",
+		"http://equip-bench-otel:4318",
 	);
 	assert.deepEqual(run.argv, [
-		"/bench/bin/orca",
+		"/bench/bin/equip",
 		"run",
-		"/bench/orca/setup.json",
+		"/bench/equip/setup.json",
 		"--record-root",
-		"/bench/orca/runs",
+		"/bench/equip/runs",
 		"--run-id",
 		id,
 	]);
@@ -415,7 +415,7 @@ test("arm D triages with web search off and its own service name, then runs the 
 
 test("D-triage only triages, with the same triage step as D", () => {
 	const plan = (arm: string) =>
-		planOrca({ arm, task, rep: 1, runId: "r1", seam: false, fake: false });
+		planEquip({ arm, task, rep: 1, runId: "r1", seam: false, fake: false });
 	const { steps } = plan("D-triage");
 	assert.deepEqual(
 		steps.map((s) => s.name),
@@ -423,11 +423,11 @@ test("D-triage only triages, with the same triage step as D", () => {
 	);
 	const [triage] = plan("D").steps;
 	assert.deepEqual(steps[0].argv, triage.argv);
-	assert.equal(steps[0].env.ORCA_WEB_SEARCH, "false");
+	assert.equal(steps[0].env.EQUIP_WEB_SEARCH, "false");
 });
 
 test("D-tier with the setup seam and a fake claude skips triage and finds the fake first on PATH", () => {
-	const { id, steps } = planOrca({
+	const { id, steps } = planEquip({
 		arm: "D-tier",
 		task,
 		rep: 1,
@@ -441,11 +441,11 @@ test("D-tier with the setup seam and a fake claude skips triage and finds the fa
 		"-c",
 		'PATH=/bench/bin:$PATH exec "$@"',
 		"sh",
-		"/bench/bin/orca",
+		"/bench/bin/equip",
 		"run",
-		"/bench/orca/setup.json",
+		"/bench/equip/setup.json",
 		"--record-root",
-		"/bench/orca/runs",
+		"/bench/equip/runs",
 		"--run-id",
 		id,
 		"--tier-only",
@@ -456,10 +456,10 @@ test("a container exec passes the credential by name only", () => {
 	const args = execArgs({
 		name: "c1",
 		cwd: "/app",
-		env: { ORCA_WEB_SEARCH: "false" },
+		env: { EQUIP_WEB_SEARCH: "false" },
 		credential: ["ANTHROPIC_API_KEY"],
 		timeout: 60,
-		argv: ["/bench/bin/orca", "run"],
+		argv: ["/bench/bin/equip", "run"],
 	});
 	assert.deepEqual(args, [
 		"exec",
@@ -469,7 +469,7 @@ test("a container exec passes the credential by name only", () => {
 		"-w",
 		"/app",
 		"-e",
-		"ORCA_WEB_SEARCH=false",
+		"EQUIP_WEB_SEARCH=false",
 		"-e",
 		"ANTHROPIC_API_KEY",
 		"c1",
@@ -477,7 +477,7 @@ test("a container exec passes the credential by name only", () => {
 		"-k",
 		"10",
 		"60",
-		"/bench/bin/orca",
+		"/bench/bin/equip",
 		"run",
 	]);
 });
@@ -506,19 +506,19 @@ test("arm D needs an API key for triage, and a fake claude needs the setup seam"
 	}
 });
 
-test("a run whose D cells would share an orca run id is refused", () => {
+test("a run whose D cells would share an equip run id is refused", () => {
 	const tasks = ["a.b", "a-b"].map((id) => ({ ...task, id }));
 	assert.throws(
 		() => planRuns({ arms: ["D"], tasks, reps: 1 }),
-		/a\.b\/D\/1 and a-b\/D\/1 share the orca run id/,
+		/a\.b\/D\/1 and a-b\/D\/1 share the equip run id/,
 	);
 	assert.equal(planRuns({ arms: ["A"], tasks, reps: 1 }).length, 2);
 });
 
 test("redacting a copied record leaves host files behind its symlinks alone", () => {
-	const host = mkdtempSync(join(tmpdir(), "orca-host-"));
+	const host = mkdtempSync(join(tmpdir(), "equip-host-"));
 	writeFileSync(join(host, "secret.txt"), "key sk-ant-fake-123\n");
-	const record = mkdtempSync(join(tmpdir(), "orca-record-"));
+	const record = mkdtempSync(join(tmpdir(), "equip-record-"));
 	writeFileSync(join(record, "log.txt"), "saw sk-ant-fake-123\n");
 	mkdirSync(join(record, "runs"));
 	writeFileSync(join(record, "runs", "deep.txt"), "sk-ant-fake-123\n");

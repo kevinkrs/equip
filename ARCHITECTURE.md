@@ -6,23 +6,23 @@ This document describes the triage agent as it exists today.
 
 ```mermaid
 flowchart LR
-    CLI[orca triage, orca plan<br/>src/cli.ts] --> TRIAGE[triage<br/>src/lib/agent.ts]
+    CLI[equip triage, equip plan<br/>src/cli.ts] --> TRIAGE[triage<br/>src/lib/agent.ts]
     TRIAGE --> FETCH[fetch_asana_ticket<br/>src/lib/asana.ts, Asana API]
     TRIAGE --> ASSESS[assess_ticket<br/>a model scores and splits the ticket]
     TRIAGE --> RULES[apply_ruleset<br/>fixed rules build the setup]
-    CLI -->|saves the setup| DB[(~/.orca/setups<br/>src/lib/home.ts)]
-    DB -->|read by orca ui<br/>src/lib/ui-server.ts| UI[Canvas UI<br/>src/routes/index.tsx<br/>src/components]
+    CLI -->|saves the setup| DB[(~/.equip/setups<br/>src/lib/home.ts)]
+    DB -->|read by equip ui<br/>src/lib/ui-server.ts| UI[Canvas UI<br/>src/routes/index.tsx<br/>src/components]
     TRIAGE -.->|optional| OTLP[OTLP traces<br/>src/lib/tracing.ts]
     TRIAGE -.->|optional| FILE[JSON-lines trace file]
-    CFG[src/lib/config.ts<br/>settings from the environment,<br/>then orca.config.json] --> TRIAGE
+    CFG[src/lib/config.ts<br/>settings from the environment,<br/>then equip.config.json] --> TRIAGE
 ```
 
 ### Triage (Built)
 
-A triage has four steps, each a span in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or by the `/orca` plugin in your session. It runs against the git root of the working directory, or `ORCA_REPO`.
+A triage has four steps, each a span in the trace. It runs from inside the repository the ticket lands in, started by the CLI in `src/cli.ts` or by the `/equip` plugin in your session. It runs against the git root of the working directory, or `EQUIP_REPO`.
 
 1. **`fetch_asana_ticket`** turns a link into the ticket's name and description. A real link is read through the Asana API with `ASANA_TOKEN`; five demo tasks resolve locally; plain text is passed through.
-2. **`load_project_profile`** reads the project profile from `.orca/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
+2. **`load_project_profile`** reads the project profile from `.equip/profile.json` in the repository, and builds it first if it is missing. The profile is a plain scan, no model call: stack, dependencies, areas with file and test counts, test commands and agent docs.
 3. **`assess_ticket`** asks a model to assess the ticket against the profile. It returns risk and clarity from 1 to 5 with a reason each, what a mistake could damage, and the work packages with their area, complexity, dependencies, estimated files, likely paths and developer hours.
 4. **`apply_ruleset`** turns the assessment into the setup. The model never chooses the setup; fixed rules in `src/lib/agent.ts` do, and every decision records its rule, its reason and what would make the setup lighter.
 
@@ -39,7 +39,7 @@ Ruleset v7 adds one branch for complex tickets: the packages' `humanHours` add u
 
 ### Output (Built)
 
-The triage returns one JSON document of schema `orca.setup/1.0`, defined in zod in `src/lib/setup.ts` and validated before it is returned. `bun run schema` writes its JSON Schema to `schema/orca-setup-1.json`, and a test fails when the two drift.
+The triage returns one JSON document of schema `equip.setup/1.0`, defined in zod in `src/lib/setup.ts` and validated before it is returned. `bun run schema` writes its JSON Schema to `schema/equip-setup-1.json`, and a test fails when the two drift.
 
 - `schema`, and `ruleset`: the ruleset version that built the setup.
 - `ticket`: its source, id and URL when it came from a tracker, title and text. `project`: the profiled project's name and the sha256 of its profile.
@@ -53,17 +53,17 @@ Versioning: a minor version only adds optional fields, and readers ignore fields
 
 ### Dashboard (Built)
 
-A full-screen canvas with the chain of agents, a floating window with a switcher between the repo's saved setups, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress. `orca ui` serves it as a single-page app from a `Bun.serve` on 127.0.0.1 (`src/lib/ui-server.ts`), which lists and reads the setup files and builds the handoff command. It refreshes the list every 3 s while the tab is visible.
+A full-screen canvas with the chain of agents, a floating window with a switcher between the repo's saved setups, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress. `equip ui` serves it as a single-page app from a `Bun.serve` on 127.0.0.1 (`src/lib/ui-server.ts`), which lists and reads the setup files and builds the handoff command. It refreshes the list every 3 s while the tab is visible.
 
 ### Configuration (Built)
 
-The team settings live in `orca.config.json` at the repository root, committed; `schema/orca-config-1.json` is its JSON Schema. Each one can be overridden by an environment variable, documented in `.env.example`; precedence is env, then the file, then the built-in default. Keys and endpoints stay in `~/.orca/.env`, outside every repo; the CLI's shebang (`bun --no-env-file`) keeps Bun from loading the `.env` of the folder it runs in. The `ORCA_*` settings and the file are validated in `src/lib/config.ts`; the provider and OpenTelemetry settings are read by the SDKs and the CLI as they are.
+The team settings live in `equip.config.json` at the repository root, committed; `schema/equip-config-1.json` is its JSON Schema. Each one can be overridden by an environment variable, documented in `.env.example`; precedence is env, then the file, then the built-in default. Keys and endpoints stay in `~/.equip/.env`, outside every repo; the CLI's shebang (`bun --no-env-file`) keeps Bun from loading the `.env` of the folder it runs in. The `EQUIP_*` settings and the file are validated in `src/lib/config.ts`; the provider and OpenTelemetry settings are read by the SDKs and the CLI as they are.
 
-- **The triage model** (`ORCA_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
-- **The harness** (`ORCA_HARNESS`): the Deep Agents harness, or one plain model call.
-- **The models behind each tier** (`ORCA_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`), each as `provider:model-name`. Rules pick a tier, not a model, so a team can use any provider or a mix.
+- **The triage model** (`EQUIP_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
+- **The harness** (`EQUIP_HARNESS`): the Deep Agents harness, or one plain model call.
+- **The models behind each tier** (`EQUIP_MODEL_LIGHT`, `_STANDARD`, `_STRONG`, `_FRONTIER`), each as `provider:model-name`. Rules pick a tier, not a model, so a team can use any provider or a mix.
 - **Web search** during triage, available with the Deep Agents harness on an Anthropic model.
-- **Tracing:** OpenTelemetry to any OTLP backend (`OTEL_EXPORTER_OTLP_ENDPOINT`), a JSON-lines file, both or neither. `src/lib/tracing.ts` registers the exporter only when `src/lib/config.ts` turns OTLP on: an endpoint is set, and `orca.config.json` does not turn tracing off or pick the file exporter; the CLI flushes it after each triage. Model and tool spans follow the OTel GenAI semantic conventions v0.1.0 and carry no message content.
+- **Tracing:** OpenTelemetry to any OTLP backend (`OTEL_EXPORTER_OTLP_ENDPOINT`), a JSON-lines file, both or neither. `src/lib/tracing.ts` registers the exporter only when `src/lib/config.ts` turns OTLP on: an endpoint is set, and `equip.config.json` does not turn tracing off or pick the file exporter; the CLI flushes it after each triage. Model and tool spans follow the OTel GenAI semantic conventions v0.1.0 and carry no message content.
 
 ### Two ways to run it (Built)
 

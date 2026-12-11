@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { pkg, setupOf } from "#/executor/fixtures";
 import { handoffOf } from "#/executor/handoff";
-import { orcaDir } from "./home";
+import { equipDir } from "./home";
 import { distOf, startUi } from "./ui-server";
 
 test("the build folder is a decoded path, so a clone path with a space or ü still finds it", () => {
@@ -25,7 +25,7 @@ mkdirSync(join(dist, "assets"), { recursive: true });
 writeFileSync(join(dist, "_shell.html"), "<html>shell</html>");
 writeFileSync(join(dist, "assets", "app.js"), "console.log(1)");
 
-const setups = orcaDir("setups", repo, home);
+const setups = equipDir("setups", repo, home);
 mkdirSync(setups, { recursive: true });
 const older = setupOf([pkg("a", 2)]);
 const newer = {
@@ -163,7 +163,7 @@ test("without --port, a taken default moves to the next free port", async () => 
 	const first = startUi({ repo, home, dist });
 	const second = startUi({ repo, home, dist });
 	try {
-		// A real `orca ui` may hold ports in the range too, so only the order and the range are fixed.
+		// A real `equip ui` may hold ports in the range too, so only the order and the range are fixed.
 		assert.ok(first.port >= 4600 && second.port > first.port);
 		assert.ok(second.port <= 4619);
 	} finally {

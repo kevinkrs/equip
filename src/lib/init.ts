@@ -28,14 +28,14 @@ export type Answers = {
 	triageModel: string;
 	tiers: Tiers;
 	tracing: { enabled: boolean; exporter?: "otlp" | "file"; file?: string };
-	// The ~/.orca/.env lines this run sets: typed keys, a base URL, a personal OTLP endpoint.
+	// The ~/.equip/.env lines this run sets: typed keys, a base URL, a personal OTLP endpoint.
 	env: Record<string, string>;
-	// The OpenAI client needs some key; a local server without one gets OPENAI_API_KEY=local, unless ~/.orca/.env has a key.
+	// The OpenAI client needs some key; a local server without one gets OPENAI_API_KEY=local, unless ~/.equip/.env has a key.
 	localKey?: boolean;
 };
 
 const SCHEMA_URL =
-	"https://raw.githubusercontent.com/kevinkrs/orca/main/schema/orca-config-1.json";
+	"https://raw.githubusercontent.com/kevinkrs/equip/main/schema/equip-config-1.json";
 
 const git = (cwd: string, ...args: string[]) => {
 	try {
@@ -132,7 +132,7 @@ function refuseLink(path: string, name: string, what: string) {
 }
 
 // Everything init would write, in memory; nothing touches the disk until writeFiles.
-// replace: the current orca.config.json could not be read, and --force replaces it.
+// replace: the current equip.config.json could not be read, and --force replaces it.
 export function planFiles(
 	root: string,
 	a: Answers,
@@ -164,7 +164,7 @@ export function planFiles(
 
 	const envBefore = read(envPath);
 	const env = updateEnv(envBefore ?? "", a.env, a.localKey);
-	// An existing ~/.orca/.env with a looser mode is rewritten too, so it ends at 600.
+	// An existing ~/.equip/.env with a looser mode is rewritten too, so it ends at 600.
 	const loose =
 		envBefore !== undefined &&
 		!isLink(envPath) &&
@@ -301,9 +301,9 @@ export function summary(
 }
 
 // Each file goes through a temp folder on its own filesystem: the repo's files through one in the git directory,
-// which is never committed, and ~/.orca/.env through one next to it, as home may be on another filesystem.
-// ~/.orca/.env is last, so a failure before its rename never leaves a key elsewhere; every temp folder is removed.
-// An unchanged config is not rewritten, and a ~/.orca/.env that only needs its mode is chmod-ed in place.
+// which is never committed, and ~/.equip/.env through one next to it, as home may be on another filesystem.
+// ~/.equip/.env is last, so a failure before its rename never leaves a key elsewhere; every temp folder is removed.
+// An unchanged config is not rewritten, and a ~/.equip/.env that only needs its mode is chmod-ed in place.
 export function writeFiles(p: Plan) {
 	if (p.env && !p.env.keys.length) chmodSync(p.env.path, 0o600);
 	const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
@@ -312,7 +312,7 @@ export function writeFiles(p: Plan) {
 	}).trim();
 	const temps: string[] = [];
 	const temp = (near: string) => {
-		const dir = mkdtempSync(join(near, "orca-init-"));
+		const dir = mkdtempSync(join(near, "equip-init-"));
 		temps.push(dir);
 		return dir;
 	};

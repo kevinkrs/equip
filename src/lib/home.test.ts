@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { setupOf } from "#/executor/fixtures";
-import { findSetup, listSetups, orcaDir, saveSetup, writeCopy } from "./home";
+import { equipDir, findSetup, listSetups, saveSetup, writeCopy } from "./home";
 
 test("the UI's list parses each saved file once: a later poll only lists the folder", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
@@ -68,15 +68,15 @@ test("a setup read while it is still being written shows up on the next poll", (
 	assert.equal(listSetups(repo, home).length, 1);
 });
 
-test("each repo gets its own folder under ~/.orca, named for the repo and stable for its path", () => {
+test("each repo gets its own folder under ~/.equip, named for the repo and stable for its path", () => {
 	const home = "/home/ada";
-	const a = orcaDir("setups", "/work/shop", home);
-	assert.match(a, /^\/home\/ada\/\.orca\/setups\/shop-[0-9a-f]{8}$/);
-	assert.equal(orcaDir("setups", "/work/shop", home), a);
+	const a = equipDir("setups", "/work/shop", home);
+	assert.match(a, /^\/home\/ada\/\.equip\/setups\/shop-[0-9a-f]{8}$/);
+	assert.equal(equipDir("setups", "/work/shop", home), a);
 	// Two clones with the same folder name don't share a folder.
-	assert.notEqual(orcaDir("setups", "/other/shop", home), a);
+	assert.notEqual(equipDir("setups", "/other/shop", home), a);
 	assert.equal(
-		orcaDir("runs", "/work/shop", home),
+		equipDir("runs", "/work/shop", home),
 		a.replace("/setups/", "/runs/"),
 	);
 });
@@ -84,18 +84,18 @@ test("each repo gets its own folder under ~/.orca, named for the repo and stable
 test("a relative or trailing-slash repo path names the same folder as the absolute one", () => {
 	const home = "/home/ada";
 	assert.equal(
-		orcaDir("setups", ".", home),
-		orcaDir("setups", process.cwd(), home),
+		equipDir("setups", ".", home),
+		equipDir("setups", process.cwd(), home),
 	);
 	assert.equal(
-		orcaDir("setups", "/work/shop/", home),
-		orcaDir("setups", "/work/shop", home),
+		equipDir("setups", "/work/shop/", home),
+		equipDir("setups", "/work/shop", home),
 	);
 });
 
 test("a repo folder with spaces or umlauts gets a plain folder name", () => {
 	assert.match(
-		orcaDir("setups", "/work/Mein Laden Grün", "/home/ada"),
+		equipDir("setups", "/work/Mein Laden Grün", "/home/ada"),
 		/\/mein-laden-grun-[0-9a-f]{8}$/,
 	);
 });
@@ -109,7 +109,7 @@ test("a setup is saved under the repo's folder, named by time and ticket title",
 		new Date("2026-12-07T09:05:03.120Z"),
 		home,
 	);
-	assert.equal(dirname(path), orcaDir("setups", "/work/shop", home));
+	assert.equal(dirname(path), equipDir("setups", "/work/shop", home));
 	assert.equal(
 		basename(path),
 		"2026-12-07T09-05-03-120Z-fix-the-checkout-button-it-s-grey.json",
@@ -139,7 +139,7 @@ test("a copy for --out lands in a folder that doesn't exist yet", () => {
 
 const setups = (...names: string[]) => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
-	const dir = orcaDir("setups", "/work/shop", home);
+	const dir = equipDir("setups", "/work/shop", home);
 	mkdirSync(dir, { recursive: true });
 	for (const n of names) writeFileSync(join(dir, n), "{}");
 	return {
@@ -204,7 +204,7 @@ test("no match lists the newest five", () => {
 test("a repo without setups says to triage first", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
 	assert.deepEqual(findSetup(undefined, "/work/shop", home), {
-		error: `No setups in ${orcaDir("setups", "/work/shop", home)} yet. Run orca triage first.`,
+		error: `No setups in ${equipDir("setups", "/work/shop", home)} yet. Run equip triage first.`,
 	});
 });
 

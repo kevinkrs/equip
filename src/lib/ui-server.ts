@@ -94,7 +94,7 @@ export function startUi(options: Options) {
 	);
 }
 
-/** orca ui [--port N]: returns an exit code when it doesn't start, else undefined and the server keeps running. */
+/** equip ui [--port N]: returns an exit code when it doesn't start, else undefined and the server keeps running. */
 export function uiCommand(args: string[]) {
 	let port: number | undefined = Number.NaN;
 	try {
@@ -109,7 +109,7 @@ export function uiCommand(args: string[]) {
 		port !== undefined &&
 		!(Number.isInteger(port) && port > 0 && port < 65536)
 	) {
-		console.error("Usage: orca ui [--port N]");
+		console.error("Usage: equip ui [--port N]");
 		return 2;
 	}
 	if (!existsSync(join(DIST, SHELL))) {
@@ -127,6 +127,6 @@ export function uiCommand(args: string[]) {
 		return 1;
 	}
 	console.log(
-		`Orca UI for ${basename(resolve(repo))}: http://127.0.0.1:${server.port}`,
+		`Equip UI for ${basename(resolve(repo))}: http://127.0.0.1:${server.port}`,
 	);
 }

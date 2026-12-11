@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { loadTasks } from "./task";
 
 // Docker, the sandbox and the task images: run with BENCH_E2E=1 bun test bench/pilot.e2e.test.ts.
-const tmp = mkdtempSync(join(tmpdir(), "orca-pilot-e2e-"));
+const tmp = mkdtempSync(join(tmpdir(), "equip-pilot-e2e-"));
 const fakeSource = fileURLToPath(new URL("fake-claude.sh", import.meta.url));
 const usage = join(tmp, "usage.json");
 writeFileSync(

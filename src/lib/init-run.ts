@@ -374,11 +374,11 @@ export async function runInit(
 			existsSync(configPath) && !unreadable
 				? JSON.parse(readFileSync(configPath, "utf8"))
 				: {};
-		// ~/.orca/.env counts as the environment; the CLI has loaded it already, a test's env may not have.
+		// ~/.equip/.env counts as the environment; the CLI has loaded it already, a test's env may not have.
 		const fileEnv = existsSync(envPath)
 			? parseEnv(readFileSync(envPath, "utf8"))
 			: {};
-		// The shell's own values: the CLI loads ~/.orca/.env into the environment too, so a value equal to the file's is the file's.
+		// The shell's own values: the CLI loads ~/.equip/.env into the environment too, so a value equal to the file's is the file's.
 		const shell = Object.fromEntries(
 			Object.entries(env).filter(([k, v]) => v && v !== fileEnv[k]),
 		) as Record<string, string>;
@@ -990,7 +990,7 @@ export async function runInit(
 			}
 		}
 
-		// Ticket sources are checked, never set up: Orca reads Asana links with ASANA_TOKEN from the environment.
+		// Ticket sources are checked, never set up: Equip reads Asana links with ASANA_TOKEN from the environment.
 		if (interactive) {
 			const token = env.ASANA_TOKEN;
 			const lines: string[] = [];
@@ -1101,7 +1101,7 @@ export async function runInit(
 					const { triage } = await (o.sampleTriage ?? sampleTriage)(
 						root,
 						answers.triageModel,
-						// The triage loads neither ~/.orca/.env nor --dir's config by itself.
+						// The triage loads neither ~/.equip/.env nor --dir's config by itself.
 						// The user's choices in this run win over the shell, which wins over the file.
 						{
 							...fileEnv,
@@ -1112,7 +1112,7 @@ export async function runInit(
 							),
 							...set,
 							...(localKey && { OPENAI_API_KEY: "local" }),
-							ORCA_REPO: root,
+							EQUIP_REPO: root,
 						},
 					);
 					const n = (x: number) => x.toLocaleString("en-US");

@@ -28,7 +28,7 @@ const wagtail = {
 } as Task;
 
 const cell = (task: Task, files: Record<string, string>) => {
-	const run = mkdtempSync(join(tmpdir(), "orca-score-"));
+	const run = mkdtempSync(join(tmpdir(), "equip-score-"));
 	const dir = join(run, task.id, "H", "1");
 	mkdirSync(dir, { recursive: true });
 	for (const [f, text] of Object.entries(files))
@@ -37,7 +37,7 @@ const cell = (task: Task, files: Record<string, string>) => {
 };
 
 test("cells are the numbered rep dirs with a model.patch, of known tasks only", () => {
-	const run = mkdtempSync(join(tmpdir(), "orca-score-"));
+	const run = mkdtempSync(join(tmpdir(), "equip-score-"));
 	for (const d of [
 		"wagtail-1/P/2",
 		"wagtail-1/P/10",

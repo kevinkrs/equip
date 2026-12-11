@@ -3,7 +3,7 @@
 # It reads the task, edits the repo, posts canned api_request events to the collector and
 # prints a canned -p JSON whose modelUsage matches them. A copy with sections after the
 # final `exit 0`, each a line `__PATCH__ <task id>` and a patch, applies its task's patch
-# instead of the edit, so grading can resolve. Under orca run (arm D) there is no bench.task, so
+# instead of the edit, so grading can resolve. Under equip run (arm D) there is no bench.task, so
 # the first section's patch is used, applied by the first process only. Its -p result is the run
 # marker when the appended prompt names one (bench marker), in 1 turn, else "fake" in 3.
 set -euo pipefail

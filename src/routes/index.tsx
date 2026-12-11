@@ -13,7 +13,7 @@ import { TriageCanvas } from "../components/TriageCanvas";
 
 export const Route = createFileRoute("/")({ component: Home });
 
-// What `orca ui` lists: the repo's saved setups, newest first; the id is the file name without .json.
+// What `equip ui` lists: the repo's saved setups, newest first; the id is the file name without .json.
 type List = {
 	repo: string;
 	setups: { id: string; title: string; score: number }[];
@@ -49,7 +49,7 @@ function Home() {
 		);
 	};
 
-	// A triage made with /orca in the terminal shows up within 3 s while the tab is visible.
+	// A triage made with /equip in the terminal shows up within 3 s while the tab is visible.
 	useEffect(() => {
 		const refresh = () => {
 			if (document.visibilityState !== "visible") return;
@@ -161,7 +161,7 @@ function Home() {
 								? "This setup can't be read. It may have been deleted."
 								: ticket
 									? "Loading the setup…"
-									: `No triages for ${list.repo} yet. Run /orca with a ticket in Claude Code, and it shows up here.`}
+									: `No triages for ${list.repo} yet. Run /equip with a ticket in Claude Code, and it shows up here.`}
 					</p>
 				</div>
 			)}
@@ -222,7 +222,7 @@ function Home() {
 						down ? "mt-2 block text-sm text-[var(--danger)]" : "sr-only"
 					}
 				>
-					{down ? "The Orca UI server stopped. Run orca ui again." : ""}
+					{down ? "The Equip UI server stopped. Run equip ui again." : ""}
 				</output>
 			</header>
 		</div>

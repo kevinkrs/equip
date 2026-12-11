@@ -125,7 +125,7 @@ test("a run with no -p JSON fails the gate", () => {
 });
 
 test("bench tokens reads every record and the rotated telemetry files too", () => {
-	const dir = mkdtempSync(join(tmpdir(), "orca-tokens-"));
+	const dir = mkdtempSync(join(tmpdir(), "equip-tokens-"));
 	const rep = join(dir, "t1", "A", "1");
 	mkdirSync(rep, { recursive: true });
 	mkdirSync(join(dir, "otel"));
@@ -227,7 +227,7 @@ test("a 124 or 137 before the timeout, as an OOM kill, fails with no -p JSON", (
 });
 
 test("a run that ended in an error, with no result.json, fails the gate", () => {
-	const dir = mkdtempSync(join(tmpdir(), "orca-tokens-"));
+	const dir = mkdtempSync(join(tmpdir(), "equip-tokens-"));
 	mkdirSync(join(dir, "t1", "A", "1"), { recursive: true });
 	mkdirSync(join(dir, "otel"));
 	writeFileSync(

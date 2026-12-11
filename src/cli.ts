@@ -5,18 +5,18 @@ import { parseArgs } from "node:util";
 import { loadUserEnv } from "./lib/config";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
 
-// Runs from inside the project a ticket lands in, as orca after bun link, or as bun --no-env-file <this repo>/src/cli.ts:
-//   orca init [flags]                            set up orca.config.json and ~/.orca/.env, asking, or from flags with --yes
-//   orca profile                                 build or refresh the project profile
-//   orca triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.orca/setups, and --out writes a copy;
+// Runs from inside the project a ticket lands in, as equip after bun link, or as bun --no-env-file <this repo>/src/cli.ts:
+//   equip init [flags]                            set up equip.config.json and ~/.equip/.env, asking, or from flags with --yes
+//   equip profile                                 build or refresh the project profile
+//   equip triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.equip/setups, and --out writes a copy;
 //                                                --handoff prints the claude command that runs the setup in your own session
-//   orca prompt                                  print the triage instructions, profile and schema for the /orca skill's session
-//   orca plan -                                  read the session's assessment JSON on stdin; print the plan the /orca skill runs
-//   orca run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
+//   equip prompt                                  print the triage instructions, profile and schema for the /equip skill's session
+//   equip plan -                                  read the session's assessment JSON on stdin; print the plan the /equip skill runs
+//   equip run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
 //                                                without a path, the repo's newest saved setup or the one whose name matches
-//   orca ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
-// Settings come from the environment and ~/.orca/.env, then orca.config.json at the project's root.
-// No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by orca.
+//   equip ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
+// Settings come from the environment and ~/.equip/.env, then equip.config.json at the project's root.
+// No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by equip.
 const envError = loadUserEnv(
 	process.env,
 	homedir(),
@@ -27,7 +27,7 @@ if (envError) {
 	process.exit(1);
 }
 const usage =
-	"Usage: orca init [flags] | orca profile | orca triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | orca prompt | orca plan - | orca run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet] | orca ui [--port N]";
+	"Usage: equip init [flags] | equip profile | equip triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | equip prompt | equip plan - | equip run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet] | equip ui [--port N]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");
@@ -44,7 +44,7 @@ if (process.argv[2] === "init") {
 	});
 	process.exit();
 }
-// The /orca skill's commands: the session triages, so no model key is needed.
+// The /equip skill's commands: the session triages, so no model key is needed.
 if (process.argv[2] === "prompt" || process.argv[2] === "plan") {
 	const { sessionCommand } = await import("./lib/session-triage");
 	process.exitCode = await sessionCommand(process.argv.slice(2));
@@ -110,7 +110,7 @@ if (
 	const say = quiet ? undefined : (line: string) => console.error(line);
 	const began = Date.now();
 	let saved: string | undefined;
-	let next = "orca run";
+	let next = "equip run";
 	try {
 		const t = await triage(input, config.repo, undefined, say);
 		say?.(`Done in ${((Date.now() - began) / 1000).toFixed(1)} s`);
@@ -125,8 +125,8 @@ if (
 			} catch (e) {
 				console.error(`No handoff: ${e instanceof Error ? e.message : e}`);
 				process.exitCode = 1;
-				// orca run would skip the design OK.
-				if (needsPlugin(t)) next = "/orca";
+				// equip run would skip the design OK.
+				if (needsPlugin(t)) next = "/equip";
 			}
 		} else console.log(json);
 		// The setup is printed (or, with --handoff, saved below), so a failed copy is not a failed triage.
@@ -153,7 +153,7 @@ if (
 		// The SDKs' own messages for a missing key (Anthropic, then OpenAI); a key that used to sit in the project's .env is no longer read.
 		if (/API key not found|Missing credentials/.test(why))
 			console.error(
-				"Orca reads keys from ~/.orca/.env and the environment, not from a project's .env.",
+				"Equip reads keys from ~/.equip/.env and the environment, not from a project's .env.",
 			);
 		process.exitCode = 1;
 	} finally {

@@ -247,7 +247,7 @@ export async function runStages(o: {
 		throw new Error(`auth must be exactly one of ${AUTH.join(", ")}`);
 	const repo = resolve(o.repo);
 	mustBeOutside(repo, o.recordRoot, "recordRoot");
-	const configRoot = mkdtempSync(join(tmpdir(), "orca-run-"));
+	const configRoot = mkdtempSync(join(tmpdir(), "equip-run-"));
 	// Holds the private index and each agent's Claude config, transcripts included.
 	try {
 		const git = (...args: string[]) =>
@@ -291,9 +291,9 @@ export async function runStages(o: {
 			setupHash,
 			tierOnly: o.tierOnly,
 		});
-		// orca run starts the design agent like any reviewer and doesn't stop for the user's OK.
+		// equip run starts the design agent like any reviewer and doesn't stop for the user's OK.
 		if (!o.tierOnly && setup.setup.steps.some((s) => s.stage === "design"))
-			say("This setup has a design stop; /orca runs it with your OK.");
+			say("This setup has a design stop; /equip runs it with your OK.");
 		mkdirSync(o.recordRoot, { recursive: true });
 		// Not recursive: an existing run is never overwritten.
 		mkdirSync(runDir);

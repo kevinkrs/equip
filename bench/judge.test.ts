@@ -65,7 +65,7 @@ test("labels are distinct, four uppercase letters", () => {
 });
 
 const runOf = (t: Task, arms: string[], patch?: string) => {
-	const run = mkdtempSync(join(tmpdir(), "orca-judge-run-"));
+	const run = mkdtempSync(join(tmpdir(), "equip-judge-run-"));
 	for (const arm of arms)
 		for (const rep of [1, 2]) {
 			const d = join(run, t.id, arm, String(rep));
@@ -104,7 +104,7 @@ test("the judge refuses unless each epic has arms E, P and H with 2 runs each", 
 test("blinding writes each diff under its label, in label order, and the mapping read-only, hashed and nowhere else", () => {
 	const t = { ...task, id: "actual-1" };
 	const run = runOf(t, ["E", "P", "H"]);
-	const out = mkdtempSync(join(tmpdir(), "orca-judge-out-"));
+	const out = mkdtempSync(join(tmpdir(), "equip-judge-out-"));
 	const { entries, mappingSha256 } = blind(collectCells([run], [t]), out, [
 		run,
 	]);
@@ -140,7 +140,7 @@ test("blinding writes each diff under its label, in label order, and the mapping
 });
 
 test("a verdict goes to <label>.md, a failed or error call to <label>.error.txt, the -p JSON kept either way", () => {
-	const dir = mkdtempSync(join(tmpdir(), "orca-judge-verdict-"));
+	const dir = mkdtempSync(join(tmpdir(), "equip-judge-verdict-"));
 	const ok = JSON.stringify({ result: "MERGE", total_cost_usd: 0.4 });
 	assert.equal(
 		writeVerdict(join(dir, "OKAY"), { code: 0, stdout: ok, stderr: "" }).failed,
@@ -189,7 +189,7 @@ test("bench judge with a fake claude writes a verdict and its cost per label, an
 	const t = loadTasks(EPICS_DIR).find((x) => x.id === "actual-8878");
 	assert.ok(t);
 	const run = runOf(t, ["E", "P", "H"], t.gold_patch);
-	const fake = join(mkdtempSync(join(tmpdir(), "orca-fake-")), "claude");
+	const fake = join(mkdtempSync(join(tmpdir(), "equip-fake-")), "claude");
 	writeFileSync(
 		fake,
 		readFileSync(
@@ -203,7 +203,7 @@ test("bench judge with a fake claude writes a verdict and its cost per label, an
 		runDirs: [run, join(run, ".")],
 		tasks: [t],
 		claudeBin: fake,
-		outDir: mkdtempSync(join(tmpdir(), "orca-judge-out-")),
+		outDir: mkdtempSync(join(tmpdir(), "equip-judge-out-")),
 	});
 	const files = readdirSync(join(dir, t.id)).sort();
 	assert.equal(files.length, 18, files.join(" "));

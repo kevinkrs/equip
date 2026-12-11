@@ -13,9 +13,9 @@ const IMAGES = {
 };
 
 // Fixed names: one sandbox per machine; up() refuses while one runs and clears what a crashed run left.
-export const NETWORK = "orca-bench";
-export const PROXY = "orca-bench-proxy";
-export const COLLECTOR = "orca-bench-otel";
+export const NETWORK = "equip-bench";
+export const PROXY = "equip-bench-proxy";
+export const COLLECTOR = "equip-bench-otel";
 
 const config = (name: string) => new URL(name, import.meta.url).pathname;
 

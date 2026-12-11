@@ -328,7 +328,7 @@ const cases: Case[] = [
 		"unknown host",
 		null,
 		"anthropic",
-		"http://orca-check.invalid",
+		"http://equip-check.invalid",
 		"unreachable",
 		"Could not reach Anthropic.",
 	],

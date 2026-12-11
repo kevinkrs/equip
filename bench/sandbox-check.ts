@@ -65,7 +65,7 @@ const blocked = (
 	);
 const REFUSED = "CONNECT tunnel failed, response 403";
 const NO_DNS = "Could not resolve host";
-const LISTENER = "orca-bench-check-listener";
+const LISTENER = "equip-bench-check-listener";
 const LISTEN_PORT = "18765";
 // Only no route, unreachable or a timeout count. "Connection refused" means the host answered, so it fails.
 const UNREACHABLE =

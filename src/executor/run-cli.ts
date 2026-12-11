@@ -2,13 +2,13 @@ import { statSync } from "node:fs";
 import { basename, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { repoRoot } from "#/lib/config";
-import { findSetup, orcaDir } from "#/lib/home";
+import { equipDir, findSetup } from "#/lib/home";
 import { AUTH, EXTRA_ENV, runStages } from "./run";
 
 export const RUN_USAGE =
-	"Usage: orca run [<setup.json> or part of a saved setup's name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet]";
+	"Usage: equip run [<setup.json> or part of a saved setup's name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet]";
 
-/** orca run: runs a setup's stages with claude from PATH, prints run.json, and returns the exit code. */
+/** equip run: runs a setup's stages with claude from PATH, prints run.json, and returns the exit code. */
 export async function runCommand(
 	argv: string[],
 	env: Record<string, string | undefined>,
@@ -39,11 +39,11 @@ export async function runCommand(
 		io.err(RUN_USAGE);
 		return 2;
 	}
-	// The subscription token wins: ~/.orca/.env often holds an API key for the triage as well.
+	// The subscription token wins: ~/.equip/.env often holds an API key for the triage as well.
 	const auth = AUTH.find((k) => env[k]);
 	if (!auth) {
 		io.err(
-			"orca run needs CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` for a Claude subscription) or ANTHROPIC_API_KEY.",
+			"equip run needs CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` for a Claude subscription) or ANTHROPIC_API_KEY.",
 		);
 		return 2;
 	}
@@ -80,7 +80,7 @@ export async function runCommand(
 				a.values["run-id"] ?? new Date().toISOString().replace(/[:.]/g, "-"),
 			// Default: outside the repo, so the agents can't edit their own record.
 			recordRoot: resolve(
-				a.values["record-root"] ?? orcaDir("runs", repo, home),
+				a.values["record-root"] ?? equipDir("runs", repo, home),
 			),
 			tierOnly: a.values["tier-only"],
 			progress: a.values.quiet ? undefined : io.err,

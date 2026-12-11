@@ -83,7 +83,7 @@ const exitOnSigint = () => {
  * `timeout` inside the container. The container is removed even when this throws.
  */
 const runTests = (t: Task, patch: string, seconds = DEFAULT_TIMEOUT) => {
-	const name = `orca-bench-${t.id}-${randomBytes(4).toString("hex")}`;
+	const name = `equip-bench-${t.id}-${randomBytes(4).toString("hex")}`;
 	try {
 		const { out, err, code } = sh(
 			[

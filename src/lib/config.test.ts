@@ -24,7 +24,7 @@ import {
 } from "./config";
 
 test("defaults apply when nothing, or only empty values, are set", () => {
-	const c = readConfig({ ORCA_MODEL_LIGHT: "", ORCA_AGENT_MODEL: "" });
+	const c = readConfig({ EQUIP_MODEL_LIGHT: "", EQUIP_AGENT_MODEL: "" });
 	assert.equal(c.agentModel, "anthropic:claude-sonnet-5-5");
 	assert.deepEqual(c.models, {
 		light: "anthropic:claude-haiku-5-5",
@@ -34,23 +34,23 @@ test("defaults apply when nothing, or only empty values, are set", () => {
 	});
 	// Off by default, so the defaults are what the benchmark measures.
 	assert.equal(c.webSearch, undefined);
-	assert.deepEqual(readConfig({ ORCA_WEB_SEARCH: "true" }).webSearch, {
+	assert.deepEqual(readConfig({ EQUIP_WEB_SEARCH: "true" }).webSearch, {
 		maxUses: 3,
 	});
 });
 
 test("tiers, search and the agent model can be overridden", () => {
 	const c = readConfig({
-		ORCA_AGENT_MODEL: "openai:gpt-5",
-		ORCA_MODEL_LIGHT: "google-genai:gemini-flash",
-		ORCA_WEB_SEARCH_MAX_USES: "5",
+		EQUIP_AGENT_MODEL: "openai:gpt-5",
+		EQUIP_MODEL_LIGHT: "google-genai:gemini-flash",
+		EQUIP_WEB_SEARCH_MAX_USES: "5",
 	});
 	assert.equal(c.models.light, "google-genai:gemini-flash");
 	assert.equal(c.models.strong, "anthropic:claude-opus-5-5");
 	assert.equal(c.webSearch, undefined);
-	assert.equal(readConfig({ ORCA_WEB_SEARCH: "false" }).webSearch, undefined);
+	assert.equal(readConfig({ EQUIP_WEB_SEARCH: "false" }).webSearch, undefined);
 	assert.deepEqual(
-		readConfig({ ORCA_WEB_SEARCH: "true", ORCA_WEB_SEARCH_MAX_USES: "5" })
+		readConfig({ EQUIP_WEB_SEARCH: "true", EQUIP_WEB_SEARCH_MAX_USES: "5" })
 			.webSearch,
 		{
 			maxUses: 5,
@@ -60,39 +60,39 @@ test("tiers, search and the agent model can be overridden", () => {
 
 test("a malformed setting stops the app with its name", () => {
 	assert.throws(
-		() => readConfig({ ORCA_AGENT_MODEL: "sonnet" }),
-		/ORCA_AGENT_MODEL/,
+		() => readConfig({ EQUIP_AGENT_MODEL: "sonnet" }),
+		/EQUIP_AGENT_MODEL/,
 	);
 	assert.throws(
-		() => readConfig({ ORCA_MODEL_LIGHT: "haiku" }),
-		/ORCA_MODEL_LIGHT/,
+		() => readConfig({ EQUIP_MODEL_LIGHT: "haiku" }),
+		/EQUIP_MODEL_LIGHT/,
 	);
 	assert.throws(
-		() => readConfig({ ORCA_MODEL_FRONTIER: "fable" }),
-		/ORCA_MODEL_FRONTIER/,
+		() => readConfig({ EQUIP_MODEL_FRONTIER: "fable" }),
+		/EQUIP_MODEL_FRONTIER/,
 	);
 	assert.throws(
-		() => readConfig({ ORCA_WEB_SEARCH_MAX_USES: "0" }),
-		/ORCA_WEB_SEARCH_MAX_USES/,
+		() => readConfig({ EQUIP_WEB_SEARCH_MAX_USES: "0" }),
+		/EQUIP_WEB_SEARCH_MAX_USES/,
 	);
 });
 
 test("the plain model harness has no web search", () => {
 	const c = readConfig({
-		ORCA_HARNESS: "model",
-		ORCA_TRACE_FILE: "t.jsonl",
+		EQUIP_HARNESS: "model",
+		EQUIP_TRACE_FILE: "t.jsonl",
 	});
 	assert.deepEqual(
 		[c.harness, c.webSearch, c.traceFile],
 		["model", undefined, "t.jsonl"],
 	);
 	assert.equal(readConfig({}).harness, "deepagents");
-	assert.throws(() => readConfig({ ORCA_HARNESS: "crew" }), /ORCA_HARNESS/);
+	assert.throws(() => readConfig({ EQUIP_HARNESS: "crew" }), /EQUIP_HARNESS/);
 });
 
 test("provider names with hyphens and model names with colons are accepted", () => {
 	for (const model of ["google-genai:gemini-flash", "ollama:qwen3.8:27b-mlx"])
-		assert.equal(readConfig({ ORCA_AGENT_MODEL: model }).agentModel, model);
+		assert.equal(readConfig({ EQUIP_AGENT_MODEL: model }).agentModel, model);
 });
 
 test("every setting is documented in .env.example", () => {
@@ -106,7 +106,7 @@ test("every setting is documented in .env.example", () => {
 const dir = () => realpathSync(mkdtempSync(join(tmpdir(), "config-")));
 const teamFile = (body: unknown) => {
 	const root = dir();
-	writeFileSync(join(root, "orca.config.json"), JSON.stringify(body));
+	writeFileSync(join(root, "equip.config.json"), JSON.stringify(body));
 	return root;
 };
 
@@ -120,7 +120,7 @@ test("the team file sets what the env leaves unset", () => {
 		tracing: { enabled: true, exporter: "file", file: "t.jsonl" },
 	});
 	const file = readTeamConfig(root);
-	const c = readConfig({ ORCA_MODEL_STRONG: "openai:o5" }, file);
+	const c = readConfig({ EQUIP_MODEL_STRONG: "openai:o5" }, file);
 	assert.equal(c.agentModel, "openai:gpt-5");
 	assert.equal(c.harness, "model");
 	assert.equal(c.models.light, "openai:gpt-5-mini");
@@ -138,16 +138,16 @@ test("an env value that differs from the team file prints one note per setting",
 	};
 	const c = readConfig(
 		{
-			ORCA_AGENT_MODEL: "anthropic:claude-sonnet-5-5",
-			ORCA_MODEL_STRONG: "anthropic:claude-opus-5-5",
-			ORCA_WEB_SEARCH_MAX_USES: "4",
+			EQUIP_AGENT_MODEL: "anthropic:claude-sonnet-5-5",
+			EQUIP_MODEL_STRONG: "anthropic:claude-opus-5-5",
+			EQUIP_WEB_SEARCH_MAX_USES: "4",
 		},
 		file,
 	);
 	assert.equal(c.agentModel, "anthropic:claude-sonnet-5-5");
 	assert.deepEqual(c.notices, [
-		"note  ORCA_AGENT_MODEL from your environment overrides triageModel in orca.config.json (anthropic:claude-sonnet-5-5 instead of anthropic:claude-fable-5-2).",
-		"note  ORCA_WEB_SEARCH_MAX_USES from your environment overrides webSearch.maxUses in orca.config.json (4 instead of 2).",
+		"note  EQUIP_AGENT_MODEL from your environment overrides triageModel in equip.config.json (anthropic:claude-sonnet-5-5 instead of anthropic:claude-fable-5-2).",
+		"note  EQUIP_WEB_SEARCH_MAX_USES from your environment overrides webSearch.maxUses in equip.config.json (4 instead of 2).",
 	]);
 });
 
@@ -159,32 +159,32 @@ test("the team file refuses unknown keys, so a key cannot be committed in it", (
 	])
 		assert.throws(
 			() => readTeamConfig(teamFile(body)),
-			/orca\.config\.json.*(anthropicApiKey|apiKey|headers)/s,
+			/equip\.config\.json.*(anthropicApiKey|apiKey|headers)/s,
 		);
 });
 
 test("a malformed team file names the file and the setting", () => {
 	assert.throws(
 		() => readTeamConfig(teamFile({ triageModel: "sonnet" })),
-		/orca\.config\.json.*triageModel/s,
+		/equip\.config\.json.*triageModel/s,
 	);
 	assert.throws(
 		() =>
 			readTeamConfig(
 				teamFile({ tracing: { enabled: true, exporter: "file" } }),
 			),
-		/orca\.config\.json.*tracing/s,
+		/equip\.config\.json.*tracing/s,
 	);
 	const root = dir();
-	writeFileSync(join(root, "orca.config.json"), "{ not json");
-	assert.throws(() => readTeamConfig(root), /orca\.config\.json/);
+	writeFileSync(join(root, "equip.config.json"), "{ not json");
+	assert.throws(() => readTeamConfig(root), /equip\.config\.json/);
 	assert.deepEqual(readTeamConfig(dir()), {});
 });
 
 test("tracing on without an endpoint warns once and stays off", () => {
 	const file = { tracing: { enabled: true, exporter: "otlp" as const } };
 	assert.deepEqual(readConfig({}, file).notices, [
-		"warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.orca/.env, or set tracing.exporter to file with tracing.file in orca.config.json.",
+		"warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.equip/.env, or set tracing.exporter to file with tracing.file in equip.config.json.",
 	]);
 	assert.deepEqual(
 		readConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:6006" }, file)
@@ -199,18 +199,18 @@ test("tracing on without an endpoint warns once and stays off", () => {
 
 test("the committed JSON Schema of the team file matches the zod source; run bun run schema", () => {
 	const committed = readFileSync(
-		new URL("../../schema/orca-config-1.json", import.meta.url),
+		new URL("../../schema/equip-config-1.json", import.meta.url),
 		"utf8",
 	);
 	assert.equal(committed, teamConfigJsonSchema());
 });
 
-test("the repo is ORCA_REPO, else the git root of the working directory, else the working directory", () => {
+test("the repo is EQUIP_REPO, else the git root of the working directory, else the working directory", () => {
 	const root = dir();
 	execFileSync("git", ["init", "-q"], { cwd: root });
 	mkdirSync(join(root, "packages/web"), { recursive: true });
 	assert.equal(repoRoot({}, join(root, "packages/web")), root);
-	assert.equal(repoRoot({ ORCA_REPO: "/elsewhere" }, root), "/elsewhere");
+	assert.equal(repoRoot({ EQUIP_REPO: "/elsewhere" }, root), "/elsewhere");
 	const plain = dir();
 	assert.equal(repoRoot({}, plain), plain);
 });
@@ -222,13 +222,23 @@ test("an old TRIAGE_ variable warns once that it is no longer read", () => {
 			TRIAGE_HARNESS: "model",
 		}).notices,
 		[
-			"warning  TRIAGE_* is no longer read; rename to ORCA_* (see .env.example).",
+			"warning  TRIAGE_* is no longer read; rename to EQUIP_* (see .env.example).",
+		],
+	);
+});
+
+test("an old ORCA_ variable warns once that it is no longer read", () => {
+	assert.deepEqual(
+		readConfig({ ORCA_AGENT_MODEL: "anthropic:x", ORCA_HARNESS: "model" })
+			.notices,
+		[
+			"warning  ORCA_* is no longer read; rename to EQUIP_* (see .env.example).",
 		],
 	);
 });
 
 test("the triage model defaults to the standard tier's model", () => {
-	const fromEnv = readConfig({ ORCA_MODEL_STANDARD: "openai:gpt-5" });
+	const fromEnv = readConfig({ EQUIP_MODEL_STANDARD: "openai:gpt-5" });
 	assert.equal(fromEnv.agentModel, "openai:gpt-5");
 	assert.equal(fromEnv.webSearch, undefined);
 	assert.equal(
@@ -273,10 +283,10 @@ test("providers also refuses a personal env override, naming the variable", () =
 	assert.throws(
 		() =>
 			readConfig(
-				{ ORCA_AGENT_MODEL: "anthropic:claude-fable-5-2" },
+				{ EQUIP_AGENT_MODEL: "anthropic:claude-fable-5-2" },
 				{ providers: ["openai"], tiers: openaiTiers },
 			),
-		/providers lists only openai, but ORCA_AGENT_MODEL is anthropic:claude-fable-5-2$/,
+		/providers lists only openai, but EQUIP_AGENT_MODEL is anthropic:claude-fable-5-2$/,
 	);
 });
 
@@ -326,27 +336,27 @@ test("the base URL guard spares a member whose models are all on other listed pr
 test("an empty providers list is refused", () => {
 	assert.throws(
 		() => readTeamConfig(teamFile({ providers: [] })),
-		/orca\.config\.json.*providers/s,
+		/equip\.config\.json.*providers/s,
 	);
 });
 
 const endpoint = { OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:6006" };
 
 test("without a tracing block the env decides, as before", () => {
-	const c = readConfig({ ...endpoint, ORCA_TRACE_FILE: "t.jsonl" });
+	const c = readConfig({ ...endpoint, EQUIP_TRACE_FILE: "t.jsonl" });
 	assert.deepEqual([c.otlp, c.traceFile, c.notices], [true, "t.jsonl", []]);
 	assert.equal(readConfig({}).otlp, false);
 });
 
 test("tracing off in the team file turns off a personal endpoint and trace file, with a note each", () => {
 	const c = readConfig(
-		{ ...endpoint, ORCA_TRACE_FILE: "t.jsonl" },
+		{ ...endpoint, EQUIP_TRACE_FILE: "t.jsonl" },
 		{ tracing: { enabled: false, exporter: "otlp" } },
 	);
 	assert.deepEqual([c.otlp, c.traceFile], [false, undefined]);
 	assert.deepEqual(c.notices, [
-		"note  OTEL_EXPORTER_OTLP_ENDPOINT from your environment is ignored: tracing.enabled is false in orca.config.json.",
-		"note  ORCA_TRACE_FILE from your environment is ignored: tracing.enabled is false in orca.config.json.",
+		"note  OTEL_EXPORTER_OTLP_ENDPOINT from your environment is ignored: tracing.enabled is false in equip.config.json.",
+		"note  EQUIP_TRACE_FILE from your environment is ignored: tracing.enabled is false in equip.config.json.",
 	]);
 });
 
@@ -356,18 +366,18 @@ test("the file exporter turns off OTLP, and the otlp exporter turns off the trac
 	});
 	assert.deepEqual([file.otlp, file.traceFile], [false, "/r/t.jsonl"]);
 	assert.deepEqual(file.notices, [
-		"note  OTEL_EXPORTER_OTLP_ENDPOINT from your environment is ignored: tracing.exporter is file in orca.config.json.",
+		"note  OTEL_EXPORTER_OTLP_ENDPOINT from your environment is ignored: tracing.exporter is file in equip.config.json.",
 	]);
 	const otlp = readConfig(
 		{
 			OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://x",
-			ORCA_TRACE_FILE: "t.jsonl",
+			EQUIP_TRACE_FILE: "t.jsonl",
 		},
 		{ tracing: { enabled: true, exporter: "otlp" } },
 	);
 	assert.deepEqual([otlp.otlp, otlp.traceFile], [true, undefined]);
 	assert.deepEqual(otlp.notices, [
-		"note  ORCA_TRACE_FILE from your environment is ignored: tracing.exporter is otlp in orca.config.json.",
+		"note  EQUIP_TRACE_FILE from your environment is ignored: tracing.exporter is otlp in equip.config.json.",
 	]);
 });
 
@@ -379,23 +389,23 @@ test("a team trace file resolves against the repo root, an env one against the w
 	mkdirSync(join(root, "packages/web"), { recursive: true });
 	const file = readTeamConfig(repoRoot({}, join(root, "packages/web")));
 	assert.equal(readConfig({}, file).traceFile, join(root, "traces/t.jsonl"));
-	const mine = readConfig({ ORCA_TRACE_FILE: "mine.jsonl" }, file);
+	const mine = readConfig({ EQUIP_TRACE_FILE: "mine.jsonl" }, file);
 	assert.equal(mine.traceFile, "mine.jsonl");
 	assert.deepEqual(mine.notices, [
-		`note  ORCA_TRACE_FILE from your environment overrides tracing.file in orca.config.json (mine.jsonl instead of ${join(root, "traces/t.jsonl")}).`,
+		`note  EQUIP_TRACE_FILE from your environment overrides tracing.file in equip.config.json (mine.jsonl instead of ${join(root, "traces/t.jsonl")}).`,
 	]);
 });
 
-test("~/.orca/.env loads KEY=VALUE lines under the process environment, only while private", () => {
+test("~/.equip/.env loads KEY=VALUE lines under the process environment, only while private", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
 	const env: Record<string, string | undefined> = { KEEP: "shell" };
 	assert.equal(loadUserEnv(env, home), undefined);
 	assert.deepEqual(env, { KEEP: "shell" });
-	// ~/.orca as a file, not a folder, has no env file either.
-	writeFileSync(join(home, ".orca"), "");
+	// ~/.equip as a file, not a folder, has no env file either.
+	writeFileSync(join(home, ".equip"), "");
 	assert.equal(loadUserEnv(env, home), undefined);
-	rmSync(join(home, ".orca"));
-	mkdirSync(join(home, ".orca"));
+	rmSync(join(home, ".equip"));
+	mkdirSync(join(home, ".equip"));
 	const file = userEnvPath(home);
 	writeFileSync(
 		file,
@@ -405,7 +415,7 @@ test("~/.orca/.env loads KEY=VALUE lines under the process environment, only whi
 	chmodSync(file, 0o644);
 	assert.equal(
 		loadUserEnv(env, home),
-		"~/.orca/.env must be private: run chmod 600 ~/.orca/.env (or orca init)",
+		"~/.equip/.env must be private: run chmod 600 ~/.equip/.env (or equip init)",
 	);
 	// init goes on without it, and repairs the mode itself.
 	assert.equal(loadUserEnv(env, home, true), undefined);

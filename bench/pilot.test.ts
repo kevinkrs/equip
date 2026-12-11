@@ -14,7 +14,7 @@ import {
 import { CSV_HEADER } from "./run";
 import type { Task } from "./task";
 
-const tmp = mkdtempSync(join(tmpdir(), "orca-pilot-"));
+const tmp = mkdtempSync(join(tmpdir(), "equip-pilot-"));
 const task = (id: string): Task => ({
 	id,
 	source: "actual",

@@ -22,14 +22,14 @@ test("an empty or missing credential throws without echoing a value", () => {
 
 test("a task container reaches the API through the proxy and the collector directly", () => {
 	assert.deepEqual(taskEnv(), {
-		HTTPS_PROXY: "http://orca-bench-proxy:3128",
-		NO_PROXY: "orca-bench-otel",
+		HTTPS_PROXY: "http://equip-bench-proxy:3128",
+		NO_PROXY: "equip-bench-otel",
 		CLAUDE_CODE_ENABLE_TELEMETRY: "1",
 		CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1",
 		OTEL_LOGS_EXPORTER: "otlp",
 		OTEL_METRICS_EXPORTER: "otlp",
 		OTEL_TRACES_EXPORTER: "otlp",
 		OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
-		OTEL_EXPORTER_OTLP_ENDPOINT: "http://orca-bench-otel:4318",
+		OTEL_EXPORTER_OTLP_ENDPOINT: "http://equip-bench-otel:4318",
 	});
 });

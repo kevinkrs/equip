@@ -99,8 +99,8 @@ const agent = {
 export type Agent = z.infer<z.ZodObject<typeof agent>>;
 
 // What the triage hands to the executor. Readers ignore unknown fields; see the versioning rule in ARCHITECTURE.md.
-export const SETUP_SCHEMA = "orca.setup/1.0";
-const SUPPORTED_SCHEMA = /^orca\.setup\/1\.\d+$/;
+export const SETUP_SCHEMA = "equip.setup/1.0";
+const SUPPORTED_SCHEMA = /^equip\.setup\/1\.\d+$/;
 export const Setup = z
 	.looseObject({
 		schema: z.string().regex(SUPPORTED_SCHEMA),
@@ -119,7 +119,7 @@ export const Setup = z
 			profileHash: z
 				.string()
 				.describe(
-					"sha256 of the stored project profile file, .orca/profile.json.",
+					"sha256 of the stored project profile file, .equip/profile.json.",
 				),
 		}),
 		assessment: OpenAssessment,
@@ -198,7 +198,7 @@ export function parseSetup(data: unknown): Setup {
 	const schema = (data as { schema?: unknown } | null)?.schema;
 	if (typeof schema !== "string" || !SUPPORTED_SCHEMA.test(schema))
 		throw new Error(
-			`Unsupported setup schema ${JSON.stringify(schema)}: this version reads orca.setup/1.x only`,
+			`Unsupported setup schema ${JSON.stringify(schema)}: this version reads equip.setup/1.x only`,
 		);
 	return Setup.parse(data);
 }

@@ -152,7 +152,7 @@ export function judgeOne(e: Entry, img: Image, o: JudgeOptions) {
 	});
 	p.argv.push("--system-prompt", JUDGE_PROMPT);
 	const { stage, bin } = stagePlan(p.files, o.claudeBin);
-	const name = `orca-bench-judge-${randomBytes(4).toString("hex")}`;
+	const name = `equip-bench-judge-${randomBytes(4).toString("hex")}`;
 	try {
 		must([
 			"docker",

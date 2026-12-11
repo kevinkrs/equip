@@ -4,7 +4,7 @@
   "properties": {
     "schema": {
       "type": "string",
-      "pattern": "^orca\\.setup\\/1\\.\\d+$"
+      "pattern": "^equip\\.setup\\/1\\.\\d+$"
     },
     "ruleset": {
       "type": "string"
@@ -44,7 +44,7 @@
         },
         "profileHash": {
           "type": "string",
-          "description": "sha256 of the stored project profile file, .orca/profile.json."
+          "description": "sha256 of the stored project profile file, .equip/profile.json."
         }
       },
       "required": [

@@ -6,7 +6,7 @@ import { models, parallelOf, pkg, setupOf } from "./fixtures";
 const opts = {
 	repo: "/repo",
 	runDir: "/runs/r1",
-	configRoot: "/tmp/orca-cfg",
+	configRoot: "/tmp/equip-cfg",
 	setupHash: "h1",
 };
 
@@ -66,9 +66,9 @@ test("each process gets a fresh config dir of its own under configRoot", () => {
 	assert.deepStrictEqual(
 		plan.map((p) => p.env.CLAUDE_CONFIG_DIR),
 		[
-			"/tmp/orca-cfg/clarify-1",
-			"/tmp/orca-cfg/work-1",
-			"/tmp/orca-cfg/review-1",
+			"/tmp/equip-cfg/clarify-1",
+			"/tmp/equip-cfg/work-1",
+			"/tmp/equip-cfg/review-1",
 		],
 	);
 });
@@ -101,15 +101,15 @@ test("each process allows exactly its role's tools, so -p never needs a prompt",
 test("runDir must be absolute and outside the repo", () => {
 	const setup = setupOf([pkg("pay", 2)]);
 	assert.throws(
-		() => planRun(setup, { ...opts, runDir: ".orca/runs/r1" }),
-		/runDir .orca\/runs\/r1 must be an absolute path/,
+		() => planRun(setup, { ...opts, runDir: ".equip/runs/r1" }),
+		/runDir .equip\/runs\/r1 must be an absolute path/,
 	);
 	assert.throws(
-		() => planRun(setup, { ...opts, runDir: "/repo/.orca/runs/r1" }),
-		/runDir \/repo\/.orca\/runs\/r1 must be outside the repo/,
+		() => planRun(setup, { ...opts, runDir: "/repo/.equip/runs/r1" }),
+		/runDir \/repo\/.equip\/runs\/r1 must be outside the repo/,
 	);
 	const [work] = planRun(setup, opts);
-	assert.match(work.env.OTEL_RESOURCE_ATTRIBUTES, /orca\.run_id=r1,/);
+	assert.match(work.env.OTEL_RESOURCE_ATTRIBUTES, /equip\.run_id=r1,/);
 });
 
 test("configRoot must be absolute and outside the repo", () => {
@@ -378,11 +378,11 @@ test("a setup the executor cannot run is refused with a clear error", () => {
 test("each process carries its run, stage, agent and setup hash for the trace", () => {
 	const plan = planRun(setupOf([pkg("pay", 2)]), {
 		...opts,
-		runDir: "/x/.orca/runs/2026-12-05T10:00",
+		runDir: "/x/.equip/runs/2026-12-05T10:00",
 	});
 	assert.equal(
 		plan[0].env.OTEL_RESOURCE_ATTRIBUTES,
-		"orca.run_id=2026-12-05T10%3A00,orca.stage=work,orca.agent_id=work-1,orca.setup_hash=h1",
+		"equip.run_id=2026-12-05T10%3A00,equip.stage=work,equip.agent_id=work-1,equip.setup_hash=h1",
 	);
 	assert.ok(!("CLAUDE_CODE_OAUTH_TOKEN" in plan[0].env));
 });
@@ -401,7 +401,7 @@ const worker = {
 	attributes: { "bench.arm": "B", "bench.task": "t 1" },
 };
 
-// The bench parses a direct run's stdout as one JSON object, so only orca run's plan streams.
+// The bench parses a direct run's stdout as one JSON object, so only equip run's plan streams.
 test("planWorker builds one isolated claude -p process from a model, prompt, caps and paths", () => {
 	const p = planWorker(worker);
 	assert.deepEqual(p.argv, [
