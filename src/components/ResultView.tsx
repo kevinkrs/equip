@@ -163,7 +163,13 @@ export function ResultView({
 				: focusOnOpen
 					? document.getElementById("verdict-title")
 					: null;
-		target?.scrollIntoView({ block: "center" });
+		// Scroll only the result pane: scrollIntoView would also scroll the page around the site's demo iframe.
+		const box = target?.closest(".result-scroll");
+		if (box && target) {
+			const b = box.getBoundingClientRect();
+			const r = target.getBoundingClientRect();
+			box.scrollTop += r.top - b.top - (b.height - r.height) / 2;
+		}
 		target?.focus({ preventScroll: true });
 	}, []);
 	const agents = setup.steps.flatMap((s) => s.agents);

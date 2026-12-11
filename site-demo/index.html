@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex">
 <style>
 @font-face { font-family: "Manrope"; font-weight: 200 800; font-display: swap; src: url("../assets/fonts/manrope-latin.woff2") format("woff2"); }
+/* On touch, vertical swipes scroll the page around the demo; the app keeps touch-action: none. */
+@media (pointer: coarse) { body .canvas { touch-action: pan-y; } }
 </style>
 <title>Equip demo: the plan for actual #8878</title>
 </head>
