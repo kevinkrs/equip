@@ -227,6 +227,16 @@ test("an old TRIAGE_ variable warns once that it is no longer read", () => {
 	);
 });
 
+test("an old ORCA_ variable warns once that it is no longer read", () => {
+	assert.deepEqual(
+		readConfig({ ORCA_AGENT_MODEL: "anthropic:x", ORCA_HARNESS: "model" })
+			.notices,
+		[
+			"warning  ORCA_* is no longer read; rename to EQUIP_* (see .env.example).",
+		],
+	);
+});
+
 test("the triage model defaults to the standard tier's model", () => {
 	const fromEnv = readConfig({ EQUIP_MODEL_STANDARD: "openai:gpt-5" });
 	assert.equal(fromEnv.agentModel, "openai:gpt-5");

@@ -217,10 +217,11 @@ export function readConfig(
 					`note  ${k} from your environment overrides ${path} in ${CONFIG_FILE} (${set[k]} instead of ${v}).`,
 			),
 	);
-	if (Object.keys(env).some((k) => k.startsWith("TRIAGE_") && env[k]))
-		notices.push(
-			"warning  TRIAGE_* is no longer read; rename to EQUIP_* (see .env.example).",
-		);
+	for (const old of ["TRIAGE_", "ORCA_"])
+		if (Object.keys(env).some((k) => k.startsWith(old) && env[k]))
+			notices.push(
+				`warning  ${old}* is no longer read; rename to EQUIP_* (see .env.example).`,
+			);
 	if (t?.enabled && t.exporter === "otlp" && !endpoint)
 		notices.push(
 			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.equip/.env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,

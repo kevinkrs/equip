@@ -50,9 +50,9 @@ import { timedOut } from "./tokens";
 
 /**
  * A Claude Code arm is a model plus an optional appended prompt; nothing else differs. C is in
- * the table, not in the pilot set. D and D-tier are Equip: triage, then equip run, whose setup picks
+ * the table, not in the pilot set. D and D-tier run the equip CLI: triage, then equip run, whose setup picks
  * the models. D-triage only triages, so its setups can be compared without paying for runs.
- * E is Equip: an Opus lead runs the /equip skill from the task's fixed session triage.
+ * E runs the /equip plugin: an Opus lead runs the skill from the task's fixed session triage.
  */
 export const ARMS: Record<
 	string,

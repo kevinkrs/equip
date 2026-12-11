@@ -16,8 +16,8 @@ A typo doesn't need a design review, and a billing migration shouldn't ship with
 4. **Execution.** The worker runs as a subagent on the setup's model. The reviewers then read its changes, for at most 2 rounds.
 
 **Complex tickets** (30+ hours across 2+ areas, or complex work on money or auth) get more:
-- A design stop: a read-only agent on the strong tier writes a design, and the work starts only after you approve it.
-- A strong review in place of the standard one.
+- A design stop when a complexity-4+ package touches money or auth: a read-only agent on the strong tier writes a design, and the work starts only after you approve it.
+- A strong review in place of the standard one, of the complexity-4+ packages, or of every package when the ticket touches money, auth or personal data.
 - A design review for frontend packages.
 
 **Every decision names its rule.** The plan lists each rule that fired, its reason, and what would make the setup lighter. The model never picks the setup itself, so the same assessment always gives the same setup.
@@ -48,7 +48,7 @@ Once you say yes, your session runs the setup step by step. Nothing runs without
 1. **Your approval.** Equip shows the setup and asks whether to run it. Any answer but yes stops here.
 2. **A clean start.** If your working tree has uncommitted changes, Equip says so and suggests a fresh git worktree, so the review sees only the new work.
 3. **Clarify, if the ticket is unclear.** The session lists its open questions and waits for your answers. The worker and the reviewers both get them.
-4. **The design stop, on complex tickets.** A read-only agent on the strong tier writes the design. You read it and decide whether it gets built.
+4. **The design stop, on complex tickets with money or auth.** A read-only agent on the strong tier writes the design. You read it and decide whether it gets built.
 5. **The worker builds.** One subagent, on the model the rules picked, gets the ticket, the packages, your answers and the approved design, and makes the change.
 6. **Review and fix.** The reviewers read the diff: a strong review on risky or complex work, and a design review on frontend changes. If they find problems, the worker fixes them and every reviewer checks again, for at most 2 rounds. Anything still open is listed, not hidden.
 7. **The report.** You get one line per package, the review result, and what's still open. The lead session is told to leave the code to the agents. That is an instruction, not yet enforced.
@@ -90,13 +90,13 @@ The `equip` command also triages, runs and configures outside a Claude Code sess
 - **macOS or Linux** with bun. The `equip` command's shebang needs macOS or GNU coreutils 8.30 or newer.
 - **One worker per setup in `/equip`.** Setups with parallel workers aren't run in the session yet.
 - **Tickets:** an Asana link (read through your session's Asana tool) or pasted text. Other trackers: paste the text.
-- **The thresholds are first guesses.** The rules rest on published research (`docs/research/triage-foundations.md`), but their thresholds haven't been measured yet. The rules were tuned with Sonnet as the triage model, and Equip warns you if your session runs a lighter one.
+- **The thresholds are first guesses.** The rules rest on published research (`docs/research/triage-foundations.md`), but their thresholds haven't been measured yet. The rules were tuned with Sonnet as the triage model, and the skill tells the session to warn you if it runs a lighter one.
 - **Uncommitted changes** are reviewed together with the worker's. Run it in a fresh git worktree to keep them apart.
 - **Install from a clone.** There's no npm package or hosted marketplace yet.
 
 ## Does it work?
 
-On two epic tickets (wagtail #14477 and actual #8878), Equip reached the same result as plain Opus and a hand-built heavy setup. It cost 1.3–3.2× plain Opus per run (1.8× in total), and about as much as the heavy setup. With two runs per setup, this is a direction, not a measurement. [Every run, with its cost and test results](bench/results/epics-2026-12-09.md).
+On two epic tickets (wagtail #14477 and actual #8878), Equip reached the same result as plain Opus and a hand-built heavy setup: every run resolved the second ticket and none the first, and a blind judge found blocking problems in every diff. It cost 1.4× plain Opus on the first ticket and 2.8× on the second (1.8× in total), and about as much as the heavy setup. With two runs per setup, this is a direction, not a measurement. [Every run, with its cost and test results](bench/results/epics-2026-12-09.md).
 
 We publish every run's result, losses included.
 
