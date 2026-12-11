@@ -26,3 +26,5 @@ jobs:
       - run: bun test
       - run: bun run typecheck
       - run: bun run check
+      # The site's demo bundle is committed; a stale one would ship a demo that no longer matches the app.
+      - run: bunx vite build --config site-demo/vite.config.ts && git diff --exit-code -- site/demo
