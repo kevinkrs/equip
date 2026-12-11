@@ -198,6 +198,8 @@ h2 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.1; font-w
 }
 .code .copy:hover { background: #16244a; }
 .then { margin: 2rem 0 0; }
+.launch { margin: 2.5rem 0 0; padding-top: 1.5rem; border-top: 1px solid color-mix(in srgb, var(--muted) 30%, transparent); }
+.launch .label { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--accent); }
 .code.small pre { font-size: 0.95rem; }
 
 /* Closing and footer */
@@ -315,6 +317,14 @@ claude plugin install equip@equip-local</code></pre>
       </div>
       <p class="note">Bring the ticket from Asana, or paste its text. Your session reads it with the tools it already has, such as an Asana connector; <code>/equip</code> itself connects to nothing.</p>
       <p class="note">In the web UI (<code>/equip ui</code>), paste the ticket's text, or an Asana link once you've added an Asana token.</p>
+      <div class="launch">
+        <p class="label">Available at launch</p>
+        <p class="intro">You need Claude Code and Node.js.</p>
+        <div class="code small">
+          <pre><code>npx @kevinkrs/equip install</code></pre>
+        </div>
+        <p class="note">This adds Equip's plugin, with the <code>equip</code> command it runs, to Claude Code.</p>
+      </div>
       <p class="fine">Claude Code only, macOS or Linux, one worker per setup. <a href="https://github.com/kevinkrs/equip#requirements-and-limits">Requirements and limits →</a></p>
     </div>
   </section>
