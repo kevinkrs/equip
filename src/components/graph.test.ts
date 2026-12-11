@@ -60,10 +60,10 @@ const edgesOf = (
 		packages,
 	}).setup,
 ) => {
-	// Node ids are column-row; the column is the step's index.
+	const { nodes, edges } = buildGraph(setup.steps, packages);
 	const stage = (id: string) =>
-		id === "ticket" ? id : setup.steps[Number(id.split("-")[0])].stage;
-	return buildGraph(setup.steps, packages).edges.map(
+		id === "ticket" ? id : nodes.find((n) => n.id === id)?.step?.stage;
+	return edges.map(
 		(e) => `${stage(e.from)} ${e.from} > ${stage(e.to)} ${e.to}`,
 	);
 };
@@ -90,7 +90,7 @@ test("a complex ticket chains design, work, review and design review in order", 
 		"ticket ticket > design 0-0",
 		"design 0-0 > work 1-0",
 		"work 1-0 > review 2-0",
-		"review 2-0 > design-review 3-0",
+		"work 1-0 > design-review 2-1",
 	]);
 });
 

@@ -42,17 +42,30 @@ export type GraphNode = {
 };
 
 // Columns run left to right: the ticket, then one column per step. Every column is centred vertically.
+// A design review right after a review shares its column: both read the work, and neither reads the other.
 export function buildGraph(steps: Step[], packages: Assessment["packages"]) {
 	const dependsOn = new Map(packages.map((p) => [p.id, p.dependsOn]));
-	const tallest = Math.max(1, ...steps.map((s) => s.agents.length));
+	const groups: {
+		stage: Step["stage"];
+		label: string;
+		members: { agent: Agent; step: Step }[];
+	}[] = [];
+	for (const step of steps) {
+		const members = step.agents.map((agent) => ({ agent, step }));
+		const last = groups.at(-1);
+		if (step.stage === "design-review" && last?.stage === "review")
+			last.members.push(...members);
+		else groups.push({ stage: step.stage, label: step.label, members });
+	}
+	const tallest = Math.max(1, ...groups.map((g) => g.members.length));
 	const colHeight = (n: number) => n * NODE_H + (n - 1) * ROW_GAP;
 	const height = LABEL_H + colHeight(tallest);
 
 	const columns = [
 		{ label: "Ticket", ids: [TICKET] },
-		...steps.map((s, c) => ({
-			label: s.label,
-			ids: s.agents.map((_, i) => `${c}-${i}`),
+		...groups.map((g, c) => ({
+			label: g.label,
+			ids: g.members.map((_, i) => `${c}-${i}`),
 		})),
 	].map((col, c) => ({
 		...col,
@@ -65,8 +78,8 @@ export function buildGraph(steps: Step[], packages: Assessment["packages"]) {
 			id,
 			x: col.x,
 			y: col.y + i * (NODE_H + ROW_GAP),
-			agent: c ? steps[c - 1].agents[i] : undefined,
-			step: c ? steps[c - 1] : undefined,
+			agent: c ? groups[c - 1].members[i].agent : undefined,
+			step: c ? groups[c - 1].members[i].step : undefined,
 		})),
 	);
 
@@ -76,10 +89,11 @@ export function buildGraph(steps: Step[], packages: Assessment["packages"]) {
 	const feeds = new Set<string>(); // work nodes another work node depends on
 	let prev = [TICKET];
 	let entry = [TICKET]; // the last column that is not work
-	steps.forEach((step, c) => {
+	groups.forEach((group, c) => {
 		const ids = columns[c + 1].ids;
-		if (step.stage === "work") {
-			step.agents.forEach((agent, i) => {
+		const agents = group.members.map((m) => m.agent);
+		if (group.stage === "work") {
+			agents.forEach((agent, i) => {
 				const deps = [
 					...new Set(
 						agent.packages
@@ -93,13 +107,13 @@ export function buildGraph(steps: Step[], packages: Assessment["packages"]) {
 					edges.push({ from, to: ids[i] });
 			});
 			// Registered after the column, so packages done by one worker never link it to itself.
-			step.agents.forEach((agent, i) => {
+			agents.forEach((agent, i) => {
 				for (const id of agent.packages) owner.set(id, ids[i]);
 			});
 			work.push(...ids);
 		} else {
 			const from =
-				steps[c - 1]?.stage === "work"
+				groups[c - 1]?.stage === "work"
 					? work.filter((id) => !feeds.has(id))
 					: prev;
 			for (const f of from) for (const to of ids) edges.push({ from: f, to });
