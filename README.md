@@ -2,9 +2,11 @@
 
 # equip
 
-**Equip proposes and runs the right agent setup for each ticket.**
+**Agent configuration for complex tickets, decided by rules you can read.**
 
-A typo doesn't need a design review, and a billing migration shouldn't ship without one. Run `/equip <ticket>` in Claude Code. Equip rates the ticket, and a fixed ruleset picks the setup: which model does the work, whether someone clarifies first, and who reviews. You approve the setup, and it runs in your session.
+Equip reads a ticket and writes a plan: which model does the work, whether questions come first, who reviews, and the rule behind each choice. Any agent session can pick the plan up and run it: Claude Code with `/equip` today, and a headless export is planned.
+
+The plan isn't enforced yet. Your session is told to follow it, and nothing stops it from doing otherwise.
 
 ![The setup for a ticket in the Equip UI: stages, agents and model tiers](assets/readme/canvas.png)
 
