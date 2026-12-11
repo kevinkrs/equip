@@ -220,6 +220,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: c
   .steps .gate h3::after { display: block; margin-top: 0.2rem; }
 }
 </style>
+<noscript><style>.shot iframe { display: none; }</style></noscript>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -246,9 +247,9 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: c
     </div>
     <p class="fine">Open source, Apache-2.0. A Claude Code plugin.</p>
     <figure class="demo">
-      <p class="demo-label">A real plan from Equip, for a public ticket in Actual Budget.</p>
+      <p class="demo-label">A real plan from Equip, for a ticket written from Actual Budget's public PR #8878.</p>
       <div class="shot">
-        <noscript><img src="assets/canvas.png" width="2994" height="1722" alt="The Equip UI showing one ticket's setup: the ticket, rated 5 of 5 very hard, then an Opus 5.5 design stop, a Sonnet 5.5 worker on 7 packages in order, and an Opus 5.5 strong review."></noscript>
+        <noscript><p>The live demo needs JavaScript. The plan it shows is in <a href="https://github.com/kevinkrs/equip/blob/main/site-demo/actual-8878.json">site-demo/actual-8878.json</a>.</p></noscript>
         <iframe src="demo/index.html" title="Interactive demo: Equip's plan for actual #8878. Select a step to see the rule behind it." loading="eager"></iframe>
       </div>
       <figcaption>Triaged by Claude Sonnet in a Claude Code session, planned by ruleset 7.1. Ticket: <a href="https://github.com/actualbudget/actual/pull/8878">actualbudget/actual #8878</a>. This demo shows the plan only; nothing runs here.</figcaption>

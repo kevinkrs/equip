@@ -10,10 +10,9 @@ import { Setup } from "../src/lib/setup";
 import "../src/styles.css";
 import fixture from "./actual-8878.json";
 
-// Epic B rep 1 of the session triage run 2026-12-08T10-40-02-651Z, its assessment unchanged and replayed through
-// ruleset 7.1 with `equip plan` (same steps and models as under 7). Parsing proves it is a real setup.
+// Epic B's saved session triage (bench/epics/triage/actual-8878.json), planned by ruleset 7.1. Setup.parse checks it
+// against the schema the app reads.
 const t: Triage = Setup.parse(fixture);
-const TITLE = 'actual #8878 · Add an "is between" operator for dates and amounts';
 
 function Demo() {
 	const [graph, setGraph] = useState(true);
@@ -67,7 +66,7 @@ function Demo() {
 				</main>
 			)}
 			<header ref={bar} className="window bar">
-				<h1 className="text-base font-extrabold tracking-tight">{TITLE}</h1>
+				<h1 className="text-base font-extrabold tracking-tight">actual #8878 · {t.ticket.title}</h1>
 				<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
 					<button
 						type="button"
@@ -90,9 +89,11 @@ function Demo() {
 						</span>
 					)}
 				</div>
-				<div className="mt-2">
-					<TriageMeta t={t} />
-				</div>
+				{graph && (
+					<div className="mt-2">
+						<TriageMeta t={t} />
+					</div>
+				)}
 			</header>
 		</div>
 	);
