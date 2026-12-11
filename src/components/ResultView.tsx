@@ -132,11 +132,14 @@ export function ResultView({
 	selected,
 	focusOnOpen = false,
 	onSelect,
+	handoff = true,
 }: {
 	t: Triage;
 	selected?: string;
 	focusOnOpen?: boolean;
 	onSelect: (key?: string) => void;
+	// The site's demo has no server to build the command.
+	handoff?: boolean;
 }) {
 	const { hardness, assessment, setup } = t;
 	// Escape clears the selection from anywhere on the page.
@@ -271,7 +274,7 @@ export function ResultView({
 					)}
 					<p className="text-[var(--muted)]">{sentence(setup.summary)}</p>
 				</div>
-				<Handoff t={t} />
+				{handoff && <Handoff t={t} />}
 				<TriageMeta t={t} />
 			</section>
 
