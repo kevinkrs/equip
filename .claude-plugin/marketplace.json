@@ -1,5 +1,5 @@
 {
-  "name": "equip-local",
+  "name": "equip",
   "owner": { "name": "Equip" },
   "plugins": [
     {

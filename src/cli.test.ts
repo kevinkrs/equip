@@ -280,7 +280,7 @@ test("an unknown command prints the usage even with a broken team file", () => {
 	writeFileSync(join(root, "equip.config.json"), "{oops");
 	const r = run(root, {}, "bogus");
 	assert.equal(r.status, 2);
-	assert.match(r.stderr, /^Usage: equip init/);
+	assert.match(r.stderr, /^Usage: equip install/);
 });
 
 // equip run in a fresh git repo, with a fake claude first on PATH that fails when $FAIL is a file.

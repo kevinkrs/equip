@@ -1,12 +1,22 @@
 {
-  "name": "equip",
+  "name": "@kevinkrs/equip",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kevinkrs/equip.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "bin": {
-    "equip": "src/cli.ts"
+    "equip": "dist/equip.mjs"
   },
+  "files": [
+    "dist/equip.mjs",
+    "dist/client"
+  ],
   "imports": {
     "#/*": "./src/*"
   },
@@ -17,6 +27,8 @@
     "bench": "bun --env-file=.env.bench bench/cli.ts",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
+    "build:cli": "bun build src/node-entry.ts --target node --minify --outfile dist/equip.mjs --banner '#!/usr/bin/env node'",
+    "prepublishOnly": "bun run build && bun run build:cli",
     "preview": "vite preview",
     "format": "biome format",
     "lint": "biome lint",
