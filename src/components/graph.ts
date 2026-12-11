@@ -41,8 +41,8 @@ export type GraphNode = {
 	step?: Step;
 };
 
-// Columns run left to right: the ticket, then one column per step. Every column is centred vertically.
-// A design review right after a review shares its column: both read the work, and neither reads the other.
+// Columns run left to right: the ticket, then one column per step, except that a design review right after
+// a review shares its column (both read the work, neither reads the other). Every column is centred vertically.
 export function buildGraph(steps: Step[], packages: Assessment["packages"]) {
 	const dependsOn = new Map(packages.map((p) => [p.id, p.dependsOn]));
 	const groups: {

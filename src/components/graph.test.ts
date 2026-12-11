@@ -75,7 +75,7 @@ test("a solo ticket is a straight chain", () => {
 	]);
 });
 
-test("a complex ticket chains design, work, review and design review in order", () => {
+test("a complex ticket chains design and work, and the design review sits beside the review after the work", () => {
 	const packages = [
 		{ ...pkg("api"), complexity: 4, humanHours: 10 },
 		{ ...pkg("ui", ["api"]), area: "frontend" as const, humanHours: 8 },
@@ -92,6 +92,15 @@ test("a complex ticket chains design, work, review and design review in order", 
 		"work 1-0 > review 2-0",
 		"work 1-0 > design-review 2-1",
 	]);
+	assert.deepStrictEqual(
+		buildGraph(plan.setup.steps, packages).columns.map((c) => [c.label, c.ids]),
+		[
+			["Ticket", ["ticket"]],
+			["Design", ["0-0"]],
+			["Work", ["1-0"]],
+			["Review", ["2-0", "2-1"]],
+		],
+	);
 });
 
 test("waves of a v5 setup follow dependencies, and review starts from the work nothing depends on", () => {
