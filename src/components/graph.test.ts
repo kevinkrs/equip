@@ -60,10 +60,10 @@ const edgesOf = (
 		packages,
 	}).setup,
 ) => {
-	// Node ids are column-row; the column is the step's index.
+	const { nodes, edges } = buildGraph(setup.steps, packages);
 	const stage = (id: string) =>
-		id === "ticket" ? id : setup.steps[Number(id.split("-")[0])].stage;
-	return buildGraph(setup.steps, packages).edges.map(
+		id === "ticket" ? id : nodes.find((n) => n.id === id)?.step?.stage;
+	return edges.map(
 		(e) => `${stage(e.from)} ${e.from} > ${stage(e.to)} ${e.to}`,
 	);
 };
@@ -75,7 +75,7 @@ test("a solo ticket is a straight chain", () => {
 	]);
 });
 
-test("a complex ticket chains design, work, review and design review in order", () => {
+test("a complex ticket chains design and work, and the design review sits beside the review after the work", () => {
 	const packages = [
 		{ ...pkg("api"), complexity: 4, humanHours: 10 },
 		{ ...pkg("ui", ["api"]), area: "frontend" as const, humanHours: 8 },
@@ -90,8 +90,17 @@ test("a complex ticket chains design, work, review and design review in order", 
 		"ticket ticket > design 0-0",
 		"design 0-0 > work 1-0",
 		"work 1-0 > review 2-0",
-		"review 2-0 > design-review 3-0",
+		"work 1-0 > design-review 2-1",
 	]);
+	assert.deepStrictEqual(
+		buildGraph(plan.setup.steps, packages).columns.map((c) => [c.label, c.ids]),
+		[
+			["Ticket", ["ticket"]],
+			["Design", ["0-0"]],
+			["Work", ["1-0"]],
+			["Review", ["2-0", "2-1"]],
+		],
+	);
 });
 
 test("waves of a v5 setup follow dependencies, and review starts from the work nothing depends on", () => {
