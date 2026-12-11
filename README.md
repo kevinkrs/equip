@@ -76,7 +76,7 @@ The plugin loads in place from the clone, so after a `git pull` a new session or
 From inside the repository the ticket belongs to:
 
 ```
-/equip <Asana link or ticket text>
+/equip <Asana or GitHub issue link, or ticket text>
 /equip ui
 ```
 
@@ -91,7 +91,7 @@ The `equip` command also triages, runs and configures outside a Claude Code sess
 - **Claude Code only.** The plugin targets Claude Code. Other harnesses aren't supported.
 - **macOS or Linux** with bun. The `equip` command's shebang needs macOS or GNU coreutils 8.30 or newer.
 - **One worker per setup in `/equip`.** Setups with parallel workers aren't run in the session yet.
-- **Tickets:** an Asana link (read through your session's Asana tool) or pasted text. Other trackers: paste the text.
+- **Tickets:** an Asana link (read through your session's Asana tool), a GitHub issue link (read with `gh`), or pasted text. Other trackers: paste the text.
 - **The thresholds are first guesses.** The rules rest on published research (`docs/research/triage-foundations.md`), but their thresholds haven't been measured yet. The rules were tuned with Sonnet as the triage model, and the skill tells the session to warn you if it runs a lighter one.
 - **Uncommitted changes** are reviewed together with the worker's. Run it in a fresh git worktree to keep them apart.
 - **Install from a clone.** There's no npm package or hosted marketplace yet.
