@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { pkg, setupOf } from "./executor/fixtures";
 import { userEnvPath } from "./lib/config";
-import { orcaDir } from "./lib/home";
+import { equipDir } from "./lib/home";
 
 const repo = new URL("..", import.meta.url).pathname;
 const changes = () =>
@@ -29,7 +29,7 @@ const changes = () =>
 	});
 const before = changes();
 
-// A fresh working directory and home, so the CLI reads no ~/.orca/.env and writes no profile into this repo.
+// A fresh working directory and home, so the CLI reads no ~/.equip/.env and writes no profile into this repo.
 const run = (cwd: string, env: Record<string, string>, ...args: string[]) =>
 	runWith(cwd, env, "", ...args);
 const runWith = (
@@ -68,10 +68,10 @@ for (const out of [["--out=x.json"], ["--out", "x.json"]])
 	});
 
 for (const args of [["--port", "x"], ["--port", "0"], ["--bogus"], ["extra"]])
-	test(`orca ui ${args.join(" ")} prints its usage and exits 2`, () => {
+	test(`equip ui ${args.join(" ")} prints its usage and exits 2`, () => {
 		const r = cli("ui", ...args);
 		assert.equal(r.status, 2);
-		assert.equal(r.stderr, "Usage: orca ui [--port N]\n");
+		assert.equal(r.stderr, "Usage: equip ui [--port N]\n");
 	});
 
 test("ticket text starting with - is read after --", () => {
@@ -101,35 +101,35 @@ test("profile from a subfolder writes to the git root and notes each env overrid
 	mkdirSync(join(root, "packages/web"), { recursive: true });
 	writeFileSync(join(root, "packages/web/index.ts"), "");
 	writeFileSync(
-		join(root, "orca.config.json"),
+		join(root, "equip.config.json"),
 		JSON.stringify({ tiers: { strong: "anthropic:claude-opus-5-5" } }),
 	);
 	execFileSync("git", ["add", "."], { cwd: root });
 	const r = run(
 		join(root, "packages/web"),
-		{ ORCA_MODEL_STRONG: "openai:o5" },
+		{ EQUIP_MODEL_STRONG: "openai:o5" },
 		"profile",
 	);
 	assert.equal(r.status, 0, r.stderr);
-	assert.ok(existsSync(join(root, ".orca/profile.json")));
+	assert.ok(existsSync(join(root, ".equip/profile.json")));
 	assert.match(
 		r.stdout,
-		new RegExp(`^Wrote ${join(root, ".orca/profile.json")}:`),
+		new RegExp(`^Wrote ${join(root, ".equip/profile.json")}:`),
 	);
-	assert.ok(!existsSync(join(root, "packages/web/.orca")));
+	assert.ok(!existsSync(join(root, "packages/web/.equip")));
 	assert.equal(
 		r.stderr,
-		"note  ORCA_MODEL_STRONG from your environment overrides tiers.strong in orca.config.json (openai:o5 instead of anthropic:claude-opus-5-5).\n",
+		"note  EQUIP_MODEL_STRONG from your environment overrides tiers.strong in equip.config.json (openai:o5 instead of anthropic:claude-opus-5-5).\n",
 	);
 });
 
-// Run as `orca` runs after bun link: through the shebang. The test sandbox refuses any file named .env,
+// Run as `equip` runs after bun link: through the shebang. The test sandbox refuses any file named .env,
 // so the repo's file is .env.development, which Bun autoloads from the working directory the same way.
-test("orca ignores the working directory's env files and reads ~/.orca/.env", () => {
+test("equip ignores the working directory's env files and reads ~/.equip/.env", () => {
 	const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	const other = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	const home = realpathSync(mkdtempSync(join(tmpdir(), "cli-home-")));
-	writeFileSync(join(cwd, ".env.development"), `ORCA_REPO=${other}\n`);
+	writeFileSync(join(cwd, ".env.development"), `EQUIP_REPO=${other}\n`);
 	const profile = () =>
 		spawnSync(new URL("cli.ts", import.meta.url).pathname, ["profile"], {
 			cwd,
@@ -138,21 +138,21 @@ test("orca ignores the working directory's env files and reads ~/.orca/.env", ()
 		});
 	let r = profile();
 	assert.equal(r.status, 0, r.stderr);
-	assert.match(r.stdout, new RegExp(`^Wrote ${join(cwd, ".orca")}`));
-	mkdirSync(join(home, ".orca"));
-	writeFileSync(userEnvPath(home), `ORCA_REPO=${other}\n`, {
+	assert.match(r.stdout, new RegExp(`^Wrote ${join(cwd, ".equip")}`));
+	mkdirSync(join(home, ".equip"));
+	writeFileSync(userEnvPath(home), `EQUIP_REPO=${other}\n`, {
 		mode: 0o600,
 	});
 	r = profile();
 	assert.equal(r.status, 0, r.stderr);
-	assert.match(r.stdout, new RegExp(`^Wrote ${join(other, ".orca")}`));
+	assert.match(r.stdout, new RegExp(`^Wrote ${join(other, ".equip")}`));
 });
 
-test("a ~/.orca/.env others can read stops every command but init, which makes it private", () => {
+test("a ~/.equip/.env others can read stops every command but init, which makes it private", () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	execFileSync("git", ["init", "-q"], { cwd: root });
 	const home = realpathSync(mkdtempSync(join(tmpdir(), "cli-home-")));
-	mkdirSync(join(home, ".orca"));
+	mkdirSync(join(home, ".equip"));
 	writeFileSync(userEnvPath(home), "ANTHROPIC_API_KEY=sk-file-test\n", {
 		mode: 0o644,
 	});
@@ -161,7 +161,7 @@ test("a ~/.orca/.env others can read stops every command but init, which makes i
 	assert.equal(r.status, 1);
 	assert.equal(
 		r.stderr,
-		"~/.orca/.env must be private: run chmod 600 ~/.orca/.env (or orca init)\n",
+		"~/.equip/.env must be private: run chmod 600 ~/.equip/.env (or equip init)\n",
 	);
 	r = run(
 		root,
@@ -181,7 +181,7 @@ test("a ~/.orca/.env others can read stops every command but init, which makes i
 	assert.equal(r.status, 1);
 	assert.equal(
 		r.stderr,
-		"~/.orca/.env is a folder: Orca reads it as a file. Move it away, then put your settings in a file there.\n",
+		"~/.equip/.env is a folder: Equip reads it as a file. Move it away, then put your settings in a file there.\n",
 	);
 });
 
@@ -232,11 +232,11 @@ test("init --yes writes the team file at the git root, checked against a fake /v
 		/^ok {2}Key works with Anthropic \(4 models available\)\.$/m,
 	);
 	assert.equal(
-		JSON.parse(readFileSync(join(root, "orca.config.json"), "utf8"))
+		JSON.parse(readFileSync(join(root, "equip.config.json"), "utf8"))
 			.triageModel,
 		"anthropic:claude-sonnet-5-5",
 	);
-	assert.ok(existsSync(join(root, ".orca/profile.json")));
+	assert.ok(existsSync(join(root, ".equip/profile.json")));
 	assert.ok(!existsSync(join(root, ".env")));
 });
 
@@ -277,13 +277,13 @@ test("Ctrl+C during init --yes stops with 130 and writes nothing", async () => {
 test("an unknown command prints the usage even with a broken team file", () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	execFileSync("git", ["init", "-q"], { cwd: root });
-	writeFileSync(join(root, "orca.config.json"), "{oops");
+	writeFileSync(join(root, "equip.config.json"), "{oops");
 	const r = run(root, {}, "bogus");
 	assert.equal(r.status, 2);
-	assert.match(r.stderr, /^Usage: orca init/);
+	assert.match(r.stderr, /^Usage: equip init/);
 });
 
-// orca run in a fresh git repo, with a fake claude first on PATH that fails when $FAIL is a file.
+// equip run in a fresh git repo, with a fake claude first on PATH that fails when $FAIL is a file.
 const runFixture = () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-run-")));
 	const git = (...a: string[]) =>
@@ -313,7 +313,7 @@ const runFixture = () => {
 	const setup = join(tools, "setup.json");
 	writeFileSync(setup, JSON.stringify(setupOf([pkg("pay", 2)], { risk: 4 })));
 	const records = mkdtempSync(join(tmpdir(), "cli-run-records-"));
-	const orca = (env: Record<string, string>, ...args: string[]) =>
+	const equip = (env: Record<string, string>, ...args: string[]) =>
 		run(
 			root,
 			{
@@ -325,13 +325,13 @@ const runFixture = () => {
 			"run",
 			...args,
 		);
-	return { root, orca, setup, records, fail, auth: join(tools, "auth") };
+	return { root, equip, setup, records, fail, auth: join(tools, "auth") };
 };
 const token = { CLAUDE_CODE_OAUTH_TOKEN: "fake-token" };
 
-test("orca run prints the run summary and exits 0 when every stage is ok", () => {
+test("equip run prints the run summary and exits 0 when every stage is ok", () => {
 	const f = runFixture();
-	const r = f.orca(
+	const r = f.equip(
 		token,
 		f.setup,
 		"--record-root",
@@ -349,10 +349,10 @@ test("orca run prints the run summary and exits 0 when every stage is ok", () =>
 	assert.ok(existsSync(join(f.records, "r1", "run.json")));
 });
 
-test("orca run exits 1 when a stage fails, and runs tier-only with --tier-only", () => {
+test("equip run exits 1 when a stage fails, and runs tier-only with --tier-only", () => {
 	const f = runFixture();
 	writeFileSync(f.fail, "");
-	const r = f.orca(token, f.setup, "--record-root", f.records, "--tier-only");
+	const r = f.equip(token, f.setup, "--record-root", f.records, "--tier-only");
 	assert.equal(r.status, 1);
 	const summary = JSON.parse(r.stdout);
 	assert.equal(summary.status, "failed");
@@ -365,9 +365,9 @@ test("orca run exits 1 when a stage fails, and runs tier-only with --tier-only",
 	assert.match(id, /^[A-Za-z0-9_-]+$/);
 });
 
-test("orca run prefers the subscription token, passes only it, and says what bills", () => {
+test("equip run prefers the subscription token, passes only it, and says what bills", () => {
 	const f = runFixture();
-	const r = f.orca(
+	const r = f.equip(
 		{ ...token, ANTHROPIC_API_KEY: "k" },
 		f.setup,
 		"--record-root",
@@ -390,9 +390,9 @@ test("orca run prefers the subscription token, passes only it, and says what bil
 	);
 });
 
-test("orca run with only an API key bills the API key", () => {
+test("equip run with only an API key bills the API key", () => {
 	const f = runFixture();
-	const r = f.orca(
+	const r = f.equip(
 		{ ANTHROPIC_API_KEY: "k" },
 		f.setup,
 		"--record-root",
@@ -407,38 +407,38 @@ test("orca run with only an API key bills the API key", () => {
 	assert.equal(JSON.parse(r.stdout).billing, "API key");
 });
 
-test("orca run without auth says how to get a subscription token", () => {
+test("equip run without auth says how to get a subscription token", () => {
 	const f = runFixture();
-	const r = f.orca({}, f.setup, "--record-root", f.records);
+	const r = f.equip({}, f.setup, "--record-root", f.records);
 	assert.equal(r.status, 2);
 	assert.equal(
 		r.stderr,
-		"orca run needs CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` for a Claude subscription) or ANTHROPIC_API_KEY.\n",
+		"equip run needs CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token` for a Claude subscription) or ANTHROPIC_API_KEY.\n",
 	);
 	assert.deepEqual(readdirSync(f.records), []);
 	assert.ok(!r.stderr.includes("fake-token"));
 });
 
-test("orca run creates a --record-root that doesn't exist yet", () => {
+test("equip run creates a --record-root that doesn't exist yet", () => {
 	const f = runFixture();
 	const root = join(mkdtempSync(join(tmpdir(), "cli-rr-")), "a", "b");
-	const r = f.orca(token, f.setup, "--record-root", root, "--run-id", "r1");
+	const r = f.equip(token, f.setup, "--record-root", root, "--run-id", "r1");
 	assert.equal(r.status, 0, r.stderr);
 	assert.ok(existsSync(join(root, "r1", "run.json")));
 });
 
-test("orca run without --record-root keeps the record under ~/.orca/runs, outside the repo", () => {
+test("equip run without --record-root keeps the record under ~/.equip/runs, outside the repo", () => {
 	const f = runFixture();
 	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
-	const r = f.orca({ ...token, HOME: home }, f.setup, "--run-id", "r1");
+	const r = f.equip({ ...token, HOME: home }, f.setup, "--run-id", "r1");
 	assert.equal(r.status, 0, r.stderr);
-	assert.ok(existsSync(join(orcaDir("runs", f.root, home), "r1", "run.json")));
+	assert.ok(existsSync(join(equipDir("runs", f.root, home), "r1", "run.json")));
 });
 
-// Setups as orca triage saves them for the fixture's repo.
+// Setups as equip triage saves them for the fixture's repo.
 const savedSetups = (root: string, ...names: string[]) => {
 	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
-	const dir = orcaDir("setups", root, home);
+	const dir = equipDir("setups", root, home);
 	mkdirSync(dir, { recursive: true });
 	// Each file holds a different package, so a test can tell which one ran.
 	for (const [i, n] of names.entries())
@@ -449,19 +449,19 @@ const savedSetups = (root: string, ...names: string[]) => {
 	return { home, dir };
 };
 
-test("orca run with no setup runs the repo's newest one and says which", () => {
+test("equip run with no setup runs the repo's newest one and says which", () => {
 	const f = runFixture();
 	const s = savedSetups(
 		f.root,
 		"2026-12-07T09-00-00-000Z-old.json",
 		"2026-12-07T10-00-00-000Z-new.json",
 	);
-	const r = f.orca({ ...token, HOME: s.home }, "--run-id", "r1");
+	const r = f.equip({ ...token, HOME: s.home }, "--run-id", "r1");
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stderr, /^setup: 2026-12-07T10-00-00-000Z-new\.json\n/m);
 	assert.equal(
 		readFileSync(
-			join(orcaDir("runs", f.root, s.home), "r1", "setup.json"),
+			join(equipDir("runs", f.root, s.home), "r1", "setup.json"),
 			"utf8",
 		),
 		readFileSync(join(s.dir, "2026-12-07T10-00-00-000Z-new.json"), "utf8"),
@@ -472,17 +472,17 @@ test("orca run with no setup runs the repo's newest one and says which", () => {
 	);
 });
 
-test("orca run <name> picks a saved setup by part of its name; an ambiguous name lists the matches", () => {
+test("equip run <name> picks a saved setup by part of its name; an ambiguous name lists the matches", () => {
 	const f = runFixture();
 	const s = savedSetups(
 		f.root,
 		"2026-12-07T09-00-00-000Z-fix-login.json",
 		"2026-12-07T10-00-00-000Z-fix-checkout.json",
 	);
-	let r = f.orca({ ...token, HOME: s.home }, "login", "--run-id", "r1");
+	let r = f.equip({ ...token, HOME: s.home }, "login", "--run-id", "r1");
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stderr, /^setup: 2026-12-07T09-00-00-000Z-fix-login\.json\n/m);
-	r = f.orca({ ...token, HOME: s.home }, "fix");
+	r = f.equip({ ...token, HOME: s.home }, "fix");
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /"fix" matches several setups/);
 	assert.match(r.stderr, /fix-checkout\.json\n.*fix-login\.json/s);
@@ -492,23 +492,23 @@ test("a folder with the name's name doesn't hide the saved setup; a missing path
 	const f = runFixture();
 	const s = savedSetups(f.root, "2026-12-07T09-00-00-000Z-fix-checkout.json");
 	mkdirSync(join(f.root, "checkout"));
-	let r = f.orca({ ...token, HOME: s.home }, "checkout", "--run-id", "r1");
+	let r = f.equip({ ...token, HOME: s.home }, "checkout", "--run-id", "r1");
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(
 		r.stderr,
 		/^setup: 2026-12-07T09-00-00-000Z-fix-checkout\.json\n/m,
 	);
-	r = f.orca({ ...token, HOME: s.home }, "../gone/setup.json");
+	r = f.equip({ ...token, HOME: s.home }, "../gone/setup.json");
 	assert.equal(r.status, 2);
 	assert.match(r.stderr, /No such file: \.\.\/gone\/setup\.json/);
 });
 
-test("orca run without any saved setup says to triage first", () => {
+test("equip run without any saved setup says to triage first", () => {
 	const f = runFixture();
 	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
-	const r = f.orca({ ...token, HOME: home });
+	const r = f.equip({ ...token, HOME: home });
 	assert.equal(r.status, 2);
-	assert.match(r.stderr, /No setups in .* yet\. Run orca triage first\./);
+	assert.match(r.stderr, /No setups in .* yet\. Run equip triage first\./);
 });
 
 const typo = {
@@ -530,7 +530,7 @@ const typo = {
 	],
 };
 
-// orca triage in a fresh git repo against a fake Anthropic API that answers one small assessment.
+// equip triage in a fresh git repo against a fake Anthropic API that answers one small assessment.
 const triageCli = (
 	dirName: string,
 	env: Record<string, string>,
@@ -603,7 +603,7 @@ const triageWith = async (
 	}
 };
 
-test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and ends with the next command", async () => {
+test("triage saves the setup under ~/.equip/setups, keeps stdout the JSON, and ends with the next command", async () => {
 	const out = join(
 		mkdtempSync(join(tmpdir(), "cli-out-")),
 		"a",
@@ -614,9 +614,9 @@ test("triage saves the setup under ~/.orca/setups, keeps stdout the JSON, and en
 	assert.equal(r.status, 0, r.stderr);
 	const setup = JSON.parse(r.stdout);
 	assert.equal(setup.assessment.packages[0].id, "typo");
-	const m = r.stderr.match(/Setup saved: (.+)\nNext: orca run\n$/);
+	const m = r.stderr.match(/Setup saved: (.+)\nNext: equip run\n$/);
 	assert.ok(m, r.stderr);
-	assert.equal(dirname(m[1]), orcaDir("setups", r.root, r.home));
+	assert.equal(dirname(m[1]), equipDir("setups", r.root, r.home));
 	assert.deepEqual(JSON.parse(readFileSync(m[1], "utf8")), setup);
 	assert.deepEqual(JSON.parse(readFileSync(out, "utf8")), setup);
 });
@@ -634,15 +634,15 @@ test("the save lines stay last on stderr when the trace can't be exported", asyn
 		});
 		assert.equal(r.status, 0, r.stderr);
 		assert.match(r.stderr, /Could not export the trace/);
-		assert.match(r.stderr, /Setup saved: .+\nNext: orca run\n$/);
+		assert.match(r.stderr, /Setup saved: .+\nNext: equip run\n$/);
 	} finally {
 		collector.close();
 	}
 });
 
-test("orca run shows each agent's start and end on stderr; --quiet hides them", () => {
+test("equip run shows each agent's start and end on stderr; --quiet hides them", () => {
 	const f = runFixture();
-	let r = f.orca(token, f.setup, "--record-root", f.records, "--run-id", "r1");
+	let r = f.equip(token, f.setup, "--record-root", f.records, "--run-id", "r1");
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stderr, /^work-1 \(.+\) started…$/m);
 	assert.match(
@@ -650,7 +650,7 @@ test("orca run shows each agent's start and end on stderr; --quiet hides them", 
 		/^work-1 done: \d+s, \$0\.25 \(estimate on subscription\)$/m,
 	);
 	JSON.parse(r.stdout);
-	r = f.orca(
+	r = f.equip(
 		token,
 		f.setup,
 		"--record-root",
@@ -671,11 +671,11 @@ test("triage names each step on stderr as it starts, then the time; --quiet keep
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(
 		r.stderr,
-		/^Reading project profile…\nAssessing with .+…\nApplying ruleset v\d+(\.\d+)?…\nDone in \d+\.\d s\nSetup saved: .+\nNext: orca run\n$/,
+		/^Reading project profile…\nAssessing with .+…\nApplying ruleset v\d+(\.\d+)?…\nDone in \d+\.\d s\nSetup saved: .+\nNext: equip run\n$/,
 	);
 	r = await triageCli("shop", {}, "--quiet");
 	assert.equal(r.status, 0, r.stderr);
-	assert.match(r.stderr, /^Setup saved: .+\nNext: orca run\n$/);
+	assert.match(r.stderr, /^Setup saved: .+\nNext: equip run\n$/);
 	JSON.parse(r.stdout);
 });
 
@@ -692,12 +692,12 @@ test("triage --handoff prints the claude command instead of the JSON, and still 
 	);
 });
 
-test("a setup the handoff refuses says why and points to orca run, not to a command that wasn't printed", async () => {
+test("a setup the handoff refuses says why and points to equip run, not to a command that wasn't printed", async () => {
 	const r = await triageCli(
 		"shop",
 		{
-			ORCA_AGENT_MODEL: "anthropic:claude-sonnet-5-5",
-			ORCA_MODEL_LIGHT: "openai:gpt-5",
+			EQUIP_AGENT_MODEL: "anthropic:claude-sonnet-5-5",
+			EQUIP_MODEL_LIGHT: "openai:gpt-5",
 			OPENAI_API_KEY: "sk-test",
 		},
 		"--handoff",
@@ -705,10 +705,10 @@ test("a setup the handoff refuses says why and points to orca run, not to a comm
 	assert.equal(r.status, 1, r.stderr);
 	assert.equal(r.stdout, "");
 	assert.match(r.stderr, /No handoff: .*Anthropic models only/);
-	assert.match(r.stderr, /Setup saved: .+\nNext: orca run\n$/);
+	assert.match(r.stderr, /Setup saved: .+\nNext: equip run\n$/);
 });
 
-test("a complex setup the handoff refuses points to /orca, because orca run skips the design OK", async () => {
+test("a complex setup the handoff refuses points to /equip, because equip run skips the design OK", async () => {
 	const pay = {
 		...typo.packages[0],
 		id: "pay",
@@ -729,21 +729,21 @@ test("a complex setup the handoff refuses points to /orca, because orca run skip
 	assert.equal(r.status, 1, r.stderr);
 	assert.equal(r.stdout, "");
 	assert.match(r.stderr, /No handoff: This setup has a design stop/);
-	assert.match(r.stderr, /Setup saved: .+\nNext: \/orca\n$/);
+	assert.match(r.stderr, /Setup saved: .+\nNext: \/equip\n$/);
 });
 
-test("a missing provider key says where Orca reads keys, for each provider", () => {
+test("a missing provider key says where Equip reads keys, for each provider", () => {
 	for (const model of ["anthropic:claude-sonnet-5-5", "openai:gpt-5"]) {
 		const r = run(
 			mkdtempSync(join(tmpdir(), "cli-")),
-			{ ORCA_AGENT_MODEL: model },
+			{ EQUIP_AGENT_MODEL: model },
 			"triage",
 			"Fix the typo",
 		);
 		assert.equal(r.status, 1, model);
 		assert.match(
 			r.stderr,
-			/^Triage failed: .+\nOrca reads keys from ~\/\.orca\/\.env and the environment, not from a project's \.env\.$/m,
+			/^Triage failed: .+\nEquip reads keys from ~\/\.equip\/\.env and the environment, not from a project's \.env\.$/m,
 			model,
 		);
 	}
@@ -757,7 +757,7 @@ test("a blank ticket prints the usage instead of a paid triage", () => {
 	}
 });
 
-// The /orca skill's path: a git repo, a fresh HOME, no model key.
+// The /equip skill's path: a git repo, a fresh HOME, no model key.
 const sessionCli = (input: string, ...args: string[]) => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	execFileSync("git", ["init", "-q"], { cwd: root });
@@ -788,7 +788,7 @@ const sessionInput = {
 	},
 };
 
-test("orca prompt prints the session's triage instructions, the profile and the assessment schema, with no model key", () => {
+test("equip prompt prints the session's triage instructions, the profile and the assessment schema, with no model key", () => {
 	const r = sessionCli("", "prompt");
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stdout, /^You triage a software ticket/);
@@ -803,7 +803,7 @@ test("orca prompt prints the session's triage instructions, the profile and the 
 	assert.ok(schema.properties.packages);
 });
 
-test("orca plan - turns the session's assessment into the plan by the ruleset, and saves the setup", () => {
+test("equip plan - turns the session's assessment into the plan by the ruleset, and saves the setup", () => {
 	const r = sessionCli(JSON.stringify(sessionInput), "plan", "-");
 	assert.equal(r.status, 0, r.stderr);
 	const plan = JSON.parse(r.stdout);
@@ -832,7 +832,7 @@ test("orca plan - turns the session's assessment into the plan by the ruleset, a
 	);
 });
 
-test("orca plan - refuses an assessment off the schema with exit 2 and says what is wrong", () => {
+test("equip plan - refuses an assessment off the schema with exit 2 and says what is wrong", () => {
 	for (const bad of [
 		"not json",
 		JSON.stringify({ ...sessionInput, ticket: " " }),
@@ -848,14 +848,14 @@ test("orca plan - refuses an assessment off the schema with exit 2 and says what
 		assert.equal(r.status, 2, bad);
 		assert.equal(r.stdout, "");
 		assert.match(r.stderr, /^Invalid input: /);
-		assert.ok(!existsSync(join(r.home, ".orca")), bad);
+		assert.ok(!existsSync(join(r.home, ".equip")), bad);
 	}
 });
 
-test("orca plan - still prints the plan when the setup can't be saved, and exits 1 so the skill passes the warning on", () => {
-	// A file where ~/.orca should be makes the save fail.
+test("equip plan - still prints the plan when the setup can't be saved, and exits 1 so the skill passes the warning on", () => {
+	// A file where ~/.equip should be makes the save fail.
 	const blocked = mkdtempSync(join(tmpdir(), "cli-home-"));
-	writeFileSync(join(blocked, ".orca"), "");
+	writeFileSync(join(blocked, ".equip"), "");
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	execFileSync("git", ["init", "-q"], { cwd: root });
 	const b = runWith(
@@ -870,7 +870,7 @@ test("orca plan - still prints the plan when the setup can't be saved, and exits
 	assert.match(b.stderr, /Could not save the setup/);
 });
 
-test("orca plan - accepts a pasted ticket with link null, as models often write it", () => {
+test("equip plan - accepts a pasted ticket with link null, as models often write it", () => {
 	const r = sessionCli(
 		JSON.stringify({ ...sessionInput, link: null }),
 		"plan",

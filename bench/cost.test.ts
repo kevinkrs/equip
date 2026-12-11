@@ -44,8 +44,8 @@ const logs = (resource: Record<string, string>, events: object[]) =>
 			},
 		],
 	});
-// An Orca triage chat span: input_tokens is the total, cache reads and writes included.
-const traces = (service: string, spans: object[], scope = "orca") =>
+// An Equip triage chat span: input_tokens is the total, cache reads and writes included.
+const traces = (service: string, spans: object[], scope = "equip") =>
 	JSON.stringify({
 		resourceSpans: [
 			{
@@ -98,7 +98,7 @@ test("a request is priced per part at the pinned rates, Haiku's long prompts at 
 	assert.equal(priceRequest("gpt-5", r), undefined);
 });
 
-test("collector usage is summed per cell: bench attributes, the orca run id, and the triage service name", () => {
+test("collector usage is summed per cell: bench attributes, the equip run id, and the triage service name", () => {
 	const files = {
 		"otel.jsonl": [
 			logs(
@@ -110,15 +110,15 @@ test("collector usage is summed per cell: bench attributes, the orca run id, and
 				},
 				[event("claude-sonnet-5-5", [100, 10, 1000, 200])],
 			),
-			logs({ "orca.run_id": "r1-t1-D-1", "orca.agent_id": "work-1" }, [
+			logs({ "equip.run_id": "r1-t1-D-1", "equip.agent_id": "work-1" }, [
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 			]),
-			traces("orca-triage-r1-t1-D-1", [
+			traces("equip-triage-r1-t1-D-1", [
 				chat("claude-fable-5-2", [1000, 100, 600, 300]),
 				{ name: "triage", attributes: [] },
 			]),
-			traces("orca-triage-other", [chat("claude-fable-5-2", [9, 9, 0, 0])]),
+			traces("equip-triage-other", [chat("claude-fable-5-2", [9, 9, 0, 0])]),
 		].join("\n"),
 	};
 	const a = collectorUsage(files, ["bench:r1/t1/A/1"]);
@@ -131,14 +131,14 @@ test("collector usage is summed per cell: bench attributes, the orca run id, and
 	assert.equal(a.cost_usd, (100 * 2 + 10 * 10 + 1000 * 0.1 + 200 * 2.5) / 1e6);
 	assert.deepEqual(a.unpriced, []);
 
-	const claude = collectorUsage(files, ["orca:r1-t1-D-1"]);
+	const claude = collectorUsage(files, ["equip:r1-t1-D-1"]);
 	assert.deepEqual(claude.tokens, {
 		input: 100,
 		output: 10,
 		cache_read: 0,
 		cache_write: 0,
 	});
-	const triage = collectorUsage(files, ["svc:orca-triage-r1-t1-D-1"]);
+	const triage = collectorUsage(files, ["svc:equip-triage-r1-t1-D-1"]);
 	// Uncached input is the total less the cache reads and writes: 1000 - 600 - 300.
 	assert.deepEqual(triage.tokens, {
 		input: 100,
@@ -156,23 +156,23 @@ test("collector usage is summed per cell: bench attributes, the orca run id, and
 	assert.equal(none.requests, 0);
 	const odd = collectorUsage(
 		{
-			"otel.jsonl": logs({ "orca.run_id": "x" }, [
+			"otel.jsonl": logs({ "equip.run_id": "x" }, [
 				event("mystery-1", [1, 1, 0, 0]),
 			]),
 		},
-		["orca:x"],
+		["equip:x"],
 	);
 	assert.deepEqual(odd.unpriced, ["mystery-1"]);
 	assert.equal(odd.cost_usd, undefined);
 	// The permission classifier is billed, but Claude Code's own total_cost_usd leaves it out.
 	const classifier = collectorUsage(
 		{
-			"otel.jsonl": logs({ "orca.run_id": "x" }, [
+			"otel.jsonl": logs({ "equip.run_id": "x" }, [
 				event("claude-sonnet-5-5", [1000, 0, 0, 0]),
 				event("claude-sonnet-5-5", [1000, 0, 0, 0], "auto_mode_classifier"),
 			]),
 		},
-		["orca:x"],
+		["equip:x"],
 	);
 	assert.equal(classifier.cost_usd, 0.004);
 	assert.equal(classifier.cost_usd_no_classifier, 0.002);
@@ -192,11 +192,13 @@ test("a triage call is counted once: the Anthropic SDK's own span of the same ca
 	};
 	const files = {
 		"otel.jsonl": [
-			traces("orca-triage-c", [sdk], "com.anthropic.sdk.typescript"),
-			traces("orca-triage-c", [chat("claude-fable-5-2", [5907, 713, 0, 5903])]),
+			traces("equip-triage-c", [sdk], "com.anthropic.sdk.typescript"),
+			traces("equip-triage-c", [
+				chat("claude-fable-5-2", [5907, 713, 0, 5903]),
+			]),
 		].join("\n"),
 	};
-	assert.deepEqual(collectorUsage(files, ["svc:orca-triage-c"]).tokens, {
+	assert.deepEqual(collectorUsage(files, ["svc:equip-triage-c"]).tokens, {
 		input: 4,
 		output: 713,
 		cache_read: 0,
@@ -205,7 +207,7 @@ test("a triage call is counted once: the Anthropic SDK's own span of the same ca
 });
 
 test("results.csv takes tokens and cost from the collector, and a run record off by more than 2% is flagged", () => {
-	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
+	const runDir = mkdtempSync(join(tmpdir(), "equip-cost-"));
 	const header = CSV_HEADER;
 	writeFileSync(
 		join(runDir, "results.csv"),
@@ -213,7 +215,7 @@ test("results.csv takes tokens and cost from the collector, and a run record off
 			header,
 			// In-container cost 0.0009 matches the collector's for A.
 			"r1,t1,actual,true,false,A,1,claude-sonnet-5-5,true,1,1,1,1,0.0009,3,10.0,0,",
-			"r1,t1,actual,true,false,D,1,orca,true,,,,,0.00001,4,20.0,0,",
+			"r1,t1,actual,true,false,D,1,equip,true,,,,,0.00001,4,20.0,0,",
 			"",
 		].join("\n"),
 	);
@@ -231,7 +233,7 @@ test("results.csv takes tokens and cost from the collector, and a run record off
 		JSON.stringify({ type: "result", total_cost_usd: 0.0009 }),
 	);
 	const d = record("D", {
-		orca: {
+		equip: {
 			run_id: "r1-t1-D-1",
 			in_container: {
 				claude_cost_usd: 0.00001,
@@ -253,11 +255,11 @@ test("results.csv takes tokens and cost from the collector, and a run record off
 				},
 				[event("claude-sonnet-5-5", [100, 10, 1000, 200])],
 			),
-			logs({ "orca.run_id": "r1-t1-D-1" }, [
+			logs({ "equip.run_id": "r1-t1-D-1" }, [
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 			]),
-			traces("orca-triage-r1-t1-D-1", [
+			traces("equip-triage-r1-t1-D-1", [
 				chat("claude-fable-5-2", [1000, 100, 600, 300]),
 			]),
 		].join("\n"),
@@ -274,7 +276,7 @@ test("results.csv takes tokens and cost from the collector, and a run record off
 	// The claude processes plus the triage: 1.5e-5 + 0.00792. The claude part is 50% off its record.
 	assert.equal(
 		dRow,
-		"r1,t1,actual,true,false,D,1,orca,true,200,110,600,300,0.007935,4,20.0,0,off",
+		"r1,t1,actual,true,false,D,1,equip,true,200,110,600,300,0.007935,4,20.0,0,off",
 	);
 	const collector = JSON.parse(readFileSync(d, "utf8")).collector;
 	assert.equal(collector.cross_check.status, "off");
@@ -295,7 +297,7 @@ test("gate 2 skips arm D rows and their events, and says so", () => {
 			},
 		],
 		{
-			"otel.jsonl": logs({ "orca.run_id": "r1-t1-D-1" }, [
+			"otel.jsonl": logs({ "equip.run_id": "r1-t1-D-1" }, [
 				event("claude-haiku-5-5", [50, 5, 0, 0]),
 			]),
 		},
@@ -314,7 +316,7 @@ const priced = (
 	records: Record<string, object>,
 	otel: string[],
 ) => {
-	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
+	const runDir = mkdtempSync(join(tmpdir(), "equip-cost-"));
 	writeFileSync(
 		join(runDir, "results.csv"),
 		`${[CSV_HEADER, ...rows].join("\n")}\n`,
@@ -335,9 +337,9 @@ const priced = (
 		);
 	return { runDir, flagged, record };
 };
-const D_ROW = "r1,t1,actual,true,false,D,1,orca,true,,,,,,4,20.0,0,";
+const D_ROW = "r1,t1,actual,true,false,D,1,equip,true,,,,,,4,20.0,0,";
 // The claude processes of cell r1-t1-D-1: one Haiku request at $0.0000075.
-const D_CLAUDE = logs({ "orca.run_id": "r1-t1-D-1" }, [
+const D_CLAUDE = logs({ "equip.run_id": "r1-t1-D-1" }, [
 	event("claude-haiku-5-5", [50, 5, 0, 0]),
 ]);
 
@@ -346,7 +348,7 @@ test("a triaged D cell with no triage spans in the collector is off", () => {
 		[D_ROW],
 		{
 			D: {
-				orca: {
+				equip: {
 					run_id: "r1-t1-D-1",
 					setup: { seam: false },
 					in_container: {
@@ -374,7 +376,7 @@ test("a timed-out D cell is not cross-checked on its claude cost", () => {
 				exit_code: 124,
 				wall_seconds: 600,
 				timeout_seconds: 600,
-				orca: {
+				equip: {
 					run_id: "r1-t1-D-1",
 					setup: { seam: true },
 					// The killed process never wrote its result, so its cost is missing from the record.
@@ -390,7 +392,7 @@ test("a timed-out D cell is not cross-checked on its claude cost", () => {
 
 test("a D cell that threw is off, and its collector usage is still found by its cell id", () => {
 	const { record, flagged } = priced(
-		["r1,t1,actual,true,false,D,1,orca,false,,,,,,,,-1,"],
+		["r1,t1,actual,true,false,D,1,equip,false,,,,,,,,-1,"],
 		{ D: { error: "boom" } },
 		[D_CLAUDE],
 	);
@@ -400,7 +402,7 @@ test("a D cell that threw is off, and its collector usage is still found by its 
 });
 
 test("an interrupted run keeps its results.csv, and bench tokens re-prices it in place from the collector", () => {
-	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
+	const runDir = mkdtempSync(join(tmpdir(), "equip-cost-"));
 	// As benchRun leaves it after Ctrl-C: rows with the in-container numbers, no final step.
 	writeFileSync(
 		join(runDir, "results.csv"),
@@ -448,7 +450,7 @@ test("an interrupted run keeps its results.csv, and bench tokens re-prices it in
 });
 
 test("re-pricing a run without collector output keeps its token and cost cells and marks the row off", () => {
-	const runDir = mkdtempSync(join(tmpdir(), "orca-cost-"));
+	const runDir = mkdtempSync(join(tmpdir(), "equip-cost-"));
 	const row =
 		"r1,t1,actual,true,false,A,1,claude-sonnet-5-5,true,1,2,3,4,0.0009,3,10.0,0";
 	writeFileSync(join(runDir, "results.csv"), `${CSV_HEADER}\n${row},\n`);

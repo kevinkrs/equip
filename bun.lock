@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "orca",
+      "name": "equip",
       "dependencies": {
         "@langchain/anthropic": "^1.6.7",
         "@langchain/core": "^1.5.2",

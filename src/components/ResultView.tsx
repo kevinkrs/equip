@@ -10,7 +10,7 @@ const sentence = (s: string) => cap(s) + (/[.!?]$/.test(s) ? "" : ".");
 const tokens = (n: number) =>
 	n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 
-// A session triage stores 0 tokens and 0 s because Orca can't see the session's usage: that 0 means unknown.
+// A session triage stores 0 tokens and 0 s because Equip can't see the session's usage: that 0 means unknown.
 export function TriageMeta({ t }: { t: Triage }) {
 	return (
 		<p className="cost">

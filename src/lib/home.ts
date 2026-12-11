@@ -15,8 +15,8 @@ const slug = (s: string) =>
 		.slice(0, 40)
 		.replace(/-$/, "");
 
-// Orca's own files about a repo live outside it, under ~/.orca/<kind>/<repo name>-<hash of its path>.
-export const orcaDir = (
+// Equip's own files about a repo live outside it, under ~/.equip/<kind>/<repo name>-<hash of its path>.
+export const equipDir = (
 	kind: "setups" | "runs",
 	repo: string,
 	home = homedir(),
@@ -24,7 +24,7 @@ export const orcaDir = (
 	const path = resolve(repo);
 	return join(
 		home,
-		".orca",
+		".equip",
 		kind,
 		`${slug(basename(path)) || "repo"}-${createHash("sha256").update(path).digest("hex").slice(0, 8)}`,
 	);
@@ -45,7 +45,7 @@ export function saveSetup(
 	home = homedir(),
 ) {
 	const path = join(
-		orcaDir("setups", repo, home),
+		equipDir("setups", repo, home),
 		`${now.toISOString().replace(/[:.]/g, "-")}-${slug(title) || "ticket"}.json`,
 	);
 	writeCopy(path, json);
@@ -81,7 +81,7 @@ const listed = new Map<string, { title: string; score: number }>();
 
 // The UI's list: the repo's saved setups that parse, newest first, by file name without .json.
 export function listSetups(repo: string, home = homedir()) {
-	const dir = orcaDir("setups", repo, home);
+	const dir = equipDir("setups", repo, home);
 	return savedFiles(dir).flatMap((f) => {
 		const path = join(dir, f);
 		if (!listed.has(path)) {
@@ -100,20 +100,20 @@ export function listSetups(repo: string, home = homedir()) {
 // One setup by the id the browser sends. SAVED allows no "/" or "..", so the id can't leave the folder.
 export function readSetup(id: string, repo: string, home = homedir()) {
 	return SAVED.test(`${id}.json`)
-		? readSetupFile(join(orcaDir("setups", repo, home), `${id}.json`))
+		? readSetupFile(join(equipDir("setups", repo, home), `${id}.json`))
 		: undefined;
 }
 
-// The repo's setup that `orca run` means: the newest with no name, else the one name picks out.
+// The repo's setup that `equip run` means: the newest with no name, else the one name picks out.
 export function findSetup(
 	name: string | undefined,
 	repo: string,
 	home = homedir(),
 ): { path: string } | { error: string } {
-	const dir = orcaDir("setups", repo, home);
+	const dir = equipDir("setups", repo, home);
 	const files = savedFiles(dir);
 	if (!files.length)
-		return { error: `No setups in ${dir} yet. Run orca triage first.` };
+		return { error: `No setups in ${dir} yet. Run equip triage first.` };
 	const list = (fs: string[]) => fs.map((f) => `  ${f}`).join("\n");
 	if (name === undefined) return { path: join(dir, files[0]) };
 	const exact = files.find((f) => f === name || f === `${name}.json`);

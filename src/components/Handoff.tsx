@@ -4,7 +4,7 @@ import type { Triage } from "./graph";
 
 type Built = { command: string; prompt: string } | { error: string };
 
-// The way out of a triage: the claude command for this setup, built on the server like orca triage --handoff.
+// The way out of a triage: the claude command for this setup, built on the server like equip triage --handoff.
 // prompt={false} in the bar over the canvas: the prompt's long rule lines need the verdict band's width.
 export function Handoff({ t, prompt = true }: { t: Triage; prompt?: boolean }) {
 	const [built, setBuilt] = useState<Built>();

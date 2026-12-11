@@ -8,10 +8,10 @@ import { NAME } from "./name";
 
 export const CONFIG_FILE = `${NAME}.config.json`;
 
-// The personal env file: keys, endpoints and ORCA_* overrides. The CLI's shebang turns off Bun's .env
-// autoload, so a .env in the repo orca runs in is never read.
-export const USER_ENV = "~/.orca/.env";
-export const userEnvPath = (home: string) => join(home, ".orca", ".env");
+// The personal env file: keys, endpoints and EQUIP_* overrides. The CLI's shebang turns off Bun's .env
+// autoload, so a .env in the repo equip runs in is never read.
+export const USER_ENV = "~/.equip/.env";
+export const userEnvPath = (home: string) => join(home, ".equip", ".env");
 
 // Adds an env file's values to env, except where env already has a non-empty value.
 export function addEnv(env: Record<string, string | undefined>, text: string) {
@@ -29,14 +29,14 @@ export function loadUserEnv(
 	try {
 		const stat = statSync(path);
 		if (stat.isDirectory())
-			return `${USER_ENV} is a folder: Orca reads it as a file. Move it away, then put your settings in a file there.`;
+			return `${USER_ENV} is a folder: Equip reads it as a file. Move it away, then put your settings in a file there.`;
 		if (stat.mode & 0o077)
 			return loose
 				? undefined
-				: `${USER_ENV} must be private: run chmod 600 ${USER_ENV} (or orca init)`;
+				: `${USER_ENV} must be private: run chmod 600 ${USER_ENV} (or equip init)`;
 		addEnv(env, readFileSync(path, "utf8"));
 	} catch (e) {
-		// No file, or ~/.orca is not a folder: nothing to load.
+		// No file, or ~/.equip is not a folder: nothing to load.
 		const code = (e as NodeJS.ErrnoException).code;
 		if (code === "ENOENT" || code === "ENOTDIR") return;
 		return `Could not read ${USER_ENV}: ${code ?? (e as Error).message}`;
@@ -56,17 +56,17 @@ const maxUses = z.number().int().min(1).max(10);
 // Every setting a developer can change, read from the environment. .env.example documents each one.
 const Env = z.object({
 	// Unset, the triage runs on the standard tier's model.
-	ORCA_AGENT_MODEL: model.optional(),
-	ORCA_HARNESS: harness.default("deepagents"),
-	ORCA_TRACE_FILE: z.string().optional(),
+	EQUIP_AGENT_MODEL: model.optional(),
+	EQUIP_HARNESS: harness.default("deepagents"),
+	EQUIP_TRACE_FILE: z.string().optional(),
 	// The repository a ticket lands in. The CLI runs from inside it, so the git root of the working directory is the default.
-	ORCA_REPO: z.string().optional(),
-	ORCA_MODEL_LIGHT: modelId("anthropic:claude-haiku-5-5"),
-	ORCA_MODEL_STANDARD: modelId("anthropic:claude-sonnet-5-5"),
-	ORCA_MODEL_STRONG: modelId("anthropic:claude-opus-5-5"),
-	ORCA_MODEL_FRONTIER: modelId("anthropic:claude-fable-5-2"),
-	ORCA_WEB_SEARCH: z.enum(["true", "false"]).default("false"),
-	ORCA_WEB_SEARCH_MAX_USES: z.coerce.number().pipe(maxUses).default(3),
+	EQUIP_REPO: z.string().optional(),
+	EQUIP_MODEL_LIGHT: modelId("anthropic:claude-haiku-5-5"),
+	EQUIP_MODEL_STANDARD: modelId("anthropic:claude-sonnet-5-5"),
+	EQUIP_MODEL_STRONG: modelId("anthropic:claude-opus-5-5"),
+	EQUIP_MODEL_FRONTIER: modelId("anthropic:claude-fable-5-2"),
+	EQUIP_WEB_SEARCH: z.enum(["true", "false"]).default("false"),
+	EQUIP_WEB_SEARCH_MAX_USES: z.coerce.number().pipe(maxUses).default(3),
 });
 
 export const ENV_KEYS = Object.keys(Env.shape);
@@ -83,7 +83,7 @@ const Tracing = z
 		path: ["file"],
 	});
 
-// The team settings committed in orca.config.json. Unknown keys are refused, so no key or token can be committed in it.
+// The team settings committed in equip.config.json. Unknown keys are refused, so no key or token can be committed in it.
 export const TeamConfig = z.strictObject({
 	$schema: z.string().optional(),
 	providers: z
@@ -106,7 +106,7 @@ export const TeamConfig = z.strictObject({
 			maxUses: maxUses.optional(),
 		})
 		.optional(),
-	// The OTLP endpoint is personal and stays in ~/.orca/.env; the file only says whether the team traces, and how.
+	// The OTLP endpoint is personal and stays in ~/.equip/.env; the file only says whether the team traces, and how.
 	tracing: Tracing.optional(),
 });
 export type TeamConfig = z.output<typeof TeamConfig>;
@@ -122,7 +122,7 @@ export function repoRoot(
 	env: Record<string, string | undefined>,
 	cwd = process.cwd(),
 ) {
-	if (env.ORCA_REPO) return env.ORCA_REPO;
+	if (env.EQUIP_REPO) return env.EQUIP_REPO;
 	try {
 		return execFileSync("git", ["rev-parse", "--show-toplevel"], {
 			cwd,
@@ -151,15 +151,15 @@ export function readTeamConfig(repo: string): TeamConfig {
 
 // Each team setting by its path in the file, with the variable that overrides it.
 const SETTINGS = [
-	["ORCA_AGENT_MODEL", "triageModel"],
-	["ORCA_HARNESS", "harness"],
-	["ORCA_MODEL_LIGHT", "tiers.light"],
-	["ORCA_MODEL_STANDARD", "tiers.standard"],
-	["ORCA_MODEL_STRONG", "tiers.strong"],
-	["ORCA_MODEL_FRONTIER", "tiers.frontier"],
-	["ORCA_WEB_SEARCH", "webSearch.enabled"],
-	["ORCA_WEB_SEARCH_MAX_USES", "webSearch.maxUses"],
-	["ORCA_TRACE_FILE", "tracing.file"],
+	["EQUIP_AGENT_MODEL", "triageModel"],
+	["EQUIP_HARNESS", "harness"],
+	["EQUIP_MODEL_LIGHT", "tiers.light"],
+	["EQUIP_MODEL_STANDARD", "tiers.standard"],
+	["EQUIP_MODEL_STRONG", "tiers.strong"],
+	["EQUIP_MODEL_FRONTIER", "tiers.frontier"],
+	["EQUIP_WEB_SEARCH", "webSearch.enabled"],
+	["EQUIP_WEB_SEARCH_MAX_USES", "webSearch.maxUses"],
+	["EQUIP_TRACE_FILE", "tracing.file"],
 ] as const;
 const at = (file: TeamConfig, path: string) =>
 	path
@@ -169,7 +169,7 @@ const at = (file: TeamConfig, path: string) =>
 			file,
 		);
 
-// Precedence per setting: the environment, then orca.config.json, then the built-in default.
+// Precedence per setting: the environment, then equip.config.json, then the built-in default.
 export function readConfig(
 	env: Record<string, string | undefined>,
 	file: TeamConfig = {},
@@ -198,14 +198,14 @@ export function readConfig(
 	const otlpOn = !t || (t.enabled && t.exporter === "otlp");
 	const fileOn = !t || (t.enabled && t.exporter === "file");
 	if (endpoint && !otlpOn) ignore(endpoint);
-	if (set.ORCA_TRACE_FILE && !fileOn) {
-		ignore("ORCA_TRACE_FILE");
-		delete set.ORCA_TRACE_FILE;
+	if (set.EQUIP_TRACE_FILE && !fileOn) {
+		ignore("EQUIP_TRACE_FILE");
+		delete set.EQUIP_TRACE_FILE;
 	}
 
 	const fromFile = SETTINGS.flatMap(([k, path]) => {
 		const v = at(file, path);
-		return v === undefined || (k === "ORCA_TRACE_FILE" && !fileOn)
+		return v === undefined || (k === "EQUIP_TRACE_FILE" && !fileOn)
 			? []
 			: [[k, path, String(v)] as const];
 	});
@@ -219,23 +219,23 @@ export function readConfig(
 	);
 	if (Object.keys(env).some((k) => k.startsWith("TRIAGE_") && env[k]))
 		notices.push(
-			"warning  TRIAGE_* is no longer read; rename to ORCA_* (see .env.example).",
+			"warning  TRIAGE_* is no longer read; rename to EQUIP_* (see .env.example).",
 		);
 	if (t?.enabled && t.exporter === "otlp" && !endpoint)
 		notices.push(
-			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.orca/.env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,
+			`warning  Tracing is on but no endpoint is set. Traces are dropped until OTEL_EXPORTER_OTLP_ENDPOINT is set in ~/.equip/.env, or set tracing.exporter to file with tracing.file in ${CONFIG_FILE}.`,
 		);
 
 	const e = Env.parse({
 		...Object.fromEntries(fromFile.map(([k, , v]) => [k, v])),
 		...set,
 	});
-	const agentModel = e.ORCA_AGENT_MODEL ?? e.ORCA_MODEL_STANDARD;
+	const agentModel = e.EQUIP_AGENT_MODEL ?? e.EQUIP_MODEL_STANDARD;
 	const models = {
-		light: e.ORCA_MODEL_LIGHT,
-		standard: e.ORCA_MODEL_STANDARD,
-		strong: e.ORCA_MODEL_STRONG,
-		frontier: e.ORCA_MODEL_FRONTIER,
+		light: e.EQUIP_MODEL_LIGHT,
+		standard: e.EQUIP_MODEL_STANDARD,
+		strong: e.EQUIP_MODEL_STRONG,
+		frontier: e.EQUIP_MODEL_FRONTIER,
 	};
 
 	// The team's providers are a guardrail, like a no-cloud data policy, so they bind a personal env override too.
@@ -276,16 +276,16 @@ export function readConfig(
 
 	return {
 		agentModel,
-		harness: e.ORCA_HARNESS,
-		traceFile: e.ORCA_TRACE_FILE,
+		harness: e.EQUIP_HARNESS,
+		traceFile: e.EQUIP_TRACE_FILE,
 		otlp: otlpOn && !!endpoint,
 		models,
 		// The search is Anthropic's hosted tool, run by the deep agent, so it needs both.
 		webSearch:
-			e.ORCA_WEB_SEARCH === "true" &&
-			e.ORCA_HARNESS === "deepagents" &&
+			e.EQUIP_WEB_SEARCH === "true" &&
+			e.EQUIP_HARNESS === "deepagents" &&
 			agentModel.startsWith("anthropic:")
-				? { maxUses: e.ORCA_WEB_SEARCH_MAX_USES }
+				? { maxUses: e.EQUIP_WEB_SEARCH_MAX_USES }
 				: undefined,
 		notices,
 	};

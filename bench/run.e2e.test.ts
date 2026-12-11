@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { pkg, setupOf } from "#/executor/fixtures";
-import { benchRun, orcaStarts } from "./run";
+import { benchRun, equipStarts } from "./run";
 import { loadTasks } from "./task";
 
 // Docker, the sandbox and the task image: run with BENCH_E2E=1 bun test bench/run.e2e.test.ts.
@@ -15,7 +15,7 @@ test("bench run with a fake claude that applies the gold patch resolves the task
 }, async () => {
 	const task = loadTasks().find((t) => t.id === "actual-9576");
 	assert.ok(task);
-	const fake = join(mkdtempSync(join(tmpdir(), "orca-fake-")), "claude");
+	const fake = join(mkdtempSync(join(tmpdir(), "equip-fake-")), "claude");
 	writeFileSync(
 		fake,
 		`${readFileSync(fileURLToPath(new URL("fake-claude.sh", import.meta.url)), "utf8")}__PATCH__ ${task.id}\n${task.gold_patch}`,
@@ -88,15 +88,15 @@ test("bench run with a fake claude that applies the gold patch resolves the task
 	assert.equal(record.cli_version, "2.1.337 (Claude Code)");
 });
 
-// Arm D through the same sandbox: the compiled orca binary in the task container, the setup seam
-// instead of a paid triage, and the fake claude applying the gold patch under orca run.
-test("bench run arm D with the setup seam runs orca in the container, resolves the task and prices it from the collector", {
+// Arm D through the same sandbox: the compiled equip binary in the task container, the setup seam
+// instead of a paid triage, and the fake claude applying the gold patch under equip run.
+test("bench run arm D with the setup seam runs equip in the container, resolves the task and prices it from the collector", {
 	skip: !process.env.BENCH_E2E,
 	timeout: 20 * 60_000,
 }, async () => {
 	const task = loadTasks().find((t) => t.id === "actual-9576");
 	assert.ok(task);
-	const dir = mkdtempSync(join(tmpdir(), "orca-fake-"));
+	const dir = mkdtempSync(join(tmpdir(), "equip-fake-"));
 	const fake = join(dir, "claude");
 	writeFileSync(
 		fake,
@@ -112,8 +112,8 @@ test("bench run arm D with the setup seam runs orca in the container, resolves t
 		timeout: 600,
 		claudeBin: fake,
 		setup,
-		// The compiled orca must not load a .env from the task repo it runs in.
-		dotenv: "ORCA_REPO=/nonexistent\n",
+		// The compiled equip must not load a .env from the task repo it runs in.
+		dotenv: "EQUIP_REPO=/nonexistent\n",
 	});
 	const [header, row] = readFileSync(join(runDir, "results.csv"), "utf8")
 		.trim()
@@ -130,39 +130,39 @@ test("bench run arm D with the setup seam runs orca in the container, resolves t
 	const record = JSON.parse(
 		readFileSync(join(runDir, "actual-9576/D/1/record.json"), "utf8"),
 	);
-	assert.equal(record.orca.setup.seam, true);
-	assert.equal(record.orca.web_search, "off");
+	assert.equal(record.equip.setup.seam, true);
+	assert.equal(record.equip.web_search, "off");
 	assert.deepEqual(
-		record.orca.steps.map((s: { name: string }) => s.name),
+		record.equip.steps.map((s: { name: string }) => s.name),
 		["run"],
 	);
-	assert.equal(record.orca.in_container.num_turns, 9);
+	assert.equal(record.equip.in_container.num_turns, 9);
 	assert.equal(record.collector.requests, 9);
 	assert.equal(cells.cross_check, "ok");
 	const patch = readFileSync(
 		join(runDir, "actual-9576/D/1/model.patch"),
 		"utf8",
 	);
-	assert.ok(!patch.includes(".orca/"));
+	assert.ok(!patch.includes(".equip/"));
 });
 
 // The compiled binary starts in one image of each source: arm64 for Actual, amd64 for SWE-rebench.
-test("the compiled orca binary prints its usage inside an Actual and a SWE-rebench task image", {
+test("the compiled equip binary prints its usage inside an Actual and a SWE-rebench task image", {
 	skip: !process.env.BENCH_E2E,
 	timeout: 20 * 60_000,
 }, () => {
 	for (const id of ["actual-9576", "agronholm__anyio-1134"]) {
 		const t = loadTasks().find((x) => x.id === id);
 		assert.ok(t);
-		const r = orcaStarts(t);
+		const r = equipStarts(t);
 		assert.equal(r.code, 2, `${id}: ${r.err}`);
-		assert.match(r.err, /^Usage: orca init/m, id);
+		assert.match(r.err, /^Usage: equip init/m, id);
 	}
 });
 
 // A real triage with a made-up key: free, and it proves the compiled binary reaches
 // api.anthropic.com through the sandbox proxy (a 401), rather than failing to bundle or connect.
-test("compiled orca triage reaches the API through the proxy", {
+test("compiled equip triage reaches the API through the proxy", {
 	skip:
 		!process.env.BENCH_E2E || process.env.BENCH_CREDENTIAL !== "sk-ant-bogus",
 	timeout: 20 * 60_000,
@@ -178,10 +178,10 @@ test("compiled orca triage reaches the API through the proxy", {
 	const cell = join(runDir, "actual-9576/D/1");
 	const record = JSON.parse(readFileSync(join(cell, "record.json"), "utf8"));
 	assert.deepEqual(
-		record.orca.steps.map((s: { name: string }) => s.name),
+		record.equip.steps.map((s: { name: string }) => s.name),
 		["triage"],
 	);
-	assert.notEqual(record.orca.steps[0].exit_code, 0);
+	assert.notEqual(record.equip.steps[0].exit_code, 0);
 	const err = readFileSync(join(cell, "triage.stderr.log"), "utf8");
 	assert.match(err, /401|authentication_error|invalid x-api-key/i, err);
 	assert.doesNotMatch(

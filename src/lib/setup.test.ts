@@ -39,22 +39,22 @@ const setup = {
 	},
 };
 
-test("a setup from the ruleset is a valid orca.setup/1.0", () => {
-	assert.equal(SETUP_SCHEMA, "orca.setup/1.0");
+test("a setup from the ruleset is a valid equip.setup/1.0", () => {
+	assert.equal(SETUP_SCHEMA, "equip.setup/1.0");
 	assert.deepStrictEqual(parseSetup(structuredClone(setup)), setup);
 });
 
 test("a later minor version with unknown fields is read", () => {
-	const later = { ...setup, schema: "orca.setup/1.3", cost: { usd: 1 } };
-	assert.equal(parseSetup(later).schema, "orca.setup/1.3");
+	const later = { ...setup, schema: "equip.setup/1.3", cost: { usd: 1 } };
+	assert.equal(parseSetup(later).schema, "equip.setup/1.3");
 });
 
 test("another major version is refused with a clear message", () => {
 	assert.throws(
-		() => parseSetup({ ...setup, schema: "orca.setup/2.0" }),
-		/orca\.setup\/2\.0.*orca\.setup\/1/,
+		() => parseSetup({ ...setup, schema: "equip.setup/2.0" }),
+		/equip\.setup\/2\.0.*equip\.setup\/1/,
 	);
-	assert.throws(() => parseSetup({}), /undefined.*orca\.setup\/1/);
+	assert.throws(() => parseSetup({}), /undefined.*equip\.setup\/1/);
 });
 
 test("a setup missing a required field is refused", () => {
@@ -64,7 +64,7 @@ test("a setup missing a required field is refused", () => {
 
 test("the committed JSON Schema matches the zod source; run bun run schema", () => {
 	const committed = readFileSync(
-		new URL("../../schema/orca-setup-1.json", import.meta.url),
+		new URL("../../schema/equip-setup-1.json", import.meta.url),
 		"utf8",
 	);
 	assert.equal(committed, setupJsonSchema());

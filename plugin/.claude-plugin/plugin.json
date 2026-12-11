@@ -1,5 +1,5 @@
 {
-  "name": "orca",
+  "name": "equip",
   "version": "0.1.0",
   "description": "Triage a ticket and run the agent setup it needs in this session"
 }

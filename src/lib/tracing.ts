@@ -29,7 +29,7 @@ export function startTracing(
 	if (!otlp) return undefined;
 	const provider = new TracerProvider({
 		resource: resourceFromAttributes({
-			"service.name": env.OTEL_SERVICE_NAME || "orca",
+			"service.name": env.OTEL_SERVICE_NAME || "equip",
 		}),
 		spanProcessors: [new BatchSpanProcessor({ exporter })],
 	});
@@ -57,7 +57,7 @@ export const flushTracing = () =>
 		?.forceFlush()
 		.catch((e) => console.error("Could not export the trace:", e));
 
-const tracer = () => trace.getTracer("orca");
+const tracer = () => trace.getTracer("equip");
 
 // Only the error's class reaches the backend: a message or stack can quote the ticket.
 function fail(s: Span, e: unknown) {

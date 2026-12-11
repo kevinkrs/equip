@@ -21,7 +21,7 @@ import { runStages } from "./run";
 const FAKE = `#!/usr/bin/env bash
 set -eu
 log=__LOG__
-agent=$(tr , '\\n' <<<"$OTEL_RESOURCE_ATTRIBUTES" | sed -n 's/^orca\\.agent_id=//p')
+agent=$(tr , '\\n' <<<"$OTEL_RESOURCE_ATTRIBUTES" | sed -n 's/^equip\\.agent_id=//p')
 cat >"$log/$agent.stdin"
 env >"$log/$agent.env"
 printf '%s\n' "$@" >"$log/$agent.argv"
@@ -36,8 +36,8 @@ const fixture = (
 	setup = setupOf([pkg("pay", 2)], { risk: 4 }),
 	drop: string[] = [],
 ) => {
-	const repo = mkdtempSync(join(tmpdir(), "orca-run-repo-"));
-	const log = mkdtempSync(join(tmpdir(), "orca-run-log-"));
+	const repo = mkdtempSync(join(tmpdir(), "equip-run-repo-"));
+	const log = mkdtempSync(join(tmpdir(), "equip-run-log-"));
 	const git = (...args: string[]) =>
 		execFileSync("git", args, { cwd: repo, encoding: "utf8" });
 	git("init", "-q");
@@ -60,7 +60,7 @@ const fixture = (
 	const claudeBin = join(log, "fake-claude.sh");
 	writeFileSync(claudeBin, FAKE.replace("__LOG__", log));
 	chmodSync(claudeBin, 0o755);
-	const recordRoot = mkdtempSync(join(tmpdir(), "orca-run-record-"));
+	const recordRoot = mkdtempSync(join(tmpdir(), "equip-run-record-"));
 	const run = (extra: Partial<Parameters<typeof runStages>[0]> = {}) =>
 		runStages({
 			setupFile,
@@ -92,7 +92,7 @@ test("a run executes its stages in order and records each process", async () => 
 	const summary = await f.run();
 	assert.deepStrictEqual(f.order(), ["work-1", "review-1"]);
 	assert.ok(
-		!existsSync(join(f.repo, ".orca")),
+		!existsSync(join(f.repo, ".equip")),
 		"the record stays out of the repo",
 	);
 	// Agents can read the summaries, and nothing else of the record.
@@ -141,18 +141,18 @@ test("summaries hold each result and the diff since the start, new files include
 	const diff = f.read(f.runDir, "summaries", "diff.patch");
 	assert.match(diff, /\+edit by work-1\n\+edit by review-1/);
 	assert.match(diff, /new file mode[\s\S]*\+new from work-1/);
-	assert.ok(!diff.includes(".orca"), "the run record stays out of the diff");
+	assert.ok(!diff.includes(".equip"), "the run record stays out of the diff");
 	// The runner's own index never touches the repo's index.
 	assert.equal(f.git("diff", "--cached", "--name-only"), "");
 });
 
 test("a process sees only the plan env, PATH, HOME and the auth token", async () => {
-	process.env.ORCA_RUN_SENTINEL = "leaked";
+	process.env.EQUIP_RUN_SENTINEL = "leaked";
 	try {
 		const f = fixture();
 		await f.run();
 		const env = f.read(f.log, "work-1.env");
-		assert.ok(!env.includes("ORCA_RUN_SENTINEL"));
+		assert.ok(!env.includes("EQUIP_RUN_SENTINEL"));
 		assert.match(env, /^CLAUDE_CODE_OAUTH_TOKEN=fake-token$/m);
 		assert.match(env, /^PATH=/m);
 		assert.match(env, /^HOME=/m);
@@ -176,7 +176,7 @@ test("a process sees only the plan env, PATH, HOME and the auth token", async ()
 			[],
 		);
 	} finally {
-		delete process.env.ORCA_RUN_SENTINEL;
+		delete process.env.EQUIP_RUN_SENTINEL;
 	}
 });
 
@@ -282,7 +282,7 @@ test("the config root is removed after an ok run and after a failed one", async 
 });
 
 test("the runner's git ignores helpers an agent sets in .git/config and gets no inherited env", async () => {
-	process.env.ORCA_RUN_SENTINEL = "leaked";
+	process.env.EQUIP_RUN_SENTINEL = "leaked";
 	try {
 		const f = fixture();
 		// One helper per hook, each leaving its own marker, so each flag is proven on its own.
@@ -304,7 +304,7 @@ test("the runner's git ignores helpers an agent sets in .git/config and gets no 
 			/\+new from work-1/,
 		);
 	} finally {
-		delete process.env.ORCA_RUN_SENTINEL;
+		delete process.env.EQUIP_RUN_SENTINEL;
 	}
 });
 
@@ -320,11 +320,11 @@ test("work in the tree before the run stays out of diff.patch", async () => {
 	assert.equal(summary.start, f.git("rev-parse", "HEAD").trim());
 });
 
-test("edits to committed .orca files show in the diff", async () => {
+test("edits to committed .equip files show in the diff", async () => {
 	const f = fixture();
-	mkdirSync(join(f.repo, ".orca"));
-	writeFileSync(join(f.repo, ".orca", "profile.json"), "{}\n");
-	f.git("add", ".orca/profile.json");
+	mkdirSync(join(f.repo, ".equip"));
+	writeFileSync(join(f.repo, ".equip", "profile.json"), "{}\n");
+	f.git("add", ".equip/profile.json");
 	f.git(
 		"-c",
 		"user.name=t",
@@ -336,10 +336,10 @@ test("edits to committed .orca files show in the diff", async () => {
 		"-qm",
 		"profile",
 	);
-	f.as("work-1", "echo '{\"x\":1}' >.orca/profile.json\n");
+	f.as("work-1", "echo '{\"x\":1}' >.equip/profile.json\n");
 	await f.run();
 	const diff = f.read(f.runDir, "summaries", "diff.patch");
-	assert.match(diff, /\.orca\/profile\.json[\s\S]*\+\{"x":1\}/);
+	assert.match(diff, /\.equip\/profile\.json[\s\S]*\+\{"x":1\}/);
 });
 
 test("a setup changed during the last stage fails the run", async () => {
@@ -393,7 +393,7 @@ test("a process past the timeout is killed and counts as failed", async () => {
 });
 
 test("a symlink, hard link or FIFO an agent plants in summaries/ is never written through", async () => {
-	const outside = mkdtempSync(join(tmpdir(), "orca-run-outside-"));
+	const outside = mkdtempSync(join(tmpdir(), "equip-run-outside-"));
 	const target = join(outside, "zshrc");
 	writeFileSync(target, "original\n");
 	for (const plant of [
@@ -509,7 +509,7 @@ test("a record root inside the repo or relative is refused before anything is wr
 
 test("a record root inside the repo is refused when the repo path goes through a symlink", async () => {
 	const f = fixture();
-	const link = join(mkdtempSync(join(tmpdir(), "orca-run-link-")), "repo");
+	const link = join(mkdtempSync(join(tmpdir(), "equip-run-link-")), "repo");
 	symlinkSync(f.repo, link);
 	await assert.rejects(
 		() => f.run({ repo: link, recordRoot: join(f.repo, "records") }),
@@ -537,7 +537,7 @@ test("tierOnly runs the single tier-only worker", async () => {
 	);
 });
 
-test("a setup with a design stop warns that orca run doesn't stop for the OK", async () => {
+test("a setup with a design stop warns that equip run doesn't stop for the OK", async () => {
 	const f = fixture(
 		setupOf([pkg("pay", 4)], { risk: 4, sensitive: ["money"] }),
 	);
@@ -545,7 +545,7 @@ test("a setup with a design stop warns that orca run doesn't stop for the OK", a
 	await f.run({ progress: (l) => lines.push(l) });
 	assert.equal(
 		lines[0],
-		"This setup has a design stop; /orca runs it with your OK.",
+		"This setup has a design stop; /equip runs it with your OK.",
 	);
 	assert.deepStrictEqual(f.order(), ["design-1", "work-1", "review-1"]);
 	const plain: string[] = [];
@@ -567,7 +567,7 @@ test("extraEnv passes only the telemetry and proxy allowlist through", async () 
 	assert.match(env, /^OTEL_EXPORTER_OTLP_ENDPOINT=http:\/\/collector:4318$/m);
 	assert.match(env, /^HTTPS_PROXY=http:\/\/proxy:3128$/m);
 	// The plan's own attributes are never replaced.
-	assert.match(env, /^OTEL_RESOURCE_ATTRIBUTES=orca\.run_id=r1,/m);
+	assert.match(env, /^OTEL_RESOURCE_ATTRIBUTES=equip\.run_id=r1,/m);
 	for (const name of [
 		"OTEL_RESOURCE_ATTRIBUTES",
 		"CLAUDE_CONFIG_DIR",

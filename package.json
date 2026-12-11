@@ -1,11 +1,11 @@
 {
-  "name": "orca",
+  "name": "equip",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "bin": {
-    "orca": "src/cli.ts"
+    "equip": "src/cli.ts"
   },
   "imports": {
     "#/*": "./src/*"

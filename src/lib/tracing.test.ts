@@ -117,13 +117,13 @@ test("one trace: the steps are children of triage", async () => {
 		assert.equal(s.spanContext().traceId, t.triage.traceId);
 		assert.equal(parent(s), root.spanContext().spanId);
 	}
-	assert.equal(root.attributes["orca.hardness"], 1);
-	assert.equal(root.attributes["orca.pattern"], "solo");
-	assert.equal(root.attributes["orca.reviewers"], 0);
-	assert.equal(root.attributes["orca.advisor"], undefined);
+	assert.equal(root.attributes["equip.hardness"], 1);
+	assert.equal(root.attributes["equip.pattern"], "solo");
+	assert.equal(root.attributes["equip.reviewers"], 0);
+	assert.equal(root.attributes["equip.advisor"], undefined);
 });
 
-test("orca.reviewers counts every reviewer-role agent, the v7 design steps included", async () => {
+test("equip.reviewers counts every reviewer-role agent, the v7 design steps included", async () => {
 	register();
 	const [typo] = assessment.packages;
 	const complex = {
@@ -150,7 +150,7 @@ test("orca.reviewers counts every reviewer-role agent, the v7 design steps inclu
 			),
 		);
 		await flush();
-		assert.equal(named("triage").attributes["orca.reviewers"], reviewers);
+		assert.equal(named("triage").attributes["equip.reviewers"], reviewers);
 	}
 });
 
@@ -233,18 +233,18 @@ test("a failed model call marks its span and triage as errors, without the messa
 	}
 });
 
-test("spans carry the service name orca by default", async () => {
+test("spans carry the service name equip by default", async () => {
 	register();
 	await span("step", async () => {});
 	await flush();
-	assert.equal(named("step").resource.attributes["service.name"], "orca");
+	assert.equal(named("step").resource.attributes["service.name"], "equip");
 });
 
 test("OTEL_SERVICE_NAME sets the service name", async () => {
-	register({ OTEL_SERVICE_NAME: "orca-ci" });
+	register({ OTEL_SERVICE_NAME: "equip-ci" });
 	await span("step", async () => {});
 	await flush();
-	assert.equal(named("step").resource.attributes["service.name"], "orca-ci");
+	assert.equal(named("step").resource.attributes["service.name"], "equip-ci");
 });
 
 // An old .env can still switch on LangChain's own LangSmith tracer, a second trace that sends the ticket text.

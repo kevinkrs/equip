@@ -50,16 +50,16 @@ import { timedOut } from "./tokens";
 
 /**
  * A Claude Code arm is a model plus an optional appended prompt; nothing else differs. C is in
- * the table, not in the pilot set. D and D-tier are Orca: triage, then orca run, whose setup picks
+ * the table, not in the pilot set. D and D-tier are Equip: triage, then equip run, whose setup picks
  * the models. D-triage only triages, so its setups can be compared without paying for runs.
- * E is Equip: an Opus lead runs the /orca skill from the task's fixed session triage.
+ * E is Equip: an Opus lead runs the /equip skill from the task's fixed session triage.
  */
 export const ARMS: Record<
 	string,
 	{
 		model: string;
 		appendPrompt: boolean;
-		orca?: { tierOnly: boolean; triageOnly?: boolean };
+		cli?: { tierOnly: boolean; triageOnly?: boolean };
 		equip?: true;
 		// Plain Claude Code has the Agent tool; these arms keep it, with a spend cap per run.
 		agents?: { budgetUsd: number };
@@ -71,12 +71,12 @@ export const ARMS: Record<
 	"A-light": { model: "claude-haiku-5-5", appendPrompt: false },
 	B: { model: "claude-sonnet-5-5", appendPrompt: true },
 	C: { model: "claude-fable-5-2", appendPrompt: false },
-	D: { model: "orca", appendPrompt: false, orca: { tierOnly: false } },
-	"D-tier": { model: "orca", appendPrompt: false, orca: { tierOnly: true } },
+	D: { model: "equip", appendPrompt: false, cli: { tierOnly: false } },
+	"D-tier": { model: "equip", appendPrompt: false, cli: { tierOnly: true } },
 	"D-triage": {
-		model: "orca",
+		model: "equip",
 		appendPrompt: false,
-		orca: { tierOnly: false, triageOnly: true },
+		cli: { tierOnly: false, triageOnly: true },
 	},
 	E: {
 		model: "claude-opus-5-5",
@@ -107,17 +107,17 @@ export const IN = "/bench";
 const GRADE_TIMEOUT = 600;
 export const sha256 = (data: string | Buffer) =>
 	createHash("sha256").update(data).digest("hex");
-// Arm D in the container: the orca binary and a fake claude in bin/, setup and run records in orca/.
-const ORCA_BIN = `${IN}/bin/orca`;
-const ORCA_DIR = `${IN}/orca`;
+// Arm D in the container: the equip binary and a fake claude in bin/, setup and run records in equip/.
+const EQUIP_BIN = `${IN}/bin/equip`;
+const EQUIP_DIR = `${IN}/equip`;
 // Arm E: the lead's spend cap, subagents included, and its fixed triage per task: the assessment
-// a session triage wrote, which `orca plan` turns into the setup.
+// a session triage wrote, which `equip plan` turns into the setup.
 export const TRIAGE_DIR = fileURLToPath(
 	new URL("epics/triage", import.meta.url),
 );
 const PLUGIN_DIR = fileURLToPath(new URL("../plugin", import.meta.url));
 const EQUIP_PROMPT = `This is a headless benchmark run: nobody answers questions.
-- The ticket's triage is already done. Skip steps 3 and 4 of the /orca skill: run \`orca plan - < ${IN}/triage.json\` once from the repository root, take its JSON output as the plan, and continue at step 5. If it fails, stop.
+- The ticket's triage is already done. Skip steps 3 and 4 of the /equip skill: run \`equip plan - < ${IN}/triage.json\` once from the repository root, take its JSON output as the plan, and continue at step 5. If it fails, stop.
 - Every question the skill asks with AskUserQuestion is answered yes. Don't call AskUserQuestion; go on as after a yes.
 - If the plan's \`clarify\` is true, there are no answers: add none and go on.`;
 
@@ -146,8 +146,8 @@ export const execArgs = (o: {
 	...o.argv,
 ];
 
-/** An arm D cell's orca run id, also its triage's service name suffix: a valid --run-id. */
-export const orcaCellId = (
+/** An arm D cell's equip run id, also its triage's service name suffix: a valid --run-id. */
+export const equipCellId = (
 	runId: string,
 	task: string,
 	arm: string,
@@ -155,11 +155,11 @@ export const orcaCellId = (
 ) => `${runId}-${task}-${arm}-${rep}`.replace(/[^A-Za-z0-9_-]/g, "-");
 
 /**
- * Arm D's steps in the container: orca triage (skipped when the --setup seam gives the setup),
- * then orca run. The run id names the cell, so its claude processes' telemetry carries it as
- * orca.run_id, and the triage's spans carry it in their service name.
+ * Arm D's steps in the container: equip triage (skipped when the --setup seam gives the setup),
+ * then equip run. The run id names the cell, so its claude processes' telemetry carries it as
+ * equip.run_id, and the triage's spans carry it in their service name.
  */
-export function planOrca(o: {
+export function planEquip(o: {
 	arm: string;
 	task: Task;
 	rep: number;
@@ -167,17 +167,17 @@ export function planOrca(o: {
 	seam: boolean;
 	fake: boolean;
 }) {
-	const id = orcaCellId(o.runId, o.task.id, o.arm, o.rep);
-	const setup = `${ORCA_DIR}/setup.json`;
+	const id = equipCellId(o.runId, o.task.id, o.arm, o.rep);
+	const setup = `${EQUIP_DIR}/setup.json`;
 	const run = [
-		ORCA_BIN,
+		EQUIP_BIN,
 		"run",
 		setup,
 		"--record-root",
-		`${ORCA_DIR}/runs`,
+		`${EQUIP_DIR}/runs`,
 		"--run-id",
 		id,
-		...(ARMS[o.arm].orca?.tierOnly ? ["--tier-only"] : []),
+		...(ARMS[o.arm].cli?.tierOnly ? ["--tier-only"] : []),
 	];
 	const steps = [
 		...(o.seam
@@ -186,7 +186,7 @@ export function planOrca(o: {
 					{
 						name: "triage",
 						argv: [
-							ORCA_BIN,
+							EQUIP_BIN,
 							"triage",
 							"--out",
 							setup,
@@ -196,17 +196,17 @@ export function planOrca(o: {
 						// Web search is off in the bench: its per-search fee is not in the token price.
 						env: {
 							...taskEnv(),
-							ORCA_WEB_SEARCH: "false",
-							OTEL_SERVICE_NAME: `orca-triage-${id}`,
+							EQUIP_WEB_SEARCH: "false",
+							OTEL_SERVICE_NAME: `equip-triage-${id}`,
 						},
 					},
 				]),
-		...(ARMS[o.arm].orca?.triageOnly
+		...(ARMS[o.arm].cli?.triageOnly
 			? []
 			: [
 					{
 						name: "run",
-						// orca run takes claude from PATH, so a fake one goes first on it.
+						// equip run takes claude from PATH, so a fake one goes first on it.
 						argv: o.fake
 							? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", ...run]
 							: run,
@@ -252,7 +252,7 @@ export function planArm(o: {
 			o.marker ??
 			(arm.appendPrompt ? o.armPrompt : equip ? EQUIP_PROMPT : null),
 		task: equip
-			? `/orca:orca ${o.task.problem_statement}`
+			? `/equip:equip ${o.task.problem_statement}`
 			: heavy
 				? `${o.task.problem_statement}\n\nLet's go`
 				: o.task.problem_statement,
@@ -390,7 +390,7 @@ export const readCopied = (path: string) => {
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 /** A fresh 0755 host dir to docker cp into a container; the agent user must be able to read it. */
 const stageDir = () => {
-	const d = mkdtempSync(join(tmpdir(), "orca-bench-"));
+	const d = mkdtempSync(join(tmpdir(), "equip-bench-"));
 	chmodSync(d, 0o755);
 	return d;
 };
@@ -458,7 +458,7 @@ export function grade(
 		"git apply /grade/test.patch || { echo 'test patch did not apply' >&2; exit 98; }",
 		`timeout -k 10 ${GRADE_TIMEOUT} bash -c ${quote(report.cmd(t))}`,
 	].join("\n");
-	const name = `orca-bench-grade-${randomBytes(4).toString("hex")}`;
+	const name = `equip-bench-grade-${randomBytes(4).toString("hex")}`;
 	const stage = stageDir();
 	writeFileSync(join(stage, "model.patch"), patch);
 	writeFileSync(join(stage, "test.patch"), t.test_patch);
@@ -512,7 +512,7 @@ export function takePatch(
 	copyOut: (inside: string, to: string) => void,
 	dir: string,
 	base: string,
-	// Paths left out of the patch, such as Orca's .orca/ profile.
+	// Paths left out of the patch, such as Equip's .equip/ profile.
 	exclude: string[] = [],
 ): { patch?: string; error?: string } {
 	const inside = `/tmp/bench-${randomBytes(4).toString("hex")}.patch`;
@@ -566,8 +566,8 @@ type RunOptions = {
 	credential: Record<string, string>;
 	// bench marker's prompt: run it (see planArm) and return the -p JSON, with no diff, grading, record or row.
 	marker?: string;
-	// Arms D: the orca binary for this task's image, and the --setup seam.
-	orcaBin?: string;
+	// Arms D: the equip binary for this task's image, and the --setup seam.
+	equipBin?: string;
 	setup?: string;
 	dotenv?: string;
 	// Arm H: the frozen configuration snapshot.
@@ -575,18 +575,18 @@ type RunOptions = {
 };
 
 // SWE-rebench images are amd64; Actual's are built for the host.
-const orcaArch = (t: Task) =>
+const equipArch = (t: Task) =>
 	platform(t).length || process.arch !== "arm64" ? "x64" : "arm64";
 
-/** Compiles the orca CLI into one Linux executable for arch, once per bench run. */
-const buildOrca = (arch: string) => {
-	const out = `.bench/bin/orca-${arch}`;
+/** Compiles the equip CLI into one Linux executable for arch, once per bench run. */
+const buildEquip = (arch: string) => {
+	const out = `.bench/bin/equip-${arch}`;
 	must([
 		"bun",
 		"build",
 		fileURLToPath(new URL("../src/cli.ts", import.meta.url)),
 		"--compile",
-		// A .env in the task repo is the task's, not orca's config.
+		// A .env in the task repo is the task's, not equip's config.
 		"--no-compile-autoload-dotenv",
 		`--target=bun-linux-${arch}`,
 		"--outfile",
@@ -595,11 +595,11 @@ const buildOrca = (arch: string) => {
 	return out;
 };
 
-/** Runs the compiled orca with an unknown command in t's agent image, offline: it should print its usage and exit 2. */
-export function orcaStarts(t: Task) {
-	const bin = buildOrca(orcaArch(t));
+/** Runs the compiled equip with an unknown command in t's agent image, offline: it should print its usage and exit 2. */
+export function equipStarts(t: Task) {
+	const bin = buildEquip(equipArch(t));
 	const img = agentImage(t);
-	const name = `orca-bench-start-${randomBytes(4).toString("hex")}`;
+	const name = `equip-bench-start-${randomBytes(4).toString("hex")}`;
 	try {
 		must([
 			"docker",
@@ -610,11 +610,11 @@ export function orcaStarts(t: Task) {
 			"none",
 			...platform(t),
 			"--entrypoint",
-			"/orca",
+			"/equip",
 			img.tag,
 			"bogus",
 		]);
-		must(["docker", "cp", bin, `${name}:/orca`]);
+		must(["docker", "cp", bin, `${name}:/equip`]);
 		return docker(["start", "-a", name], undefined, undefined, 120);
 	} finally {
 		docker(["rm", "-f", name]);
@@ -641,21 +641,21 @@ export const redactTree = (dir: string, secrets: string[]): boolean => {
 };
 
 /**
- * Arms D and D-tier: orca triage (unless the --setup seam gives the setup), then orca run, in a
+ * Arms D and D-tier: equip triage (unless the --setup seam gives the setup), then equip run, in a
  * fresh container on the sandbox network, each step under the arm timeout; then the patch
- * without .orca/, and grading. The run record is copied out for the cross-check.
+ * without .equip/, and grading. The run record is copied out for the cross-check.
  */
-async function runOrca(
+async function runEquip(
 	t: Task,
 	arm: string,
 	rep: number,
 	img: Image,
 	o: RunOptions,
 ) {
-	if (!o.orcaBin) throw new Error(`arm ${arm} has no orca binary`);
+	if (!o.equipBin) throw new Error(`arm ${arm} has no equip binary`);
 	const dir = join(o.runDir, t.id, arm, String(rep));
 	mkdirSync(dir, { recursive: true });
-	const { id, steps } = planOrca({
+	const { id, steps } = planEquip({
 		arm,
 		task: t,
 		rep,
@@ -665,22 +665,22 @@ async function runOrca(
 	});
 	const stage = stageDir();
 	mkdirSync(join(stage, "bin"));
-	copyFileSync(o.orcaBin, join(stage, "bin", "orca"));
-	chmodSync(join(stage, "bin", "orca"), 0o755);
+	copyFileSync(o.equipBin, join(stage, "bin", "equip"));
+	chmodSync(join(stage, "bin", "equip"), 0o755);
 	if (o.claudeBin) {
 		copyFileSync(o.claudeBin, join(stage, "bin", "claude"));
 		chmodSync(join(stage, "bin", "claude"), 0o755);
 	}
 	// The agent user writes the setup and the run records here.
-	const work = join(stage, "orca");
+	const work = join(stage, "equip");
 	mkdirSync(work);
 	chmodSync(work, 0o777);
 	if (o.setup) copyFileSync(o.setup, join(work, "setup.json"));
-	// A fake claude has no credential, and orca run still wants an auth variable.
+	// A fake claude has no credential, and equip run still wants an auth variable.
 	const dry: Record<string, string> = o.claudeBin
 		? { CLAUDE_CODE_OAUTH_TOKEN: "fake-claude" }
 		: {};
-	const name = `orca-bench-run-${randomBytes(4).toString("hex")}`;
+	const name = `equip-bench-run-${randomBytes(4).toString("hex")}`;
 	const secrets = Object.values(o.credential);
 	let credential_seen = false;
 	const clean = (text: string) => {
@@ -697,7 +697,7 @@ async function runOrca(
 	}[] = [];
 	let patch = "";
 	let patchError: string | undefined;
-	const record = join(dir, "orca");
+	const record = join(dir, "equip");
 	try {
 		must([
 			"docker",
@@ -759,7 +759,7 @@ async function runOrca(
 			writeFileSync(join(dir, `${s.name}.stderr.log`), clean(r.err));
 			if (r.code) break;
 		}
-		docker(["cp", `${name}:${ORCA_DIR}/.`, record]);
+		docker(["cp", `${name}:${EQUIP_DIR}/.`, record]);
 		credential_seen = redactTree(record, secrets) || credential_seen;
 		const git = (args: string[]) =>
 			docker(
@@ -786,7 +786,7 @@ async function runOrca(
 			(inside, to) => must(["docker", "cp", `${name}:${inside}`, to]),
 			dir,
 			t.base_commit,
-			[".orca"],
+			[".equip"],
 		);
 		patchError = taken.error;
 		patch = clean(taken.patch ?? "");
@@ -797,7 +797,7 @@ async function runOrca(
 	writeFileSync(join(dir, "model.patch"), patch);
 	let graded: ReturnType<typeof grade> | { error: string; resolved: false };
 	try {
-		graded = ARMS[arm].orca?.triageOnly
+		graded = ARMS[arm].cli?.triageOnly
 			? { error: "triage only: not graded", resolved: false }
 			: grade(t, img, patch, dir, clean);
 	} catch (e) {
@@ -831,10 +831,10 @@ async function runOrca(
 				claude_bin: o.claudeBin
 					? { fake: true, sha256: sha256(readFileSync(o.claudeBin)) }
 					: null,
-				orca: {
+				equip: {
 					run_id: id,
-					tier_only: !!ARMS[arm].orca?.tierOnly,
-					binary_sha256: sha256(readFileSync(o.orcaBin)),
+					tier_only: !!ARMS[arm].cli?.tierOnly,
+					binary_sha256: sha256(readFileSync(o.equipBin)),
 					setup: o.setup
 						? { seam: true, sha256: sha256(readFileSync(o.setup)) }
 						: { seam: false },
@@ -865,7 +865,7 @@ async function runOrca(
 		task: t,
 		arm,
 		rep,
-		resolved: ARMS[arm].orca?.triageOnly ? undefined : graded.resolved,
+		resolved: ARMS[arm].cli?.triageOnly ? undefined : graded.resolved,
 		result: {
 			total_cost_usd: sum("total_cost_usd"),
 			num_turns: sum("num_turns"),
@@ -886,7 +886,7 @@ export async function runOne(
 	img: Image,
 	o: RunOptions,
 ) {
-	if (ARMS[arm]?.orca) return runOrca(t, arm, rep, img, o);
+	if (ARMS[arm]?.cli) return runEquip(t, arm, rep, img, o);
 	const dir = join(o.runDir, t.id, arm, String(rep));
 	mkdirSync(dir, { recursive: true });
 	const p = planArm({
@@ -903,10 +903,10 @@ export async function runOne(
 	const equip = ARMS[arm].equip && o.marker === undefined;
 	const triage = join(TRIAGE_DIR, `${t.id}.json`);
 	if (equip) {
-		if (!o.orcaBin) throw new Error(`arm ${arm} has no orca binary`);
+		if (!o.equipBin) throw new Error(`arm ${arm} has no equip binary`);
 		mkdirSync(join(stage, "bin"));
-		copyFileSync(o.orcaBin, join(stage, "bin", "orca"));
-		chmodSync(join(stage, "bin", "orca"), 0o755);
+		copyFileSync(o.equipBin, join(stage, "bin", "equip"));
+		chmodSync(join(stage, "bin", "equip"), 0o755);
 		cpSync(PLUGIN_DIR, join(stage, "plugin"), { recursive: true });
 		copyFileSync(triage, join(stage, "triage.json"));
 	}
@@ -921,14 +921,14 @@ export async function runOne(
 		}
 	}
 	const env = { ...taskEnv(), ...p.env };
-	// The skill runs orca from PATH; the heavy arm's stubs come first on it too.
+	// The skill runs equip from PATH; the heavy arm's stubs come first on it too.
 	const wrap = (a: string[]) =>
 		equip || heavy
 			? ["sh", "-c", `PATH=${IN}/bin:$PATH exec "$@"`, "sh", bin, ...a]
 			: [bin, ...a];
 	const argv = wrap(p.argv);
 	const replies: { reply: string; cost_usd?: number; guard?: true }[] = [];
-	const name = `orca-bench-run-${randomBytes(4).toString("hex")}`;
+	const name = `equip-bench-run-${randomBytes(4).toString("hex")}`;
 	let credential_seen = false;
 	const clean = (text: string) => {
 		const r = redact(text, Object.values(o.credential));
@@ -1118,7 +1118,7 @@ export async function runOne(
 			dir,
 			t.base_commit,
 			equip
-				? [".orca"]
+				? [".equip"]
 				: heavy
 					? [
 							".claude",
@@ -1242,7 +1242,7 @@ type RunRequest = {
 	claudeBin?: string;
 	// Test seam for arms D: this setup instead of a paid triage.
 	setup?: string;
-	// Test seam for arms D: a .env written into the task repo before orca starts.
+	// Test seam for arms D: a .env written into the task repo before equip starts.
 	dotenv?: string;
 	// More identical runs of one arm on one task, `reps` in all, when that task and arm are in the run.
 	spread?: { task: string; arm: string; reps: number };
@@ -1263,13 +1263,13 @@ export function planRuns(
 		for (let rep = o.reps + 1; rep <= s.reps; rep++)
 			cells.push({ t, arm: s.arm, rep });
 	const ids = new Map<string, string>();
-	for (const c of cells.filter((c) => ARMS[c.arm]?.orca)) {
+	for (const c of cells.filter((c) => ARMS[c.arm]?.cli)) {
 		const name = `${c.t.id}/${c.arm}/${c.rep}`;
-		const id = orcaCellId("", c.t.id, c.arm, c.rep);
+		const id = equipCellId("", c.t.id, c.arm, c.rep);
 		const other = ids.get(id);
 		if (other)
 			throw new Error(
-				`${other} and ${name} share the orca run id ${id.slice(1)}`,
+				`${other} and ${name} share the equip run id ${id.slice(1)}`,
 			);
 		ids.set(id, name);
 	}
@@ -1314,16 +1314,16 @@ export function prepare(o: RunRequest) {
 				`arm H's snapshot has no plugins in ${HEAVY_DIR}/plugins`,
 			);
 	}
-	const orca = arms.some((a) => ARMS[a].orca);
-	if (orca && o.setup && !existsSync(o.setup))
+	const cli = arms.some((a) => ARMS[a].cli);
+	if (cli && o.setup && !existsSync(o.setup))
 		throw new Error(`${o.setup} does not exist`);
 	// A fake claude has no credential, and triage can't run without one.
-	if (orca && o.claudeBin && !o.setup)
+	if (cli && o.claudeBin && !o.setup)
 		throw new Error("arm D with --claude-bin needs --setup <setup.json>");
 	const credential: Record<string, string> = o.claudeBin
 		? {}
 		: credentialEnv(process.env.BENCH_CREDENTIAL);
-	if (orca && !o.setup && !credential.ANTHROPIC_API_KEY)
+	if (cli && !o.setup && !credential.ANTHROPIC_API_KEY)
 		throw new Error(
 			"arm D needs an API key in BENCH_CREDENTIAL: its triage can't use an OAuth token",
 		);
@@ -1341,13 +1341,13 @@ export async function benchRun(o: RunRequest) {
 	console.error(notice);
 	const runId = new Date().toISOString().replace(/[:.]/g, "-");
 	const runDir = join(RUNS_DIR, runId);
-	// Before the sandbox: image builds and the orca binaries need the network, the runs do not.
+	// Before the sandbox: image builds and the equip binaries need the network, the runs do not.
 	const images = new Map(o.tasks.map((t) => [t.id, agentImage(t)]));
-	const orcaBins = arms.some((a) => ARMS[a].orca || ARMS[a].equip)
+	const equipBins = arms.some((a) => ARMS[a].cli || ARMS[a].equip)
 		? new Map(
-				[...new Set(o.tasks.map(orcaArch))].map((arch) => [
+				[...new Set(o.tasks.map(equipArch))].map((arch) => [
 					arch,
-					buildOrca(arch),
+					buildEquip(arch),
 				]),
 			)
 		: undefined;
@@ -1368,7 +1368,7 @@ export async function benchRun(o: RunRequest) {
 					armFile,
 					claudeBin: o.claudeBin ?? null,
 					credential,
-					orcaBin: orcaBins?.get(orcaArch(t)),
+					equipBin: equipBins?.get(equipArch(t)),
 					setup: o.setup,
 					dotenv: o.dotenv,
 					heavy,
@@ -1426,7 +1426,7 @@ export async function benchRun(o: RunRequest) {
 /**
  * Rewrites results.csv in place with every arm's tokens and cost taken from the
  * collector: a Claude Code arm's events by its bench attributes, an arm D's claude events by its
- * orca run id and its triage spans by their service name, priced per request (cost.ts). The
+ * equip run id and its triage spans by their service name, priced per request (cost.ts). The
  * in-container numbers are a cross-check: a difference over 2% marks the row off and is noted
  * in record.json. Returns the cells marked off.
  */
@@ -1463,13 +1463,13 @@ export function applyCollector(runDir: string) {
 					details.push(`${what}: collector ${got} vs run record ${want}`);
 			};
 			let usage: ReturnType<typeof collectorUsage>;
-			if (ARMS[arm]?.orca) {
-				const id = orcaCellId(run_id, task, arm, rep);
-				// No orca section: the cell threw before its record, so nothing vouches for its usage.
-				if (!record?.orca) details.push("no run record");
-				const claude = collectorUsage(files, [`orca:${id}`]);
-				const triage = collectorUsage(files, [`svc:orca-triage-${id}`]);
-				const ic = record?.orca?.in_container ?? {};
+			if (ARMS[arm]?.cli) {
+				const id = equipCellId(run_id, task, arm, rep);
+				// No equip section: the cell threw before its record, so nothing vouches for its usage.
+				if (!record?.equip) details.push("no run record");
+				const claude = collectorUsage(files, [`equip:${id}`]);
+				const triage = collectorUsage(files, [`svc:equip-triage-${id}`]);
+				const ic = record?.equip?.in_container ?? {};
 				// A killed claude never wrote its result, so its record undercounts.
 				if (
 					claude.cost_usd_no_classifier !== undefined &&
@@ -1482,7 +1482,7 @@ export function applyCollector(runDir: string) {
 					);
 				const t = triage.tokens;
 				// A triaged cell must have its spans: none at all is a miss, not a pass.
-				if (record?.orca?.setup?.seam === false) {
+				if (record?.equip?.setup?.seam === false) {
 					compare(
 						"triage input tokens",
 						t.input + t.cache_read + t.cache_write,

@@ -68,7 +68,7 @@ export function checkTokens(
 	const problems: string[] = [];
 	const skipped: string[] = [];
 	// Arms D run many claude processes and a triage, with no single -p JSON to hold them against.
-	const orca: string[] = [];
+	const equip: string[] = [];
 	const name = (r: Record_) => `${r.task}/${r.arm}/${r.rep}`;
 	const bySession = new Map<
 		string,
@@ -77,7 +77,7 @@ export function checkTokens(
 	for (const { record, result } of runs) {
 		const session = result?.session_id;
 		const seen = session && bySession.get(session);
-		if (ARMS[record.arm]?.orca) orca.push(name(record));
+		if (ARMS[record.arm]?.cli) equip.push(name(record));
 		else if (!session && timedOut(record)) skipped.push(name(record));
 		else if (!session) problems.push(`${name(record)}: no -p JSON`);
 		else if (seen)
@@ -124,7 +124,7 @@ export function checkTokens(
 							continue;
 						const session = String(a["session.id"]);
 						const run = bySession.get(session);
-						if (!run && resource["orca.run_id"] && !resource["bench.run_id"])
+						if (!run && resource["equip.run_id"] && !resource["bench.run_id"])
 							continue;
 						if (!run) {
 							const tagged = `${resource["bench.task"]}/${resource["bench.arm"]}/${resource["bench.rep"]}`;
@@ -154,7 +154,7 @@ export function checkTokens(
 					}
 			}
 		});
-	if (!bySession.size && !orca.length) problems.push("no run was checked");
+	if (!bySession.size && !equip.length) problems.push("no run was checked");
 	const lines: string[] = [];
 	for (const { record: r, expected, sum, events } of bySession.values()) {
 		if (!total(expected)) problems.push(`${name(r)}: no usage in modelUsage`);
@@ -174,7 +174,7 @@ export function checkTokens(
 		text: [
 			...lines,
 			...skipped.map((s) => `SKIP ${s}: timed out, no modelUsage`),
-			...orca.map(
+			...equip.map(
 				(s) =>
 					`SKIP ${s}: arm D is priced from the collector and cross-checked against its run record`,
 			),
