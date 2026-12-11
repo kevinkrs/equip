@@ -4,7 +4,7 @@
 
 **Agent configuration for complex tickets, decided by rules you can read.**
 
-Equip reads a ticket and writes a plan: which model does the work, whether questions come first, who reviews, and the rule behind each choice. Any agent session can pick the plan up and run it: Claude Code with `/equip` today, and a headless export is planned.
+Equip reads a ticket and writes a plan: which model does the work, whether questions come first, who reviews, and the rule behind each choice. Your Claude Code session picks the plan up and runs it with `/equip`. The plan is a plain file, and a headless export is planned.
 
 The plan isn't enforced yet. Your session is told to follow it, and nothing stops it from doing otherwise.
 
