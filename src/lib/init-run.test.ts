@@ -428,7 +428,7 @@ test("interactive: detected key and local server are preselected; Enter through 
 			"Send traces to an OTLP backend (Langfuse, LangSmith, Phoenix)? [y/N] ",
 			"",
 			"note  Asana links need ASANA_TOKEN in ~/.equip/.env: create a personal access token in Asana under Settings, Apps, Developer apps. Without it, paste the ticket text.",
-			"note  GitHub issue links aren't supported yet: paste the ticket text.",
+			"note  `equip triage` doesn't read GitHub issue links: paste the ticket text. `/equip` reads them with gh.",
 			"",
 			`Ready to write in ${r.root}`,
 			"",
@@ -1472,7 +1472,7 @@ test("interactive: a working ASANA_TOKEN is checked against Asana and named", as
 	});
 	assert.equal(r.code, 0, r.err);
 	assert.match(r.out, /\nok {2}Asana token works \(Ada\)\.\n/);
-	assert.match(r.out, /note {2}GitHub issue links aren't supported yet/);
+	assert.match(r.out, /note {2}`equip triage` doesn't read GitHub issue links/);
 	assert.deepEqual(a.calls, [
 		{
 			url: "https://app.asana.com/api/1.0/users/me?opt_fields=name",
@@ -1555,7 +1555,7 @@ test("--yes prints no ticket-source lines and makes no call; --skip-checks makes
 	});
 	assert.equal(r.code, 0, r.err);
 	assert.equal(skip.calls.length, 0);
-	assert.match(r.out, /note {2}GitHub issue links aren't supported yet/);
+	assert.match(r.out, /note {2}`equip triage` doesn't read GitHub issue links/);
 
 	r = await init(["--quiet"], { isTTY: true, lines: enter });
 	assert.equal(r.code, 0, r.err);

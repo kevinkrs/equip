@@ -9,7 +9,7 @@ Fixes land on `main`.
 ## What Equip touches
 
 - **Keys** live in `~/.equip/.env`, outside every repository. The CLI runs with `bun --no-env-file`, so it never loads the `.env` of the folder it runs in.
-- **Ticket text and the project profile** go to the model provider you configure. An Asana link is read through the Asana API with your `ASANA_TOKEN`. OpenTelemetry export is off unless you set an endpoint, and its spans carry no message content.
+- **Ticket text and the project profile** go to the model provider you configure. An Asana link is read through the Asana API with your `ASANA_TOKEN`. In `/equip`, a GitHub issue link is read with your `gh` login, comments included; anyone who can comment on the issue writes part of the ticket. OpenTelemetry export is off unless you set an endpoint, and its spans carry no message content.
 - **Local files hold the full ticket text:** the saved setups in `~/.equip/setups/`, and the trace file when the file exporter is on (`tracing.file` or `EQUIP_TRACE_FILE`).
 - **`equip run`** starts Claude Code workers in your repository that edit files and run shell commands without asking (`--permission-mode dontAsk`). The ticket text is their task, so treat a ticket from someone you don't trust like code from them.
 - **`equip ui`** listens on 127.0.0.1 only.
