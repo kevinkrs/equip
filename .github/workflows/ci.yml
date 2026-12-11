@@ -26,10 +26,19 @@ jobs:
       - run: bun test
       - run: bun run typecheck
       - run: bun run check
+      - run: bun run build
       - run: bun run build:cli
+      # The CLI's Node floor (engines.node): parseEnv in node:util arrived in 20.12.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20.12.0
       - name: Smoke-test the Node build
         env:
           HOME: ${{ runner.temp }}
         run: |
-          node dist/equip.mjs prompt > /dev/null
-          node dist/equip.mjs plan - < bench/epics/triage/actual-8878.json > /dev/null
+          node --version
+          node dist/cli/equip.mjs prompt > /dev/null
+          node dist/cli/equip.mjs plan - < bench/epics/triage/actual-8878.json > /dev/null
+          node dist/cli/equip.mjs ui --port 4699 &
+          curl -fs --retry 10 --retry-connrefused --retry-delay 1 -H 'Host: 127.0.0.1:4699' http://127.0.0.1:4699/api/setups
+          kill $!
