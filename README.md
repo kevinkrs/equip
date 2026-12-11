@@ -57,13 +57,13 @@ Once you say yes, your session runs the setup step by step. Nothing runs without
 
 ## Install
 
-Equip ships as a Claude Code plugin plus the `equip` command it calls. It needs Claude Code and Node.js 20 or newer.
+Equip ships as a Claude Code plugin plus the `equip` command it calls. It needs Claude Code and Node.js 20.12 or newer.
 
 ```sh
 npx @kevinkrs/equip install
 ```
 
-This adds the `kevinkrs/equip` marketplace to Claude Code and installs the plugin. To install with Claude Code alone:
+This adds the `kevinkrs/equip` marketplace to Claude Code and installs the plugin. If you installed `equip@equip-local` from a clone before, remove it first: `claude plugin uninstall equip@equip-local`, then `claude plugin marketplace remove equip-local`. To install with Claude Code alone:
 
 ```sh
 claude plugin install equip --marketplace kevinkrs/equip
@@ -80,7 +80,7 @@ git clone https://github.com/kevinkrs/equip.git
 cd equip
 bun install
 bun run build        # the local UI
-bun run build:cli    # dist/equip.mjs, the command bun link points to
+bun run build:cli    # dist/cli/equip.mjs, the command bun link points to
 bun link             # puts `equip` on your PATH, ahead of the plugin's
 claude plugin marketplace add "$PWD"
 claude plugin install equip@equip
@@ -106,7 +106,7 @@ The `equip` command also triages, runs and configures outside a Claude Code sess
 ## Requirements and limits
 
 - **Claude Code only.** The plugin targets Claude Code. Other harnesses aren't supported.
-- **macOS or Linux** with Node.js 20 or newer.
+- **macOS or Linux** with Node.js 20.12 or newer.
 - **One worker per setup in `/equip`.** Setups with parallel workers aren't run in the session yet.
 - **Tickets:** an Asana link (read through your session's Asana tool), a GitHub issue link (read with `gh`), or pasted text. Other trackers: paste the text.
 - **The thresholds are first guesses.** The rules rest on published research (`docs/research/triage-foundations.md`), but their thresholds haven't been measured yet. The rules were tuned with Sonnet as the triage model, and the skill tells the session to warn you if it runs a lighter one.
