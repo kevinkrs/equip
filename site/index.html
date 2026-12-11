@@ -315,7 +315,7 @@ claude plugin install equip@equip-local</code></pre>
       <div class="code small">
         <pre><code>/equip &lt;ticket link or text&gt;</code></pre>
       </div>
-      <p class="note">Bring the ticket from Asana, or paste its text. Your session reads it with the tools it already has, such as an Asana connector; <code>/equip</code> itself connects to nothing.</p>
+      <p class="note">Bring the ticket from Asana or a GitHub issue, or paste its text. Your session reads it with the tools it already has, such as an Asana connector or <code>gh</code>; <code>/equip</code> itself connects to nothing.</p>
       <p class="note">In the web UI (<code>/equip ui</code>), paste the ticket's text, or an Asana link once you've added an Asana token.</p>
       <div class="launch">
         <p class="label">Available at launch</p>
@@ -324,6 +324,10 @@ claude plugin install equip@equip-local</code></pre>
           <pre><code>npx @kevinkrs/equip install</code></pre>
         </div>
         <p class="note">This adds Equip's plugin, with the <code>equip</code> command it runs, to Claude Code.</p>
+        <p class="note">Or, with the <code>claude</code> command:</p>
+        <div class="code small">
+          <pre><code>claude plugin install equip --marketplace kevinkrs/equip</code></pre>
+        </div>
       </div>
       <p class="fine">Claude Code only, macOS or Linux, one worker per setup. <a href="https://github.com/kevinkrs/equip#requirements-and-limits">Requirements and limits →</a></p>
     </div>
