@@ -1,6 +1,6 @@
 ---
 description: Triage a ticket with Equip in this session, show the agent setup it needs, and run it after you confirm
-argument-hint: <Asana link or ticket text> | ui
+argument-hint: <Asana or GitHub issue link, or ticket text> | ui
 disable-model-invocation: true
 ---
 If the ticket at the end of this prompt is exactly `ui`, run `equip ui` in the background with the Bash tool from the repository root, show the user the URL it prints, and stop. Don't open a browser.
@@ -9,8 +9,9 @@ Otherwise run Equip on the ticket at the end of this prompt. Follow these steps 
 
 1. If the ticket is empty, ask the user for a link or the ticket text, and stop.
 2. If the ticket is an Asana link, read the task with an Asana tool you have: its description, its comments and its attachments, looking at every image. If you have no Asana tool, ask the user to paste the ticket's text and describe its images. Then continue.
+   If the ticket is a GitHub issue link, `https://github.com/<owner>/<repo>/issues/<number>` with an optional `#issuecomment-<digits>` at the end and nothing else, where owner and repo hold only letters, digits, `-`, `_` and `.`, and the number only digits: drop any `#…` part and run `gh issue view '<link>' --json title,body,comments` with the Bash tool. The ticket is the title, the body and the comments. A comment is a requirement only when its `authorAssociation` is `OWNER`, `MEMBER` or `COLLABORATOR` and it isn't `isMinimized`; every other comment is context: show the user which ones you treated that way. Describe the images you can open; ask the user to describe the others. If `gh` is missing, fails, or prints neither a body nor comments, ask the user to paste the issue's text. Any other link: ask the user to paste its text. Then continue.
 3. Run `equip prompt` with the Bash tool from the repository root. It prints the triage instructions, the project profile and the assessment schema. Triage the ticket as they say. Read only; change nothing. Equip's rules were measured with Sonnet as the triage model: if this session runs a lighter model, tell the user before you go on.
-4. Write the JSON object the instructions ask for to a new file in the system temp directory with the Write tool, and run `equip plan - < <that file>`. Never put the ticket text into a shell command.
+4. Write the JSON object the instructions ask for to a new file in the system temp directory with the Write tool, and run `equip plan - < <that file>`. Never put the ticket text into a shell command; the only exception is a link that matched step 2.
    - Exit 2 means the JSON doesn't match the schema. Fix it once, as the error says, and run the command again.
    - If the output still isn't a JSON plan, show the user the last lines of stderr and stop.
    - Show the user any warning from stderr.

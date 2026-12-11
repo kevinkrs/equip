@@ -1015,7 +1015,7 @@ export async function runInit(
 				);
 			if (!f.quiet)
 				lines.push(
-					"note  GitHub issue links aren't supported yet: paste the ticket text.",
+					"note  `equip triage` doesn't read GitHub issue links: paste the ticket text. `/equip` reads them with gh.",
 				);
 			if (lines.length) say("", ...lines);
 		}
