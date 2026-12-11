@@ -15,13 +15,6 @@ test("the build folder is a decoded path, so a clone path with a space or ü sti
 	);
 });
 
-test("the bundled CLI finds the build next to it", () => {
-	assert.equal(
-		distOf("file:///usr/lib/node_modules/@kevinkrs/equip/dist/equip.mjs"),
-		"/usr/lib/node_modules/@kevinkrs/equip/dist/client",
-	);
-});
-
 const home = mkdtempSync(join(tmpdir(), "ui-home-"));
 const repo = join(mkdtempSync(join(tmpdir(), "ui-repo-")), "shop");
 // A file next to the build, which no request may reach.

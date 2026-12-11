@@ -4,22 +4,17 @@ import {
 	type IncomingMessage,
 	type ServerResponse,
 } from "node:http";
-import type { AddressInfo } from "node:net";
 import { basename, extname, join, resolve, sep } from "node:path";
+import { json as readJson } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { handoffOf } from "#/executor/handoff";
 import { repoRoot } from "./config";
 import { listSetups, readSetup } from "./home";
 
-// Where `vite build` with SPA mode writes the client and its shell page: dist/client of the clone, or next to the bundled dist/equip.mjs.
+// Where `vite build` with SPA mode writes the client and its shell page; the bundle in dist/cli sits two levels deep too.
 export const distOf = (moduleUrl: string) =>
-	fileURLToPath(
-		new URL(
-			moduleUrl.endsWith("/dist/equip.mjs") ? "client" : "../../dist/client",
-			moduleUrl,
-		),
-	);
+	fileURLToPath(new URL("../../dist/client", moduleUrl));
 export const DIST = distOf(import.meta.url);
 const SHELL = "_shell.html";
 // Browsers refuse a module script without a JavaScript type, so the build's file types are named.
@@ -28,10 +23,6 @@ const TYPES: Record<string, string> = {
 	".js": "text/javascript; charset=utf-8",
 	".css": "text/css; charset=utf-8",
 	".json": "application/json",
-	".svg": "image/svg+xml",
-	".png": "image/png",
-	".ico": "image/x-icon",
-	".woff2": "font/woff2",
 	".txt": "text/plain; charset=utf-8",
 };
 
@@ -44,12 +35,6 @@ const isFile = (path: string) => {
 		return false;
 	}
 };
-
-async function bodyOf(req: IncomingMessage) {
-	const chunks: Buffer[] = [];
-	for await (const chunk of req) chunks.push(chunk);
-	return Buffer.concat(chunks).toString("utf8");
-}
 
 // One request handler holds every guard: the server can hand off setups, so only this machine's pages may talk to it.
 function handler({ repo, home, dist = DIST }: Options) {
@@ -81,7 +66,7 @@ function handler({ repo, home, dist = DIST }: Options) {
 		if (req.method === "POST" && pathname === "/api/handoff") {
 			let body: unknown;
 			try {
-				body = JSON.parse(await bodyOf(req));
+				body = await readJson(req);
 			} catch {
 				return send(400, "Bad request");
 			}
@@ -92,11 +77,15 @@ function handler({ repo, home, dist = DIST }: Options) {
 		const asked = resolve(dist, `.${pathname}`);
 		const path =
 			asked.startsWith(dist + sep) && isFile(asked) ? asked : join(dist, SHELL);
-		res.writeHead(200, {
-			"Content-Type": TYPES[extname(path)] ?? "application/octet-stream",
-		});
 		createReadStream(path)
-			.on("error", () => res.destroy())
+			.on("open", () =>
+				res.writeHead(200, {
+					"Content-Type": TYPES[extname(path)] ?? "application/octet-stream",
+				}),
+			)
+			.on("error", () =>
+				res.headersSent ? res.destroy() : send(404, "Not found"),
+			)
 			.pipe(res);
 	};
 }
@@ -109,7 +98,7 @@ export async function startUi(options: Options) {
 	const last = options.port === undefined ? first + 19 : first;
 	for (let port = first; port <= last; port++) {
 		const server = createServer((req, res) =>
-			handle(req, res, (server.address() as AddressInfo).port).catch(() => {
+			handle(req, res, port).catch(() => {
 				if (!res.headersSent) res.writeHead(500);
 				res.end();
 			}),
@@ -124,7 +113,7 @@ export async function startUi(options: Options) {
 			continue;
 		}
 		return {
-			port: (server.address() as AddressInfo).port,
+			port,
 			stop: () =>
 				new Promise<void>((done) => {
 					server.close(() => done());
@@ -159,7 +148,9 @@ export async function uiCommand(args: string[]) {
 	}
 	if (!existsSync(join(DIST, SHELL))) {
 		console.error(
-			`No UI build in ${DIST}. Run bun run build in ${resolve(DIST, "../..")} first.`,
+			existsSync(resolve(DIST, "../../src/cli.ts"))
+				? `No UI build in ${DIST}. Run bun run build in ${resolve(DIST, "../..")} first.`
+				: `No UI build in ${DIST}: this install of @kevinkrs/equip is incomplete. Reinstall it.`,
 		);
 		return 1;
 	}

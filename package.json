@@ -7,14 +7,14 @@
     "url": "git+https://github.com/kevinkrs/equip.git"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "type": "module",
   "bin": {
-    "equip": "dist/equip.mjs"
+    "equip": "dist/cli/equip.mjs"
   },
   "files": [
-    "dist/equip.mjs",
+    "dist/cli",
     "dist/client"
   ],
   "imports": {
@@ -27,7 +27,7 @@
     "bench": "bun --env-file=.env.bench bench/cli.ts",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "build:cli": "bun build src/node-entry.ts --target node --minify --outfile dist/equip.mjs --banner '#!/usr/bin/env node'",
+    "build:cli": "bun build src/node-entry.ts --target node --minify --outfile dist/cli/equip.mjs",
     "prepublishOnly": "bun run build && bun run build:cli",
     "preview": "vite preview",
     "format": "biome format",
