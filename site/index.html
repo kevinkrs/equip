@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equip: agent configuration for complex tickets, decided by rules you can read</title>
+<meta name="description" content="Equip reads a ticket and writes a plan: which model does the work, whether questions come first, who reviews, and the rule behind each choice. Open source, Apache-2.0.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#050a18" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f7fc" media="(prefers-color-scheme: light)">
+<link rel="icon" href="assets/equip-icon.svg" type="image/svg+xml">
+<style>
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("assets/fonts/manrope-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("assets/fonts/manrope-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* The product's own palette (brand/CI.md); light is derived from it. */
+:root {
+  --bg: #050a18;
+  --panel: #0a1226;
+  --raised: #0f1a36;
+  --line: rgba(122, 162, 255, 0.18);
+  --line-strong: rgba(122, 162, 255, 0.38);
+  --text: #e8eeff;
+  --muted: #9fb0d6;
+  --accent: #6ea8ff;
+  --action: #2456d6;
+  --action-hover: #2f62e8;
+  --on-action: #ffffff;
+  --glow: rgba(56, 108, 255, 0.28);
+  --dots: rgba(140, 175, 255, 0.16);
+  --shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.7);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f7fc;
+    --panel: #ffffff;
+    --raised: #eaf0fd;
+    --line: rgba(36, 70, 160, 0.16);
+    --line-strong: rgba(36, 70, 160, 0.32);
+    --text: #0a1226;
+    --muted: #46557a;
+    --accent: #2456d6;
+    --glow: rgba(56, 108, 255, 0.14);
+    --dots: rgba(36, 70, 160, 0.12);
+    --shadow: 0 24px 60px -28px rgba(10, 18, 38, 0.35);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(60rem 30rem at 15% -8rem, var(--glow), transparent 70%),
+    radial-gradient(1px 1px at 1px 1px, var(--dots) 1px, transparent 0) 0 0 / 24px 24px,
+    var(--bg);
+  color: var(--text);
+  font: 400 1.0625rem/1.6 Manrope, ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "tnum" 1;
+}
+::selection { background: var(--action); color: var(--on-action); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+a { color: var(--accent); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+.wrap { width: min(100% - 2.5rem, 68rem); margin-inline: auto; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 2; background: var(--panel); padding: 0.5rem 0.75rem; }
+
+/* Header */
+.top { display: flex; align-items: center; justify-content: space-between; padding-block: 1.25rem; }
+.brand { display: flex; align-items: center; gap: 0.6rem; color: var(--text); text-decoration: none; font-weight: 800; font-size: 1.3rem; letter-spacing: -0.02em; }
+.brand img { width: 32px; height: 32px; }
+
+/* Hero */
+.hero { padding-block: 4.5rem 3rem; }
+h1 {
+  margin: 0;
+  max-width: 20ch;
+  font-size: clamp(2.25rem, 5.6vw, 4rem);
+  line-height: 1.02;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.lede { margin: 1.5rem 0 0; max-width: 52ch; font-size: clamp(1.125rem, 2vw, 1.3rem); color: var(--muted); }
+.lede code { font-size: 0.9em; color: var(--text); }
+.honest { margin: 1rem 0 0; max-width: 52ch; color: var(--text); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-top: 2rem; }
+.btn {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  min-height: 44px; padding: 0.6rem 1.15rem;
+  border-radius: 10px; border: 1px solid transparent;
+  font: 700 1rem/1 Manrope, sans-serif; text-decoration: none; cursor: pointer;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out;
+}
+.btn-primary { background: var(--action); color: var(--on-action); }
+.btn-primary:hover { background: var(--action-hover); text-decoration: none; }
+.btn-quiet { color: var(--text); border-color: var(--line-strong); background: var(--panel); }
+.btn-quiet:hover { background: var(--raised); text-decoration: none; }
+.btn svg { width: 18px; height: 18px; flex: none; }
+.fine { margin: 1rem 0 0; font-size: 0.875rem; color: var(--muted); }
+
+/* Screenshots sit in the product's window frame */
+figure { margin: 0; }
+.shot {
+  margin-top: 3.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: #0a1226;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.shot img { display: block; width: 100%; height: auto; }
+figcaption { margin-top: 0.85rem; font-size: 0.9375rem; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .hero .shot { animation: rise 900ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both; }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(24px); clip-path: inset(0 0 18% 0 round 16px); }
+    to { opacity: 1; transform: none; clip-path: inset(0 0 0 0 round 16px); }
+  }
+}
+
+/* Sections */
+section { padding-block: 5rem; }
+h2 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.1; font-weight: 800; letter-spacing: -0.03em; text-wrap: balance; }
+.intro { margin: 1rem 0 0; max-width: 60ch; color: var(--muted); }
+
+/* How it works: a sequence with one gate */
+.steps { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(4, 1fr); counter-reset: step; }
+.steps li {
+  counter-increment: step;
+  position: relative;
+  padding: 1.25rem 1.25rem 1.4rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.steps li::before {
+  content: counter(step);
+  display: inline-grid; place-items: center;
+  width: 1.75rem; height: 1.75rem; margin-bottom: 0.9rem;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  font-size: 0.875rem; font-weight: 800; color: var(--muted);
+}
+.steps h3 { margin: 0 0 0.4rem; font-size: 1.125rem; font-weight: 800; letter-spacing: -0.01em; }
+.steps p { margin: 0; font-size: 0.975rem; color: var(--muted); }
+/* The approval is where nothing runs without you: it carries the action colour. */
+.steps .gate { border-color: var(--action); background: var(--raised); }
+.steps .gate::before { background: var(--action); border-color: var(--action); color: var(--on-action); }
+.steps .gate h3::after { content: " · it asks first"; font-weight: 600; font-size: 0.8125rem; color: var(--accent); white-space: nowrap; }
+
+/* Does it work */
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 3rem; align-items: start; }
+.facts { margin: 0; display: grid; gap: 0; border-top: 1px solid var(--line-strong); }
+.facts div { padding-block: 1rem; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 9rem 1fr; gap: 1rem; }
+.facts dt { font-weight: 800; }
+.facts dd { margin: 0; color: var(--muted); }
+.bench .more { margin-top: 1.5rem; font-weight: 700; }
+
+/* Install */
+.code {
+  position: relative;
+  margin-top: 2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: #0a1226;
+  color: #e8eeff;
+}
+.code pre { margin: 0; padding: 1.25rem 1.25rem; overflow-x: auto; font-size: 0.9rem; line-height: 1.7; }
+.code pre::-webkit-scrollbar { height: 8px; }
+.code pre::-webkit-scrollbar-thumb { background: rgba(122, 162, 255, 0.38); border-radius: 8px; }
+.code .copy {
+  position: absolute; top: 0.6rem; right: 0.6rem;
+  min-height: 36px; padding: 0.5rem 0.85rem;
+  border-radius: 8px; border: 1px solid rgba(122, 162, 255, 0.38);
+  background: #0f1a36; color: #e8eeff;
+  font: 700 0.8125rem/1 Manrope, sans-serif; cursor: pointer;
+}
+.code .copy:hover { background: #16244a; }
+.then { margin: 2rem 0 0; }
+.code.small pre { font-size: 0.95rem; }
+
+/* Closing and footer */
+.closing { text-align: left; border-top: 1px solid var(--line); }
+.closing p { margin: 1rem 0 0; max-width: 46ch; font-size: 1.2rem; color: var(--muted); }
+footer { padding-block: 2rem 3rem; border-top: 1px solid var(--line); font-size: 0.9rem; color: var(--muted); }
+footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; }
+
+@media (max-width: 960px) {
+  .steps { grid-template-columns: repeat(2, 1fr); }
+  .bench { grid-template-columns: 1fr; gap: 2rem; }
+}
+@media (max-width: 560px) {
+  .hero { padding-block: 2.5rem 2rem; }
+  section { padding-block: 3.5rem; }
+  .steps { grid-template-columns: 1fr; }
+  .facts div { grid-template-columns: 1fr; gap: 0.25rem; }
+  .shot { margin-top: 2.5rem; border-radius: 12px; }
+  .code .copy { position: static; margin: 0.6rem 0.6rem 0; }
+  .steps .gate h3::after { display: block; margin-top: 0.2rem; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="#" aria-label="equip, home">
+    <img src="assets/equip-icon.svg" alt="" width="32" height="32">
+    equip
+  </a>
+  <a href="https://github.com/kevinkrs/equip">GitHub</a>
+</header>
+
+<main id="main">
+  <div class="wrap hero">
+    <h1>Agent configuration for complex tickets, decided by rules you can read.</h1>
+    <p class="lede">Equip reads a ticket and writes a plan: which model does the work, whether questions come first, who reviews, and the rule behind each choice. Any agent session can pick the plan up and run it: Claude Code with <code>/equip</code> today, and a headless export is planned.</p>
+    <p class="honest">The plan isn't enforced yet. Your session is told to follow it, and nothing stops it from doing otherwise.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="#install">Install for Claude Code</a>
+      <a class="btn btn-quiet" href="https://github.com/kevinkrs/equip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+        GitHub
+      </a>
+    </div>
+    <p class="fine">Open source, Apache-2.0. A Claude Code plugin.</p>
+    <figure>
+      <div class="shot">
+        <img src="assets/canvas.png" width="2994" height="1722" alt="The Equip UI showing one ticket's setup: the ticket, rated 5 of 5 very hard, then an Opus 5.5 design stop, a Sonnet 5.5 worker on 7 packages in order, and an Opus 5.5 strong review.">
+      </div>
+      <figcaption>The setup for one ticket: each stage, its agent and its model tier.</figcaption>
+    </figure>
+  </div>
+
+  <section id="how" aria-labelledby="h-how">
+    <div class="wrap">
+      <h2 id="h-how">How it works</h2>
+      <ol class="steps">
+        <li>
+          <h3>Triage</h3>
+          <p>Your Claude Code session reads the ticket and the code, rates risk and clarity, and splits the work. It changes nothing.</p>
+        </li>
+        <li>
+          <h3>The rules decide</h3>
+          <p>A fixed, versioned ruleset picks the model, the reviews and whether to ask questions first. The same assessment always gives the same setup.</p>
+        </li>
+        <li class="gate">
+          <h3>You approve</h3>
+          <p>You see the setup and the rule behind each choice. Unclear tickets get their questions first; complex ones on money or auth get a design for your OK.</p>
+        </li>
+        <li>
+          <h3>It runs in your session</h3>
+          <p>A worker on the chosen model makes the change; on risky work, reviewers check it for up to 2 rounds. Anything still open is listed.</p>
+        </li>
+      </ol>
+      <figure>
+        <div class="shot">
+          <img src="assets/reasoning.png" width="2978" height="1732" loading="lazy" decoding="async" alt="The Equip reasoning view: why the ticket is hard, the setup it gets, and each rule that fired with its reason.">
+        </div>
+        <figcaption>Every choice with the rule that made it, and what would make it lighter.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="bench" aria-labelledby="h-bench">
+    <div class="wrap bench">
+      <div>
+        <h2 id="h-bench">Does it work?</h2>
+        <p class="intro">On two epic tickets (wagtail #14477, actual #8878), Equip reached the same result as plain Opus and a hand-built heavy setup. We publish every run, losses included.</p>
+        <p class="more"><a href="https://github.com/kevinkrs/equip/blob/main/bench/results/epics-2026-12-09.md">See every run, with its cost and test results →</a></p>
+      </div>
+      <dl class="facts">
+        <div><dt>Result</dt><dd>The same as plain Opus and a hand-built heavy setup: every run resolved actual and none resolved wagtail, and a blind judge found blocking problems in every diff.</dd></div>
+        <div><dt>Cost</dt><dd>1.4× plain Opus on wagtail, 2.8× on actual, 1.8× in total; about as much as the heavy setup.</dd></div>
+        <div><dt>Sample</dt><dd>Two runs per setup. This shows a direction, not a measurement.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="install" aria-labelledby="h-install">
+    <div class="wrap">
+      <h2 id="h-install">Install</h2>
+      <p class="intro">You need Claude Code and <a href="https://bun.sh">bun</a>.</p>
+      <div class="code">
+        <pre><code id="install-cmd">git clone https://github.com/kevinkrs/equip.git
+cd equip
+bun install &amp;&amp; bun run build &amp;&amp; bun link
+claude plugin marketplace add "$PWD"
+claude plugin install equip@equip-local</code></pre>
+        <button class="copy" type="button" data-copy="install-cmd" aria-live="polite" hidden>Copy</button>
+      </div>
+      <p class="then">Then, in the repository your ticket belongs to:</p>
+      <div class="code small">
+        <pre><code>/equip &lt;Asana link or ticket text&gt;</code></pre>
+      </div>
+      <p class="fine">Claude Code only, macOS or Linux, one worker per setup. <a href="https://github.com/kevinkrs/equip#requirements-and-limits">Requirements and limits →</a></p>
+    </div>
+  </section>
+
+  <section class="closing" aria-labelledby="h-closing">
+    <div class="wrap">
+      <h2 id="h-closing">Read the rules, check the runs, try it on your next ticket.</h2>
+      <p>Open source, Apache-2.0.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://github.com/kevinkrs/equip">Equip on GitHub</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <nav aria-label="Footer">
+      <span>equip · Apache-2.0</span>
+      <a href="https://github.com/kevinkrs/equip">GitHub</a>
+      <a href="https://github.com/kevinkrs/equip/blob/main/bench/results/epics-2026-12-09.md">Bench results</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+// The copy button only appears where the clipboard API exists; the text stays selectable either way.
+if (navigator.clipboard) {
+  for (const b of document.querySelectorAll("[data-copy]")) {
+    b.hidden = false;
+    b.addEventListener("click", async () => {
+      const text = document.getElementById(b.dataset.copy).textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        b.textContent = "Copied";
+      } catch {
+        b.textContent = "Copy failed";
+      }
+      setTimeout(() => (b.textContent = "Copy"), 2000);
+    });
+  }
+}
+</script>
+</body>
+</html>
