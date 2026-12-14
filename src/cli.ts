@@ -8,12 +8,12 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 // Runs from inside the project a ticket lands in, as equip after bun link, or as bun --no-env-file <this repo>/src/cli.ts:
 //   equip init [flags]                            set up equip.config.json and ~/.equip/.env, asking, or from flags with --yes
 //   equip profile                                 build or refresh the project profile
-//   equip triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under ~/.equip/setups, and --out writes a copy;
+//   equip triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under the repo's .equip/setups, and --out writes a copy;
 //                                                --handoff prints the claude command that runs the setup in your own session
 //   equip prompt                                  print the triage instructions, profile and schema for the /equip skill's session
 //   equip plan -                                  read the session's assessment JSON on stdin; print the plan the /equip skill runs
 //   equip run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
-//                                                without a path, the repo's newest saved setup or the one whose name matches
+//                                                without a path, this checkout's newest saved setup or the one whose name matches
 //   equip ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
 // Settings come from the environment and ~/.equip/.env, then equip.config.json at the project's root.
 // No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by equip.
@@ -21,8 +21,10 @@ const envError = loadUserEnv(
 	process.env,
 	homedir(),
 	process.argv[2] === "init",
+	["prompt", "plan", "ui", "profile"].includes(process.argv[2]),
 );
-if (envError) {
+if (envError?.startsWith("note")) console.error(envError);
+else if (envError) {
 	console.error(envError);
 	process.exit(1);
 }
@@ -159,7 +161,7 @@ if (
 	} finally {
 		await flushTracing();
 	}
-	// Last on stderr, after any tracing warning: the setup just saved is the repo's newest.
+	// Last on stderr, after any tracing warning: the setup just saved is this checkout's newest.
 	if (saved) console.error(`Setup saved: ${saved}\nNext: ${next}`);
 } else {
 	console.error(usage);

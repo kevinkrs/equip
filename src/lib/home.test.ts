@@ -1,14 +1,32 @@
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { setupOf } from "#/executor/fixtures";
-import { equipDir, findSetup, listSetups, saveSetup, writeCopy } from "./home";
+import {
+	equipDir,
+	findSetup,
+	listSetups,
+	readSetup,
+	saveSetup,
+	writeCopy,
+} from "./home";
 
 test("the UI's list parses each saved file once: a later poll only lists the folder", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
-	const repo = "/work/shop";
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
 	const setup = setupOf([
 		{
 			id: "a",
@@ -22,13 +40,7 @@ test("the UI's list parses each saved file once: a later poll only lists the fol
 			humanHours: 1,
 		},
 	]);
-	const path = saveSetup(
-		JSON.stringify(setup),
-		"Fix pay",
-		repo,
-		undefined,
-		home,
-	);
+	const path = saveSetup(JSON.stringify(setup), "Fix pay", repo);
 	const first = listSetups(repo, home);
 	assert.deepStrictEqual(first, [
 		{
@@ -44,8 +56,8 @@ test("the UI's list parses each saved file once: a later poll only lists the fol
 
 test("a setup read while it is still being written shows up on the next poll", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
-	const repo = "/work/shop";
-	const path = saveSetup("", "Fix pay", repo, undefined, home);
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
+	const path = saveSetup("", "Fix pay", repo);
 	assert.deepStrictEqual(listSetups(repo, home), []);
 	writeFileSync(
 		path,
@@ -100,32 +112,187 @@ test("a repo folder with spaces or umlauts gets a plain folder name", () => {
 	);
 });
 
-test("a setup is saved under the repo's folder, named by time and ticket title", () => {
-	const home = mkdtempSync(join(tmpdir(), "home-"));
+test("a setup is saved in the repo's .equip/setups, named by time and ticket title, and git never sees it", () => {
+	// Real path: git names the checkout by it.
+	const repo = realpathSync(mkdtempSync(join(tmpdir(), "repo-")));
+	execFileSync("git", ["init", "-q"], { cwd: repo });
 	const path = saveSetup(
 		'{"x":1}',
 		"Fix the Checkout button: it's grey!",
-		"/work/shop",
+		repo,
 		new Date("2026-12-07T09:05:03.120Z"),
-		home,
 	);
-	assert.equal(dirname(path), equipDir("setups", "/work/shop", home));
+	// Each checkout has its own subfolder, named as under ~/.equip.
+	assert.equal(
+		dirname(path),
+		join(repo, ".equip", "setups", basename(equipDir("setups", repo))),
+	);
 	assert.equal(
 		basename(path),
 		"2026-12-07T09-05-03-120Z-fix-the-checkout-button-it-s-grey.json",
 	);
 	assert.equal(readFileSync(path, "utf8"), '{"x":1}\n');
+	assert.equal(
+		readFileSync(join(repo, ".equip", "setups", ".gitignore"), "utf8"),
+		"*\n",
+	);
+	assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+	assert.equal(statSync(dirname(dirname(path))).mode & 0o777, 0o700);
+	assert.equal(statSync(path).mode & 0o777, 0o600);
+	assert.equal(
+		execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+			cwd: repo,
+			encoding: "utf8",
+		}),
+		"",
+	);
+});
+
+test("worktrees save into their own subfolders of the main checkout: the main checkout lists all, a bare run picks only its own", () => {
+	const main = realpathSync(mkdtempSync(join(tmpdir(), "repo-")));
+	const git = (cwd: string, ...args: string[]) =>
+		execFileSync(
+			"git",
+			["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+			{ cwd, stdio: "ignore" },
+		);
+	git(main, "init", "-q");
+	git(main, "commit", "-q", "--allow-empty", "-m", "init");
+	const [a, b] = ["a", "b"].map((n) => {
+		const wt = join(main, "..", `${basename(main)}-${n}`);
+		git(main, "worktree", "add", "-q", wt);
+		return wt;
+	});
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const setup = JSON.stringify(
+		setupOf([
+			{
+				id: "a",
+				name: "a",
+				area: "backend",
+				complexity: 2,
+				reason: "",
+				dependsOn: [],
+				files: 1,
+				paths: [],
+				humanHours: 1,
+			},
+		]),
+	);
+	const inA = saveSetup(setup, "a", a, new Date("2026-12-01T10:00:00Z"), home);
+	const inB = saveSetup(setup, "b", b, new Date("2026-12-02T10:00:00Z"), home);
+	assert.equal(dirname(dirname(inA)), join(main, ".equip", "setups"));
+	assert.equal(dirname(dirname(inB)), join(main, ".equip", "setups"));
+	assert.notEqual(dirname(inA), dirname(inB));
+	assert.deepEqual(findSetup(undefined, a, home), { path: inA });
+	assert.deepEqual(findSetup(undefined, b, home), { path: inB });
+	assert.deepEqual(
+		listSetups(main, home).map((s) => s.id),
+		[basename(inB, ".json"), basename(inA, ".json")],
+	);
+	// A named setup from another checkout is found, and says where it came from.
+	assert.deepEqual(findSetup("-a", b, home), {
+		path: inA,
+		from: basename(dirname(inA)),
+	});
+	assert.deepEqual(findSetup("-b", b, home), { path: inB });
+	assert.match(
+		(findSetup(undefined, main, home) as { error: string }).error,
+		new RegExp(`^No setups in ${join(main, ".equip", "setups")}/`),
+	);
+});
+
+test("a folder that already exists is made private before a setup goes in", () => {
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
+	mkdirSync(join(repo, ".equip", "setups"), { recursive: true, mode: 0o755 });
+	chmodSync(join(repo, ".equip", "setups"), 0o755);
+	const path = saveSetup(
+		"{}",
+		"a",
+		repo,
+		undefined,
+		mkdtempSync(join(tmpdir(), "home-")),
+	);
+	assert.equal(dirname(path), join(repo, ".equip", "setups"));
+	assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+	assert.equal(statSync(path).mode & 0o777, 0o600);
+});
+
+test("a symlinked or unwritable .equip/setups is passed over for the next folder", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const elsewhere = mkdtempSync(join(tmpdir(), "elsewhere-"));
+	const linked = mkdtempSync(join(tmpdir(), "repo-"));
+	mkdirSync(join(linked, ".equip"));
+	symlinkSync(elsewhere, join(linked, ".equip", "setups"));
+	const a = saveSetup("{}", "a", linked, undefined, home);
+	assert.equal(dirname(a), equipDir("setups", linked, home));
+	assert.deepEqual(readdirSync(elsewhere), []);
+	const blocked = mkdtempSync(join(tmpdir(), "repo-"));
+	mkdirSync(join(blocked, ".equip"));
+	writeFileSync(join(blocked, ".equip", "setups"), "");
+	const b = saveSetup("{}", "b", blocked, undefined, home);
+	assert.equal(dirname(b), equipDir("setups", blocked, home));
+});
+
+test("setups in the repo and the older ones under ~/.equip are listed together, newest first, each name once", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
+	const old = equipDir("setups", repo, home);
+	mkdirSync(old, { recursive: true });
+	const base = setupOf([
+		{
+			id: "a",
+			name: "a",
+			area: "backend",
+			complexity: 2,
+			reason: "",
+			dependsOn: [],
+			files: 1,
+			paths: [],
+			humanHours: 1,
+		},
+	]);
+	const setup = (title: string) =>
+		JSON.stringify({ ...base, ticket: { ...base.ticket, title } });
+	writeFileSync(join(old, "2026-12-01T10-00-00-000Z-a.json"), setup("Old A"));
+	writeFileSync(join(old, "2026-12-03T10-00-00-000Z-c.json"), setup("Old C"));
+	writeFileSync(join(old, "2026-12-02T10-00-00-000Z-b.json"), setup("Old B"));
+	saveSetup(setup("New B"), "b", repo, new Date("2026-12-02T10:00:00.000Z"));
+	saveSetup(setup("New D"), "d", repo, new Date("2026-12-04T10:00:00.000Z"));
+	assert.deepEqual(
+		listSetups(repo, home).map((s) => [s.id, s.title]),
+		[
+			["2026-12-04T10-00-00-000Z-d", "New D"],
+			["2026-12-03T10-00-00-000Z-c", "Old C"],
+			["2026-12-02T10-00-00-000Z-b", "New B"],
+			["2026-12-01T10-00-00-000Z-a", "Old A"],
+		],
+	);
+	assert.equal(
+		readSetup("2026-12-01T10-00-00-000Z-a", repo, home)?.ticket.title,
+		"Old A",
+	);
+	assert.equal(
+		readSetup("2026-12-02T10-00-00-000Z-b", repo, home)?.ticket.title,
+		"New B",
+	);
+	assert.deepEqual(findSetup("c", repo, home), {
+		path: join(old, "2026-12-03T10-00-00-000Z-c.json"),
+	});
+	assert.deepEqual(findSetup(undefined, repo, home), {
+		path: join(repo, ".equip", "setups", "2026-12-04T10-00-00-000Z-d.json"),
+	});
 });
 
 test("umlauts in a title keep their letters; a title with none still gives a file name", () => {
-	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
 	const at = new Date("2026-12-07T09:05:03.120Z");
 	assert.equal(
-		basename(saveSetup("{}", "Kasse: Knopf grün ändern", "/w/s", at, home)),
+		basename(saveSetup("{}", "Kasse: Knopf grün ändern", repo, at)),
 		"2026-12-07T09-05-03-120Z-kasse-knopf-grun-andern.json",
 	);
 	assert.equal(
-		basename(saveSetup("{}", "???", "/w/s", at, home)),
+		basename(saveSetup("{}", "???", repo, at)),
 		"2026-12-07T09-05-03-120Z-ticket.json",
 	);
 });
@@ -183,7 +350,7 @@ test("several matches are listed, newest first", () => {
 		"2026-12-07T10-00-00-000Z-fix-checkout.json",
 	);
 	assert.deepEqual(s.find("fix"), {
-		error: `"fix" matches several setups in ${s.dir}:\n  2026-12-07T10-00-00-000Z-fix-checkout.json\n  2026-12-07T09-00-00-000Z-fix-login.json`,
+		error: `"fix" matches several setups:\n  2026-12-07T10-00-00-000Z-fix-checkout.json\n  2026-12-07T09-00-00-000Z-fix-login.json`,
 	});
 });
 
@@ -193,7 +360,7 @@ test("no match lists the newest five", () => {
 	);
 	const s = setups(...names);
 	assert.deepEqual(s.find("nope"), {
-		error: `No setup matches "nope" in ${s.dir}. Newest:\n${names
+		error: `No setup matches "nope". Newest:\n${names
 			.slice(1)
 			.reverse()
 			.map((n) => `  ${n}`)
@@ -204,7 +371,7 @@ test("no match lists the newest five", () => {
 test("a repo without setups says to triage first", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
 	assert.deepEqual(findSetup(undefined, "/work/shop", home), {
-		error: `No setups in ${equipDir("setups", "/work/shop", home)} yet. Run equip triage first.`,
+		error: "No setups in /work/shop/.equip/setups yet. Run equip triage first.",
 	});
 });
 

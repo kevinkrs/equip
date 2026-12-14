@@ -431,6 +431,23 @@ test("~/.equip/.env loads KEY=VALUE lines under the process environment, only wh
 	});
 });
 
+test("an unreadable ~/.equip/.env is an error, or a note for a command that passes optional", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	mkdirSync(join(home, ".equip"));
+	writeFileSync(userEnvPath(home), "A=1\n");
+	chmodSync(userEnvPath(home), 0o000);
+	const env: Record<string, string | undefined> = {};
+	assert.match(
+		loadUserEnv(env, home) ?? "",
+		/^Could not read ~\/\.equip\/\.env: (EPERM|EACCES)$/,
+	);
+	assert.match(
+		loadUserEnv(env, home, false, true) ?? "",
+		/^note {2}Could not read ~\/\.equip\/\.env \((EPERM|EACCES)\): going on without it, so its EQUIP_\* settings \(models, EQUIP_REPO\) don't apply to this run\.$/,
+	);
+	assert.deepEqual(env, {});
+});
+
 test("an env file fills empty and unset variables, keeps set ones, and drops an export prefix", () => {
 	const env: Record<string, string | undefined> = { SET: "shell", EMPTY: "" };
 	addEnv(env, 'SET=file\nEMPTY=file\nexport NEW=1\n  export Q="a b"\n');

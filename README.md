@@ -82,7 +82,7 @@ From inside the repository the ticket belongs to:
 
 `/equip` runs in your session with your own Claude Code login, so it needs no model key. `/equip ui` starts the local UI on `http://127.0.0.1:4600` and shows the URL. The UI lists the repo's saved setups, newest first. It only reads files and answers only on localhost.
 
-Every triage keeps its setup in `~/.equip/setups/`, outside your repo. The project profile is a plain scan of the repository (stack, areas, test commands, agent docs), with no model call. It is saved as `.equip/profile.json` and meant to be committed, so your team gets the same setups.
+Every triage keeps its setup in `.equip/setups/` in your repository's main checkout, in a subfolder for the checkout it ran in (or, when that can't be written, the current checkout or `~/.equip/setups/`). Git ignores the folder, and setups saved from now on are private to your user. The project profile is a plain scan of the repository (stack, areas, test commands, agent docs), with no model call. It is saved as `.equip/profile.json` and meant to be committed, so your team gets the same setups.
 
 The `equip` command also triages, runs and configures outside a Claude Code session: `equip init`, `equip triage`, `equip run`, and `equip.config.json` for team settings, with tracing to any OpenTelemetry backend. See [docs/cli.md](docs/cli.md).
 

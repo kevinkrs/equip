@@ -65,8 +65,13 @@ test("the profile names stack, areas, tests and agent docs", () => {
 	assert.match(profileText(p), /src\/routes: 2, 1/);
 });
 
-test("outside git, the walk skips node_modules", () => {
-	const p = buildProfile(repo(project, false));
+test("outside git, the walk skips node_modules and equip's saved setups", () => {
+	const p = buildProfile(
+		repo(
+			{ ...project, ".equip/setups/2026-12-07T09-00-00-000Z-a.json": "{}" },
+			false,
+		),
+	);
 	assert.equal(p.files, 6);
 });
 
