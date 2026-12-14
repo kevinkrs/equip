@@ -1,6 +1,15 @@
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
@@ -103,7 +112,8 @@ test("a repo folder with spaces or umlauts gets a plain folder name", () => {
 });
 
 test("a setup is saved in the repo's .equip/setups, named by time and ticket title, and git never sees it", () => {
-	const repo = mkdtempSync(join(tmpdir(), "repo-"));
+	// Real path: git names the checkout by it.
+	const repo = realpathSync(mkdtempSync(join(tmpdir(), "repo-")));
 	execFileSync("git", ["init", "-q"], { cwd: repo });
 	const path = saveSetup(
 		'{"x":1}',
@@ -121,6 +131,8 @@ test("a setup is saved in the repo's .equip/setups, named by time and ticket tit
 		readFileSync(join(repo, ".equip", "setups", ".gitignore"), "utf8"),
 		"*\n",
 	);
+	assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+	assert.equal(statSync(path).mode & 0o777, 0o600);
 	assert.equal(
 		execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
 			cwd: repo,
@@ -128,6 +140,44 @@ test("a setup is saved in the repo's .equip/setups, named by time and ticket tit
 		}),
 		"",
 	);
+});
+
+test("a setup saved from a linked worktree lands in the main checkout, where its equip ui lists it", () => {
+	const main = realpathSync(mkdtempSync(join(tmpdir(), "repo-")));
+	const git = (cwd: string, ...args: string[]) =>
+		execFileSync(
+			"git",
+			["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+			{
+				cwd,
+				stdio: "ignore",
+			},
+		);
+	git(main, "init", "-q");
+	git(main, "commit", "-q", "--allow-empty", "-m", "init");
+	const wt = join(main, "..", `${basename(main)}-wt`);
+	git(main, "worktree", "add", "-q", wt);
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const path = saveSetup("{}", "Fix pay", wt, undefined, home);
+	assert.equal(dirname(path), join(main, ".equip", "setups"));
+	assert.deepEqual(findSetup(undefined, main, home), { path });
+	assert.deepEqual(findSetup(undefined, wt, home), { path });
+});
+
+test("a symlinked or unwritable .equip/setups is passed over for the next folder", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const elsewhere = mkdtempSync(join(tmpdir(), "elsewhere-"));
+	const linked = mkdtempSync(join(tmpdir(), "repo-"));
+	mkdirSync(join(linked, ".equip"));
+	symlinkSync(elsewhere, join(linked, ".equip", "setups"));
+	const a = saveSetup("{}", "a", linked, undefined, home);
+	assert.equal(dirname(a), equipDir("setups", linked, home));
+	assert.deepEqual(readdirSync(elsewhere), []);
+	const blocked = mkdtempSync(join(tmpdir(), "repo-"));
+	mkdirSync(join(blocked, ".equip"));
+	writeFileSync(join(blocked, ".equip", "setups"), "");
+	const b = saveSetup("{}", "b", blocked, undefined, home);
+	assert.equal(dirname(b), equipDir("setups", blocked, home));
 });
 
 test("setups in the repo and the older ones under ~/.equip are listed together, newest first, each name once", () => {

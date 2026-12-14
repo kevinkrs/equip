@@ -443,7 +443,7 @@ test("an unreadable ~/.equip/.env is an error, or a note for a command that pass
 	);
 	assert.match(
 		loadUserEnv(env, home, false, true) ?? "",
-		/^note {2}Could not read ~\/\.equip\/\.env \((EPERM|EACCES)\): going on without it\.$/,
+		/^note {2}Could not read ~\/\.equip\/\.env \((EPERM|EACCES)\): going on without it, so its EQUIP_\* settings \(models, EQUIP_REPO\) don't apply to this run\.$/,
 	);
 	assert.deepEqual(env, {});
 });

@@ -854,12 +854,20 @@ test("equip plan - refuses an assessment off the schema with exit 2 and says wha
 });
 
 test("equip plan - still prints the plan when the setup can't be saved, and exits 1 so the skill passes the warning on", () => {
-	// A file where the repo's .equip/setups should be makes the save fail.
+	// Files where the repo's .equip/setups and ~/.equip should be make every save fail.
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	execFileSync("git", ["init", "-q"], { cwd: root });
 	mkdirSync(join(root, ".equip"));
 	writeFileSync(join(root, ".equip", "setups"), "");
-	const b = runWith(root, {}, JSON.stringify(sessionInput), "plan", "-");
+	const blocked = mkdtempSync(join(tmpdir(), "cli-home-"));
+	writeFileSync(join(blocked, ".equip"), "");
+	const b = runWith(
+		root,
+		{ HOME: blocked },
+		JSON.stringify(sessionInput),
+		"plan",
+		"-",
+	);
 	assert.equal(b.status, 1, b.stderr);
 	assert.equal(JSON.parse(b.stdout).worker.model, "sonnet");
 	assert.match(b.stderr, /Could not save the setup/);
@@ -882,7 +890,7 @@ test("equip plan - goes on without a ~/.equip/.env it may not read, as in a sand
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(
 		r.stderr,
-		/^note {2}Could not read ~\/\.equip\/\.env \((EPERM|EACCES)\): going on without it\.\n/,
+		/^note {2}Could not read ~\/\.equip\/\.env \((EPERM|EACCES)\): going on without it, so its EQUIP_\* settings \(models, EQUIP_REPO\) don't apply to this run\.\n/,
 	);
 	assert.equal(JSON.parse(r.stdout).worker.model, "sonnet");
 	const saved = r.stderr.match(/Setup saved: (.+)\n/)?.[1];

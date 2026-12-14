@@ -42,7 +42,7 @@ export function loadUserEnv(
 		const code = (e as NodeJS.ErrnoException).code;
 		if (code === "ENOENT" || code === "ENOTDIR") return;
 		if (optional && (code === "EPERM" || code === "EACCES"))
-			return `note  Could not read ${USER_ENV} (${code}): going on without it.`;
+			return `note  Could not read ${USER_ENV} (${code}): going on without it, so its EQUIP_* settings (models, EQUIP_REPO) don't apply to this run.`;
 		return `Could not read ${USER_ENV}: ${code ?? (e as Error).message}`;
 	}
 }
