@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { Setup } from "./setup";
@@ -15,7 +21,7 @@ const slug = (s: string) =>
 		.slice(0, 40)
 		.replace(/-$/, "");
 
-// Equip's own files about a repo live outside it, under ~/.equip/<kind>/<repo name>-<hash of its path>.
+// Runs, and setups saved before they moved into the repo, live outside it, under ~/.equip/<kind>/<repo name>-<hash of its path>.
 export const equipDir = (
 	kind: "setups" | "runs",
 	repo: string,
@@ -36,35 +42,49 @@ export function writeCopy(path: string, json: string) {
 	writeFileSync(path, `${json}\n`);
 }
 
+// New setups go into the repo, which a sandboxed session can write; older ones are still read from ~/.equip.
+const setupDirs = (repo: string, home: string) => [
+	join(resolve(repo), ".equip", "setups"),
+	equipDir("setups", repo, home),
+];
+
 // Every triage's setup is kept, so a run never depends on having passed --out.
+// A setup holds the ticket's full text, so its folder ignores itself and is never committed.
 export function saveSetup(
 	json: string,
 	title: string,
 	repo: string,
 	now = new Date(),
-	home = homedir(),
 ) {
+	const [dir] = setupDirs(repo, homedir());
 	const path = join(
-		equipDir("setups", repo, home),
+		dir,
 		`${now.toISOString().replace(/[:.]/g, "-")}-${slug(title) || "ticket"}.json`,
 	);
 	writeCopy(path, json);
+	const ignore = join(dir, ".gitignore");
+	if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
 	return path;
 }
 
 // How saveSetup names a file; anything else in the folder is ignored.
 const SAVED = /^\d{4}-\d\d-\d\dT[\w-]*\.json$/;
 
-// File names start with the ISO time, so newest first is a reverse sort.
-const savedFiles = (dir: string) => {
-	try {
-		return readdirSync(dir)
-			.filter((f) => SAVED.test(f))
-			.sort()
-			.reverse();
-	} catch {
-		return [];
+// Both folders' saved files by name, newest first: names start with the ISO time, so that is a reverse sort.
+// A name in both folders counts once, from the repo's.
+const savedFiles = (repo: string, home: string) => {
+	const byName = new Map<string, string>();
+	for (const dir of setupDirs(repo, home)) {
+		let names: string[] = [];
+		try {
+			names = readdirSync(dir).filter((f) => SAVED.test(f));
+		} catch {}
+		for (const f of names) if (!byName.has(f)) byName.set(f, join(dir, f));
 	}
+	return [...byName.keys()]
+		.sort()
+		.reverse()
+		.map((name) => ({ name, path: byName.get(name) as string }));
 };
 
 const readSetupFile = (path: string) => {
@@ -81,9 +101,7 @@ const listed = new Map<string, { title: string; score: number }>();
 
 // The UI's list: the repo's saved setups that parse, newest first, by file name without .json.
 export function listSetups(repo: string, home = homedir()) {
-	const dir = equipDir("setups", repo, home);
-	return savedFiles(dir).flatMap((f) => {
-		const path = join(dir, f);
+	return savedFiles(repo, home).flatMap(({ name: f, path }) => {
 		if (!listed.has(path)) {
 			const setup = readSetupFile(path);
 			if (setup)
@@ -97,11 +115,11 @@ export function listSetups(repo: string, home = homedir()) {
 	});
 }
 
-// One setup by the id the browser sends. SAVED allows no "/" or "..", so the id can't leave the folder.
+// One setup by the id the browser sends. SAVED allows no "/" or "..", so the id can't leave the folders.
 export function readSetup(id: string, repo: string, home = homedir()) {
-	return SAVED.test(`${id}.json`)
-		? readSetupFile(join(equipDir("setups", repo, home), `${id}.json`))
-		: undefined;
+	if (!SAVED.test(`${id}.json`)) return undefined;
+	const found = savedFiles(repo, home).find((f) => f.name === `${id}.json`);
+	return found && readSetupFile(found.path);
 }
 
 // The repo's setup that `equip run` means: the newest with no name, else the one name picks out.
@@ -110,22 +128,26 @@ export function findSetup(
 	repo: string,
 	home = homedir(),
 ): { path: string } | { error: string } {
-	const dir = equipDir("setups", repo, home);
-	const files = savedFiles(dir);
-	if (!files.length)
+	const saved = savedFiles(repo, home);
+	const [dir] = setupDirs(repo, home);
+	if (!saved.length)
 		return { error: `No setups in ${dir} yet. Run equip triage first.` };
+	const files = saved.map((f) => f.name);
+	const pathOf = (f: string) => ({
+		path: saved.find((s) => s.name === f)?.path as string,
+	});
 	const list = (fs: string[]) => fs.map((f) => `  ${f}`).join("\n");
-	if (name === undefined) return { path: join(dir, files[0]) };
+	if (name === undefined) return pathOf(files[0]);
 	const exact = files.find((f) => f === name || f === `${name}.json`);
-	if (exact) return { path: join(dir, exact) };
+	if (exact) return pathOf(exact);
 	// Against the name without .json, so "setup.json" never matches part of "…-onboarding-setup.json".
 	const hits = files.filter((f) => f.slice(0, -5).includes(name));
-	if (hits.length === 1) return { path: join(dir, hits[0]) };
+	if (hits.length === 1) return pathOf(hits[0]);
 	if (hits.length)
 		return {
-			error: `"${name}" matches several setups in ${dir}:\n${list(hits)}`,
+			error: `"${name}" matches several setups:\n${list(hits)}`,
 		};
 	return {
-		error: `No setup matches "${name}" in ${dir}. Newest:\n${list(files.slice(0, 5))}`,
+		error: `No setup matches "${name}". Newest:\n${list(files.slice(0, 5))}`,
 	};
 }

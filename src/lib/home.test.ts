@@ -1,14 +1,22 @@
 import assert from "node:assert";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { setupOf } from "#/executor/fixtures";
-import { equipDir, findSetup, listSetups, saveSetup, writeCopy } from "./home";
+import {
+	equipDir,
+	findSetup,
+	listSetups,
+	readSetup,
+	saveSetup,
+	writeCopy,
+} from "./home";
 
 test("the UI's list parses each saved file once: a later poll only lists the folder", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
-	const repo = "/work/shop";
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
 	const setup = setupOf([
 		{
 			id: "a",
@@ -22,13 +30,7 @@ test("the UI's list parses each saved file once: a later poll only lists the fol
 			humanHours: 1,
 		},
 	]);
-	const path = saveSetup(
-		JSON.stringify(setup),
-		"Fix pay",
-		repo,
-		undefined,
-		home,
-	);
+	const path = saveSetup(JSON.stringify(setup), "Fix pay", repo);
 	const first = listSetups(repo, home);
 	assert.deepStrictEqual(first, [
 		{
@@ -44,8 +46,8 @@ test("the UI's list parses each saved file once: a later poll only lists the fol
 
 test("a setup read while it is still being written shows up on the next poll", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
-	const repo = "/work/shop";
-	const path = saveSetup("", "Fix pay", repo, undefined, home);
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
+	const path = saveSetup("", "Fix pay", repo);
 	assert.deepStrictEqual(listSetups(repo, home), []);
 	writeFileSync(
 		path,
@@ -100,32 +102,93 @@ test("a repo folder with spaces or umlauts gets a plain folder name", () => {
 	);
 });
 
-test("a setup is saved under the repo's folder, named by time and ticket title", () => {
-	const home = mkdtempSync(join(tmpdir(), "home-"));
+test("a setup is saved in the repo's .equip/setups, named by time and ticket title, and git never sees it", () => {
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
+	execFileSync("git", ["init", "-q"], { cwd: repo });
 	const path = saveSetup(
 		'{"x":1}',
 		"Fix the Checkout button: it's grey!",
-		"/work/shop",
+		repo,
 		new Date("2026-12-07T09:05:03.120Z"),
-		home,
 	);
-	assert.equal(dirname(path), equipDir("setups", "/work/shop", home));
+	assert.equal(dirname(path), join(repo, ".equip", "setups"));
 	assert.equal(
 		basename(path),
 		"2026-12-07T09-05-03-120Z-fix-the-checkout-button-it-s-grey.json",
 	);
 	assert.equal(readFileSync(path, "utf8"), '{"x":1}\n');
+	assert.equal(
+		readFileSync(join(repo, ".equip", "setups", ".gitignore"), "utf8"),
+		"*\n",
+	);
+	assert.equal(
+		execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+			cwd: repo,
+			encoding: "utf8",
+		}),
+		"",
+	);
+});
+
+test("setups in the repo and the older ones under ~/.equip are listed together, newest first, each name once", () => {
+	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
+	const old = equipDir("setups", repo, home);
+	mkdirSync(old, { recursive: true });
+	const base = setupOf([
+		{
+			id: "a",
+			name: "a",
+			area: "backend",
+			complexity: 2,
+			reason: "",
+			dependsOn: [],
+			files: 1,
+			paths: [],
+			humanHours: 1,
+		},
+	]);
+	const setup = (title: string) =>
+		JSON.stringify({ ...base, ticket: { ...base.ticket, title } });
+	writeFileSync(join(old, "2026-12-01T10-00-00-000Z-a.json"), setup("Old A"));
+	writeFileSync(join(old, "2026-12-03T10-00-00-000Z-c.json"), setup("Old C"));
+	writeFileSync(join(old, "2026-12-02T10-00-00-000Z-b.json"), setup("Old B"));
+	saveSetup(setup("New B"), "b", repo, new Date("2026-12-02T10:00:00.000Z"));
+	saveSetup(setup("New D"), "d", repo, new Date("2026-12-04T10:00:00.000Z"));
+	assert.deepEqual(
+		listSetups(repo, home).map((s) => [s.id, s.title]),
+		[
+			["2026-12-04T10-00-00-000Z-d", "New D"],
+			["2026-12-03T10-00-00-000Z-c", "Old C"],
+			["2026-12-02T10-00-00-000Z-b", "New B"],
+			["2026-12-01T10-00-00-000Z-a", "Old A"],
+		],
+	);
+	assert.equal(
+		readSetup("2026-12-01T10-00-00-000Z-a", repo, home)?.ticket.title,
+		"Old A",
+	);
+	assert.equal(
+		readSetup("2026-12-02T10-00-00-000Z-b", repo, home)?.ticket.title,
+		"New B",
+	);
+	assert.deepEqual(findSetup("c", repo, home), {
+		path: join(old, "2026-12-03T10-00-00-000Z-c.json"),
+	});
+	assert.deepEqual(findSetup(undefined, repo, home), {
+		path: join(repo, ".equip", "setups", "2026-12-04T10-00-00-000Z-d.json"),
+	});
 });
 
 test("umlauts in a title keep their letters; a title with none still gives a file name", () => {
-	const home = mkdtempSync(join(tmpdir(), "home-"));
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
 	const at = new Date("2026-12-07T09:05:03.120Z");
 	assert.equal(
-		basename(saveSetup("{}", "Kasse: Knopf grün ändern", "/w/s", at, home)),
+		basename(saveSetup("{}", "Kasse: Knopf grün ändern", repo, at)),
 		"2026-12-07T09-05-03-120Z-kasse-knopf-grun-andern.json",
 	);
 	assert.equal(
-		basename(saveSetup("{}", "???", "/w/s", at, home)),
+		basename(saveSetup("{}", "???", repo, at)),
 		"2026-12-07T09-05-03-120Z-ticket.json",
 	);
 });
@@ -183,7 +246,7 @@ test("several matches are listed, newest first", () => {
 		"2026-12-07T10-00-00-000Z-fix-checkout.json",
 	);
 	assert.deepEqual(s.find("fix"), {
-		error: `"fix" matches several setups in ${s.dir}:\n  2026-12-07T10-00-00-000Z-fix-checkout.json\n  2026-12-07T09-00-00-000Z-fix-login.json`,
+		error: `"fix" matches several setups:\n  2026-12-07T10-00-00-000Z-fix-checkout.json\n  2026-12-07T09-00-00-000Z-fix-login.json`,
 	});
 });
 
@@ -193,7 +256,7 @@ test("no match lists the newest five", () => {
 	);
 	const s = setups(...names);
 	assert.deepEqual(s.find("nope"), {
-		error: `No setup matches "nope" in ${s.dir}. Newest:\n${names
+		error: `No setup matches "nope". Newest:\n${names
 			.slice(1)
 			.reverse()
 			.map((n) => `  ${n}`)
@@ -204,7 +267,7 @@ test("no match lists the newest five", () => {
 test("a repo without setups says to triage first", () => {
 	const home = mkdtempSync(join(tmpdir(), "home-"));
 	assert.deepEqual(findSetup(undefined, "/work/shop", home), {
-		error: `No setups in ${equipDir("setups", "/work/shop", home)} yet. Run equip triage first.`,
+		error: "No setups in /work/shop/.equip/setups yet. Run equip triage first.",
 	});
 });
 

@@ -20,10 +20,12 @@ export function addEnv(env: Record<string, string | undefined>, text: string) {
 
 // Adds the file's values to env; the process environment wins. Returns the error to print, if any.
 // A file others can read is not loaded; init, which repairs its mode, passes loose to go on without it.
+// A command that needs no key passes optional: a file it may not read (as in a sandbox) gives a note instead.
 export function loadUserEnv(
 	env: Record<string, string | undefined>,
 	home: string,
 	loose = false,
+	optional = false,
 ) {
 	const path = userEnvPath(home);
 	try {
@@ -39,6 +41,8 @@ export function loadUserEnv(
 		// No file, or ~/.equip is not a folder: nothing to load.
 		const code = (e as NodeJS.ErrnoException).code;
 		if (code === "ENOENT" || code === "ENOTDIR") return;
+		if (optional && (code === "EPERM" || code === "EACCES"))
+			return `note  Could not read ${USER_ENV} (${code}): going on without it.`;
 		return `Could not read ${USER_ENV}: ${code ?? (e as Error).message}`;
 	}
 }
