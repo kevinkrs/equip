@@ -1,5 +1,11 @@
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -190,4 +196,8 @@ test("a clone's UI build older than its source is stale; a package install witho
 	const future = new Date(Date.now() + 60_000);
 	utimesSync(page, future, future);
 	assert.equal(staleBuild(dist), true, "source changed after the build");
+	utimesSync(page, old, old);
+	// An editor's lock file is a dangling symlink; it must not stop the UI.
+	symlinkSync("user@host.123", join(root, "src", "routes", ".#index.tsx"));
+	assert.equal(staleBuild(dist), false, "a dangling symlink is skipped");
 });

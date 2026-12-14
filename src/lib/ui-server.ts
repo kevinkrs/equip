@@ -38,7 +38,9 @@ export function staleBuild(dist: string) {
 		const files = statSync(path).isDirectory()
 			? readdirSync(path, { recursive: true }).map((f) => join(path, String(f)))
 			: [path];
-		return files.some((f) => statSync(f).mtimeMs > built);
+		return files.some(
+			(f) => (statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0) > built,
+		);
 	});
 }
 
