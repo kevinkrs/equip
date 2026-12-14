@@ -616,7 +616,7 @@ test("triage saves the setup in the repo's .equip/setups, keeps stdout the JSON,
 	assert.equal(setup.assessment.packages[0].id, "typo");
 	const m = r.stderr.match(/Setup saved: (.+)\nNext: equip run\n$/);
 	assert.ok(m, r.stderr);
-	assert.equal(dirname(m[1]), join(r.root, ".equip", "setups"));
+	assert.equal(dirname(dirname(m[1])), join(r.root, ".equip", "setups"));
 	assert.deepEqual(JSON.parse(readFileSync(m[1], "utf8")), setup);
 	assert.deepEqual(JSON.parse(readFileSync(out, "utf8")), setup);
 });
@@ -820,7 +820,7 @@ test("equip plan - turns the session's assessment into the plan by the ruleset, 
 	);
 	const saved = r.stderr.match(/Setup saved: (.+)\n/)?.[1];
 	assert.ok(saved, r.stderr);
-	assert.equal(dirname(saved), join(r.root, ".equip", "setups"));
+	assert.equal(dirname(dirname(saved)), join(r.root, ".equip", "setups"));
 	const setup = JSON.parse(readFileSync(saved, "utf8"));
 	assert.deepStrictEqual(
 		[

@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
 import {
+	chmodSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -121,7 +122,11 @@ test("a setup is saved in the repo's .equip/setups, named by time and ticket tit
 		repo,
 		new Date("2026-12-07T09:05:03.120Z"),
 	);
-	assert.equal(dirname(path), join(repo, ".equip", "setups"));
+	// Each checkout has its own subfolder, named as under ~/.equip.
+	assert.equal(
+		dirname(path),
+		join(repo, ".equip", "setups", basename(equipDir("setups", repo))),
+	);
 	assert.equal(
 		basename(path),
 		"2026-12-07T09-05-03-120Z-fix-the-checkout-button-it-s-grey.json",
@@ -132,6 +137,7 @@ test("a setup is saved in the repo's .equip/setups, named by time and ticket tit
 		"*\n",
 	);
 	assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+	assert.equal(statSync(dirname(dirname(path))).mode & 0o777, 0o700);
 	assert.equal(statSync(path).mode & 0o777, 0o600);
 	assert.equal(
 		execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {
@@ -142,26 +148,69 @@ test("a setup is saved in the repo's .equip/setups, named by time and ticket tit
 	);
 });
 
-test("a setup saved from a linked worktree lands in the main checkout, where its equip ui lists it", () => {
+test("worktrees save into their own subfolders of the main checkout: the main checkout lists all, a bare run picks only its own", () => {
 	const main = realpathSync(mkdtempSync(join(tmpdir(), "repo-")));
 	const git = (cwd: string, ...args: string[]) =>
 		execFileSync(
 			"git",
 			["-c", "user.name=t", "-c", "user.email=t@t", ...args],
-			{
-				cwd,
-				stdio: "ignore",
-			},
+			{ cwd, stdio: "ignore" },
 		);
 	git(main, "init", "-q");
 	git(main, "commit", "-q", "--allow-empty", "-m", "init");
-	const wt = join(main, "..", `${basename(main)}-wt`);
-	git(main, "worktree", "add", "-q", wt);
+	const [a, b] = ["a", "b"].map((n) => {
+		const wt = join(main, "..", `${basename(main)}-${n}`);
+		git(main, "worktree", "add", "-q", wt);
+		return wt;
+	});
 	const home = mkdtempSync(join(tmpdir(), "home-"));
-	const path = saveSetup("{}", "Fix pay", wt, undefined, home);
-	assert.equal(dirname(path), join(main, ".equip", "setups"));
-	assert.deepEqual(findSetup(undefined, main, home), { path });
-	assert.deepEqual(findSetup(undefined, wt, home), { path });
+	const setup = JSON.stringify(
+		setupOf([
+			{
+				id: "a",
+				name: "a",
+				area: "backend",
+				complexity: 2,
+				reason: "",
+				dependsOn: [],
+				files: 1,
+				paths: [],
+				humanHours: 1,
+			},
+		]),
+	);
+	const inA = saveSetup(setup, "a", a, new Date("2026-12-01T10:00:00Z"), home);
+	const inB = saveSetup(setup, "b", b, new Date("2026-12-02T10:00:00Z"), home);
+	assert.equal(dirname(dirname(inA)), join(main, ".equip", "setups"));
+	assert.equal(dirname(dirname(inB)), join(main, ".equip", "setups"));
+	assert.notEqual(dirname(inA), dirname(inB));
+	assert.deepEqual(findSetup(undefined, a, home), { path: inA });
+	assert.deepEqual(findSetup(undefined, b, home), { path: inB });
+	assert.deepEqual(
+		listSetups(main, home).map((s) => s.id),
+		[basename(inB, ".json"), basename(inA, ".json")],
+	);
+	assert.deepEqual(findSetup("-a", b, home), { path: inA });
+	assert.match(
+		(findSetup(undefined, main, home) as { error: string }).error,
+		new RegExp(`^No setups in ${join(main, ".equip", "setups")}/`),
+	);
+});
+
+test("a folder that already exists is made private before a setup goes in", () => {
+	const repo = mkdtempSync(join(tmpdir(), "repo-"));
+	mkdirSync(join(repo, ".equip", "setups"), { recursive: true, mode: 0o755 });
+	chmodSync(join(repo, ".equip", "setups"), 0o755);
+	const path = saveSetup(
+		"{}",
+		"a",
+		repo,
+		undefined,
+		mkdtempSync(join(tmpdir(), "home-")),
+	);
+	assert.equal(dirname(path), join(repo, ".equip", "setups"));
+	assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+	assert.equal(statSync(path).mode & 0o777, 0o600);
 });
 
 test("a symlinked or unwritable .equip/setups is passed over for the next folder", () => {

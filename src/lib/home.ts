@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+	chmodSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -23,20 +24,18 @@ const slug = (s: string) =>
 		.slice(0, 40)
 		.replace(/-$/, "");
 
-// Runs, and setups saved before they moved into the repo, live outside it, under ~/.equip/<kind>/<repo name>-<hash of its path>.
+// A checkout's folder name: its name, made safe, and a hash of its path, so two clones named alike never share one.
+const checkoutFolder = (repo: string) => {
+	const path = resolve(repo);
+	return `${slug(basename(path)) || "repo"}-${createHash("sha256").update(path).digest("hex").slice(0, 8)}`;
+};
+
+// Runs, and setups saved before they moved into the repo, live outside it, under ~/.equip/<kind>/<checkout folder>.
 export const equipDir = (
 	kind: "setups" | "runs",
 	repo: string,
 	home = homedir(),
-) => {
-	const path = resolve(repo);
-	return join(
-		home,
-		".equip",
-		kind,
-		`${slug(basename(path)) || "repo"}-${createHash("sha256").update(path).digest("hex").slice(0, 8)}`,
-	);
-};
+) => join(home, ".equip", kind, checkoutFolder(repo));
 
 // --out's copy of the setup; its folder may not exist yet.
 export function writeCopy(path: string, json: string) {
@@ -63,17 +62,41 @@ const mainCheckout = (repo: string) => {
 	}
 };
 
-// Where setups go, in the order saveSetup tries them: the main checkout, this checkout,
-// then ~/.equip, where older versions saved them and a sandbox that can't write the repo still can.
-const setupDirs = (repo: string, home: string) => {
+// This checkout's own setup folders, in the order saveSetup tries them. Each is [the folder that gets
+// the .gitignore, the folder the setup goes in]. First a subfolder per checkout in the main checkout,
+// so worktrees share one list but a bare equip run never picks another checkout's ticket; then this
+// checkout's own .equip/setups; then ~/.equip, where older versions saved and a sandbox that can't write the repo still can.
+const ownDirs = (repo: string, home: string) => {
 	const main = mainCheckout(repo);
-	return [
-		...new Set([
-			...(main ? [repoSetups(main)] : []),
-			repoSetups(repo),
-			equipDir("setups", repo, home),
-		]),
+	const dirs: [string, string][] = [
+		[repoSetups(repo), repoSetups(repo)],
+		[dirname(equipDir("setups", repo, home)), equipDir("setups", repo, home)],
 	];
+	if (main)
+		dirs.unshift([
+			repoSetups(main),
+			join(repoSetups(main), checkoutFolder(repo)),
+		]);
+	return dirs;
+};
+
+// Every folder a setup of this repo can be in: this checkout's own, and every checkout's subfolder in the main checkout.
+const allDirs = (repo: string, home: string) => {
+	const main = mainCheckout(repo);
+	let shared: string[] = [];
+	if (main)
+		try {
+			shared = readdirSync(repoSetups(main), { withFileTypes: true })
+				.filter((e) => e.isDirectory())
+				.map((e) => join(repoSetups(main), e.name));
+		} catch {}
+	return [...ownDirs(repo, home).map(([, dir]) => dir), ...shared];
+};
+
+const privateDir = (dir: string) => {
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	// mkdir leaves a folder that already exists as it was.
+	chmodSync(dir, 0o700);
 };
 
 // Every triage's setup is kept, so a run never depends on having passed --out.
@@ -87,15 +110,16 @@ export function saveSetup(
 ) {
 	const name = `${now.toISOString().replace(/[:.]/g, "-")}-${slug(title) || "ticket"}.json`;
 	let failed: unknown;
-	for (const dir of setupDirs(repo, home))
+	for (const [root, dir] of ownDirs(repo, home))
 		try {
 			// A symlink could lead the ticket text into a tracked or shared folder.
-			for (const p of [dirname(dir), dir])
+			for (const p of new Set([dirname(root), root, dir]))
 				if (lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink())
 					throw new Error(`${p} is a symlink`);
-			mkdirSync(dir, { recursive: true, mode: 0o700 });
-			const ignore = join(dir, ".gitignore");
+			privateDir(root);
+			const ignore = join(root, ".gitignore");
 			if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
+			privateDir(dir);
 			const path = join(dir, name);
 			writeFileSync(path, `${json}\n`, { mode: 0o600 });
 			return path;
@@ -108,11 +132,11 @@ export function saveSetup(
 // How saveSetup names a file; anything else in the folder is ignored.
 const SAVED = /^\d{4}-\d\d-\d\dT[\w-]*\.json$/;
 
-// Every folder's saved files by name, newest first: names start with the ISO time, so that is a reverse sort.
-// A name in several folders counts once, from the first in setupDirs.
-const savedFiles = (repo: string, home: string) => {
+// The folders' saved files by name, newest first: names start with the ISO time, so that is a reverse sort.
+// A name in several folders counts once, from the first.
+const savedFiles = (dirs: string[]) => {
 	const byName = new Map<string, string>();
-	for (const dir of setupDirs(repo, home)) {
+	for (const dir of dirs) {
 		let names: string[] = [];
 		try {
 			names = readdirSync(dir).filter((f) => SAVED.test(f));
@@ -138,7 +162,7 @@ const listed = new Map<string, { title: string; score: number }>();
 
 // The UI's list: the repo's saved setups that parse, newest first, by file name without .json.
 export function listSetups(repo: string, home = homedir()) {
-	return savedFiles(repo, home).flatMap(({ name: f, path }) => {
+	return savedFiles(allDirs(repo, home)).flatMap(({ name: f, path }) => {
 		if (!listed.has(path)) {
 			const setup = readSetupFile(path);
 			if (setup)
@@ -155,7 +179,9 @@ export function listSetups(repo: string, home = homedir()) {
 // One setup by the id the browser sends. SAVED allows no "/" or "..", so the id can't leave the folders.
 export function readSetup(id: string, repo: string, home = homedir()) {
 	if (!SAVED.test(`${id}.json`)) return undefined;
-	const found = savedFiles(repo, home).find((f) => f.name === `${id}.json`);
+	const found = savedFiles(allDirs(repo, home)).find(
+		(f) => f.name === `${id}.json`,
+	);
 	return found && readSetupFile(found.path);
 }
 
@@ -165,10 +191,14 @@ export function findSetup(
 	repo: string,
 	home = homedir(),
 ): { path: string } | { error: string } {
-	const saved = savedFiles(repo, home);
+	// With no name, only this checkout's own setups: another worktree's newest is another ticket.
+	const own = ownDirs(repo, home);
+	const saved = savedFiles(
+		name === undefined ? own.map(([, dir]) => dir) : allDirs(repo, home),
+	);
 	if (!saved.length)
 		return {
-			error: `No setups in ${repoSetups(repo)} yet. Run equip triage first.`,
+			error: `No setups in ${own[0][1]} yet. Run equip triage first.`,
 		};
 	const list = (fs: { name: string }[]) =>
 		fs.map((f) => `  ${f.name}`).join("\n");

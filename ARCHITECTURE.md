@@ -10,7 +10,7 @@ flowchart LR
     TRIAGE --> FETCH[fetch_asana_ticket<br/>src/lib/asana.ts, Asana API]
     TRIAGE --> ASSESS[assess_ticket<br/>a model scores and splits the ticket]
     TRIAGE --> RULES[apply_ruleset<br/>fixed rules build the setup]
-    CLI -->|saves the setup| DB[(.equip/setups in the main checkout, git-ignored<br/>fallback and older ones in ~/.equip/setups<br/>src/lib/home.ts)]
+    CLI -->|saves the setup| DB[(.equip/setups in the main checkout,<br/>a subfolder per checkout, git-ignored<br/>fallback and older ones in ~/.equip/setups<br/>src/lib/home.ts)]
     DB -->|read by equip ui<br/>src/lib/ui-server.ts| UI[Canvas UI<br/>src/routes/index.tsx<br/>src/components]
     TRIAGE -.->|optional| OTLP[OTLP traces<br/>src/lib/tracing.ts]
     TRIAGE -.->|optional| FILE[JSON-lines trace file]
