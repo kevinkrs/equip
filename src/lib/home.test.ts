@@ -190,7 +190,12 @@ test("worktrees save into their own subfolders of the main checkout: the main ch
 		listSetups(main, home).map((s) => s.id),
 		[basename(inB, ".json"), basename(inA, ".json")],
 	);
-	assert.deepEqual(findSetup("-a", b, home), { path: inA });
+	// A named setup from another checkout is found, and says where it came from.
+	assert.deepEqual(findSetup("-a", b, home), {
+		path: inA,
+		from: basename(dirname(inA)),
+	});
+	assert.deepEqual(findSetup("-b", b, home), { path: inB });
 	assert.match(
 		(findSetup(undefined, main, home) as { error: string }).error,
 		new RegExp(`^No setups in ${join(main, ".equip", "setups")}/`),

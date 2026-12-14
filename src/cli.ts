@@ -13,7 +13,7 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   equip prompt                                  print the triage instructions, profile and schema for the /equip skill's session
 //   equip plan -                                  read the session's assessment JSON on stdin; print the plan the /equip skill runs
 //   equip run [<setup.json>|<name>] [--record-root <dir>]  run a setup's stages with claude from PATH and print the run record;
-//                                                without a path, the repo's newest saved setup or the one whose name matches
+//                                                without a path, this checkout's newest saved setup or the one whose name matches
 //   equip ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
 // Settings come from the environment and ~/.equip/.env, then equip.config.json at the project's root.
 // No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by equip.
@@ -161,7 +161,7 @@ if (
 	} finally {
 		await flushTracing();
 	}
-	// Last on stderr, after any tracing warning: the setup just saved is the repo's newest.
+	// Last on stderr, after any tracing warning: the setup just saved is this checkout's newest.
 	if (saved) console.error(`Setup saved: ${saved}\nNext: ${next}`);
 } else {
 	console.error(usage);

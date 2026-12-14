@@ -66,8 +66,7 @@ const mainCheckout = (repo: string) => {
 // the .gitignore, the folder the setup goes in]. First a subfolder per checkout in the main checkout,
 // so worktrees share one list but a bare equip run never picks another checkout's ticket; then this
 // checkout's own .equip/setups; then ~/.equip, where older versions saved and a sandbox that can't write the repo still can.
-const ownDirs = (repo: string, home: string) => {
-	const main = mainCheckout(repo);
+const ownDirs = (repo: string, home: string, main = mainCheckout(repo)) => {
 	const dirs: [string, string][] = [
 		[repoSetups(repo), repoSetups(repo)],
 		[dirname(equipDir("setups", repo, home)), equipDir("setups", repo, home)],
@@ -90,7 +89,7 @@ const allDirs = (repo: string, home: string) => {
 				.filter((e) => e.isDirectory())
 				.map((e) => join(repoSetups(main), e.name));
 		} catch {}
-	return [...ownDirs(repo, home).map(([, dir]) => dir), ...shared];
+	return [...ownDirs(repo, home, main).map(([, dir]) => dir), ...shared];
 };
 
 const privateDir = (dir: string) => {
@@ -190,9 +189,15 @@ export function findSetup(
 	name: string | undefined,
 	repo: string,
 	home = homedir(),
-): { path: string } | { error: string } {
+): { path: string; from?: string } | { error: string } {
 	// With no name, only this checkout's own setups: another worktree's newest is another ticket.
 	const own = ownDirs(repo, home);
+	const ownSet = new Set(own.map(([, dir]) => dir));
+	// A setup found in another checkout's folder says so: it is another worktree's ticket.
+	const hit = (path: string) =>
+		ownSet.has(dirname(path))
+			? { path }
+			: { path, from: basename(dirname(path)) };
 	const saved = savedFiles(
 		name === undefined ? own.map(([, dir]) => dir) : allDirs(repo, home),
 	);
@@ -204,10 +209,10 @@ export function findSetup(
 		fs.map((f) => `  ${f.name}`).join("\n");
 	if (name === undefined) return { path: saved[0].path };
 	const exact = saved.find((f) => f.name === name || f.name === `${name}.json`);
-	if (exact) return { path: exact.path };
+	if (exact) return hit(exact.path);
 	// Against the name without .json, so "setup.json" never matches part of "…-onboarding-setup.json".
 	const hits = saved.filter((f) => f.name.slice(0, -5).includes(name));
-	if (hits.length === 1) return { path: hits[0].path };
+	if (hits.length === 1) return hit(hits[0].path);
 	if (hits.length)
 		return {
 			error: `"${name}" matches several setups:\n${list(hits)}`,

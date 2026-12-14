@@ -69,6 +69,10 @@ export async function runCommand(
 		}
 		setupFile = found.path;
 		io.err(`setup: ${basename(found.path)}`);
+		if (found.from)
+			io.err(
+				`warning  this setup was saved from another checkout (${found.from})`,
+			);
 	}
 	try {
 		const summary = await runStages({
