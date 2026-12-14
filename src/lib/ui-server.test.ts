@@ -1,12 +1,12 @@
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pkg, setupOf } from "#/executor/fixtures";
 import { handoffOf } from "#/executor/handoff";
 import { equipDir } from "./home";
-import { distOf, startUi } from "./ui-server";
+import { distOf, staleBuild, startUi } from "./ui-server";
 
 test("the build folder is a decoded path, so a clone path with a space or ü still finds it", () => {
 	assert.equal(
@@ -172,4 +172,22 @@ test("without --port, a taken default moves to the next free port", async () => 
 		await first.stop();
 		await second.stop();
 	}
+});
+
+test("a clone's UI build older than its source is stale; a package install without src never is", () => {
+	const root = mkdtempSync(join(tmpdir(), "ui-stale-"));
+	const dist = join(root, "dist", "client");
+	mkdirSync(dist, { recursive: true });
+	writeFileSync(join(dist, "_shell.html"), "");
+	assert.equal(staleBuild(dist), false, "no src/: a package install");
+	mkdirSync(join(root, "src", "routes"), { recursive: true });
+	writeFileSync(join(root, "src", "cli.ts"), "");
+	const page = join(root, "src", "routes", "index.tsx");
+	writeFileSync(page, "");
+	const old = new Date(Date.now() - 60_000);
+	utimesSync(page, old, old);
+	assert.equal(staleBuild(dist), false, "source older than the build");
+	const future = new Date(Date.now() + 60_000);
+	utimesSync(page, future, future);
+	assert.equal(staleBuild(dist), true, "source changed after the build");
 });

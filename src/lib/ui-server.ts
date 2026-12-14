@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
 import {
 	createServer,
 	type IncomingMessage,
@@ -25,6 +25,22 @@ const TYPES: Record<string, string> = {
 	".json": "application/json",
 	".txt": "text/plain; charset=utf-8",
 };
+
+// In a clone, a git pull updates the source but not dist/: a build older than any UI source file is stale.
+// A package install has no src/, so it never warns.
+export function staleBuild(dist: string) {
+	const src = resolve(dist, "../../src");
+	if (!existsSync(join(src, "cli.ts"))) return false;
+	const built = statSync(join(dist, SHELL)).mtimeMs;
+	return ["routes", "components", "styles.css"].some((entry) => {
+		const path = join(src, entry);
+		if (!existsSync(path)) return false;
+		const files = statSync(path).isDirectory()
+			? readdirSync(path, { recursive: true }).map((f) => join(path, String(f)))
+			: [path];
+		return files.some((f) => statSync(f).mtimeMs > built);
+	});
+}
 
 type Options = { repo: string; home?: string; port?: number; dist?: string };
 
@@ -154,6 +170,10 @@ export async function uiCommand(args: string[]) {
 		);
 		return 1;
 	}
+	if (staleBuild(DIST))
+		console.error(
+			`warning  The UI build is older than the source: run bun run build in ${resolve(DIST, "../..")} to see the current UI.`,
+		);
 	const repo = repoRoot(process.env);
 	let server: Awaited<ReturnType<typeof startUi>>;
 	try {
