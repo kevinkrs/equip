@@ -127,6 +127,9 @@ figure { margin: 0; }
   overflow: hidden;
 }
 .shot img { display: block; width: 100%; height: auto; }
+/* The frame stays navy in both themes, so its fallback text keeps the dark theme's colours. */
+.shot noscript p { margin: 0; padding: 1.25rem 1.5rem; color: #e8eeff; }
+.shot noscript a { color: #6ea8ff; }
 /* The hero demo is the app itself, in its own document so its styles stay its own. */
 .demo-label { margin: 3.5rem 0 0.85rem; font-weight: 700; }
 .demo .shot { margin-top: 0; }
