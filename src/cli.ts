@@ -18,6 +18,12 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //   equip ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
 // Settings come from the environment and ~/.equip/.env, then equip.config.json at the project's root.
 // No other .env is read: Node loads none, and this file's shebang turns Bun's autoload off, so a repo's key is never billed by equip.
+const usage =
+	"Usage: equip install | equip init [flags] | equip profile | equip triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | equip prompt | equip plan - | equip run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet] | equip ui [--port N]";
+if (["--help", "-h", "help"].includes(process.argv[2] ?? "")) {
+	console.log(usage);
+	process.exit(0);
+}
 const envError = loadUserEnv(
 	process.env,
 	homedir(),
@@ -29,8 +35,6 @@ else if (envError) {
 	console.error(envError);
 	process.exit(1);
 }
-const usage =
-	"Usage: equip install | equip init [flags] | equip profile | equip triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | equip prompt | equip plan - | equip run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet] | equip ui [--port N]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");

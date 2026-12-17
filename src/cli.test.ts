@@ -59,6 +59,14 @@ test("an unknown flag prints the usage and exits 2", () => {
 	assert.match(r.stderr, /Usage:/);
 });
 
+for (const flag of ["--help", "-h", "help"])
+	test(`equip ${flag} prints the usage to stdout and exits 0`, () => {
+		const r = cli(flag);
+		assert.equal(r.status, 0);
+		assert.match(r.stdout, /^Usage: equip install/);
+		assert.equal(r.stderr, "");
+	});
+
 // A real task link without ASANA_TOKEN fails before any model call, so that error shows the flag was read.
 for (const out of [["--out=x.json"], ["--out", "x.json"]])
 	test(`${out.join(" ")} is accepted`, () => {
