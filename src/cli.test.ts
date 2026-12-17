@@ -603,7 +603,7 @@ const triageWith = async (
 	}
 };
 
-test("triage saves the setup under ~/.equip/setups, keeps stdout the JSON, and ends with the next command", async () => {
+test("triage saves the setup in the repo's .equip/setups, keeps stdout the JSON, and ends with the next command", async () => {
 	const out = join(
 		mkdtempSync(join(tmpdir(), "cli-out-")),
 		"a",
@@ -616,7 +616,7 @@ test("triage saves the setup under ~/.equip/setups, keeps stdout the JSON, and e
 	assert.equal(setup.assessment.packages[0].id, "typo");
 	const m = r.stderr.match(/Setup saved: (.+)\nNext: equip run\n$/);
 	assert.ok(m, r.stderr);
-	assert.equal(dirname(m[1]), equipDir("setups", r.root, r.home));
+	assert.equal(dirname(dirname(m[1])), join(r.root, ".equip", "setups"));
 	assert.deepEqual(JSON.parse(readFileSync(m[1], "utf8")), setup);
 	assert.deepEqual(JSON.parse(readFileSync(out, "utf8")), setup);
 });
@@ -762,7 +762,7 @@ const sessionCli = (input: string, ...args: string[]) => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	execFileSync("git", ["init", "-q"], { cwd: root });
 	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
-	return { ...runWith(root, { HOME: home }, input, ...args), home };
+	return { ...runWith(root, { HOME: home }, input, ...args), root, home };
 };
 const sessionInput = {
 	ticket: "Fix the typo $(touch pwned)",
@@ -820,6 +820,7 @@ test("equip plan - turns the session's assessment into the plan by the ruleset, 
 	);
 	const saved = r.stderr.match(/Setup saved: (.+)\n/)?.[1];
 	assert.ok(saved, r.stderr);
+	assert.equal(dirname(dirname(saved)), join(r.root, ".equip", "setups"));
 	const setup = JSON.parse(readFileSync(saved, "utf8"));
 	assert.deepStrictEqual(
 		[
@@ -853,11 +854,13 @@ test("equip plan - refuses an assessment off the schema with exit 2 and says wha
 });
 
 test("equip plan - still prints the plan when the setup can't be saved, and exits 1 so the skill passes the warning on", () => {
-	// A file where ~/.equip should be makes the save fail.
-	const blocked = mkdtempSync(join(tmpdir(), "cli-home-"));
-	writeFileSync(join(blocked, ".equip"), "");
+	// Files where the repo's .equip/setups and ~/.equip should be make every save fail.
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
 	execFileSync("git", ["init", "-q"], { cwd: root });
+	mkdirSync(join(root, ".equip"));
+	writeFileSync(join(root, ".equip", "setups"), "");
+	const blocked = mkdtempSync(join(tmpdir(), "cli-home-"));
+	writeFileSync(join(blocked, ".equip"), "");
 	const b = runWith(
 		root,
 		{ HOME: blocked },
@@ -868,6 +871,36 @@ test("equip plan - still prints the plan when the setup can't be saved, and exit
 	assert.equal(b.status, 1, b.stderr);
 	assert.equal(JSON.parse(b.stdout).worker.model, "sonnet");
 	assert.match(b.stderr, /Could not save the setup/);
+});
+
+test("equip plan - goes on without a ~/.equip/.env it may not read, as in a sandbox; triage still stops", () => {
+	const home = mkdtempSync(join(tmpdir(), "cli-home-"));
+	mkdirSync(join(home, ".equip"));
+	writeFileSync(userEnvPath(home), "EQUIP_MODEL_STANDARD=x\n");
+	chmodSync(userEnvPath(home), 0o000);
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	const r = runWith(
+		root,
+		{ HOME: home },
+		JSON.stringify(sessionInput),
+		"plan",
+		"-",
+	);
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(
+		r.stderr,
+		/^note {2}Could not read ~\/\.equip\/\.env \((EPERM|EACCES)\): going on without it, so its EQUIP_\* settings \(models, EQUIP_REPO\) don't apply to this run\.\n/,
+	);
+	assert.equal(JSON.parse(r.stdout).worker.model, "sonnet");
+	const saved = r.stderr.match(/Setup saved: (.+)\n/)?.[1];
+	assert.ok(saved && existsSync(saved), r.stderr);
+	const t = run(root, { HOME: home }, "triage", "Fix the typo");
+	assert.equal(t.status, 1);
+	assert.match(
+		t.stderr,
+		/^Could not read ~\/\.equip\/\.env: (EPERM|EACCES)\n$/,
+	);
 });
 
 test("equip plan - accepts a pasted ticket with link null, as models often write it", () => {
