@@ -18,7 +18,7 @@ The plan isn't enforced yet. Your session is told to follow it, and nothing stop
 4. **Execution.** The worker runs as a subagent on the setup's model. The reviewers then read its changes, for at most 2 rounds.
 
 **Complex tickets** (30+ hours across 2+ areas, or complex work on money or auth) get more:
-- A design stop when a complexity-4+ package touches money or auth: a read-only agent on the strong tier writes a design, and the work starts only after you approve it.
+- A design stop when a complexity-4+ package touches money or auth: a read-only agent on the strong tier writes a design, and your session asks you to approve it before the work starts.
 - A strong review in place of the standard one, of the complexity-4+ packages, or of every package when the ticket touches money, auth or personal data.
 - A design review for frontend packages.
 
@@ -47,7 +47,7 @@ Packages:
 
 Once you say yes, your session runs the setup step by step.
 
-1. **Your approval.** Equip shows the setup and asks whether to run it. Any answer but yes stops here.
+1. **Your approval.** Your session shows the setup and asks whether to run it. It is told to stop on any answer but yes.
 2. **A clean start.** If your working tree has uncommitted changes, Equip says so and suggests a fresh git worktree, so the review sees only the new work.
 3. **Clarify, if the ticket is unclear.** The session lists its open questions and waits for your answers. The worker and the reviewers both get them.
 4. **The design stop, on complex tickets with money or auth.** A read-only agent on the strong tier writes the design. You read it and decide whether it gets built.
