@@ -309,9 +309,9 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: c
       <div class="code">
         <pre><code id="install-cmd">git clone https://github.com/kevinkrs/equip.git
 cd equip
-bun install &amp;&amp; bun run build &amp;&amp; bun link
+bun install &amp;&amp; bun run build &amp;&amp; bun run build:cli &amp;&amp; bun link
 claude plugin marketplace add "$PWD"
-claude plugin install equip@equip-local</code></pre>
+claude plugin install equip@equip</code></pre>
         <button class="copy" type="button" data-copy="install-cmd" aria-live="polite" hidden>Copy</button>
       </div>
       <p class="then">Then, in the repository your ticket belongs to:</p>

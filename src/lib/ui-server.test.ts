@@ -1,12 +1,18 @@
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pkg, setupOf } from "#/executor/fixtures";
 import { handoffOf } from "#/executor/handoff";
 import { equipDir } from "./home";
-import { distOf, startUi } from "./ui-server";
+import { distOf, staleBuild, startUi } from "./ui-server";
 
 test("the build folder is a decoded path, so a clone path with a space or ü still finds it", () => {
 	assert.equal(
@@ -51,13 +57,13 @@ writeFileSync(
 writeFileSync(join(setups, "notes.json"), JSON.stringify(older));
 
 // A random free port for most tests; only the default-port test uses the 4600 range.
-const server = startUi({
+const server = await startUi({
 	repo,
 	home,
 	dist,
 	port: 20000 + Math.floor(Math.random() * 20000),
 });
-after(() => server.stop(true));
+after(() => server.stop());
 const base = `http://127.0.0.1:${server.port}`;
 const own = `127.0.0.1:${server.port}`;
 
@@ -136,10 +142,12 @@ test("the handoff route gives the same command as handoffOf", async () => {
 });
 
 test("static files come from the build, and any other path gets the shell", async () => {
+	const js = await fetch(`${base}/assets/app.js`);
 	assert.equal(
-		await (await fetch(`${base}/assets/app.js`)).text(),
-		"console.log(1)",
+		js.headers.get("content-type"),
+		"text/javascript; charset=utf-8",
 	);
+	assert.equal(await js.text(), "console.log(1)");
 	for (const path of [
 		"/",
 		"/some/route",
@@ -153,21 +161,43 @@ test("static files come from the build, and any other path gets the shell", asyn
 		);
 });
 
-test("a port the user picked that is taken is refused, not swapped", () => {
-	assert.throws(() => startUi({ repo, home, dist, port: server.port }), {
+test("a port the user picked that is taken is refused, not swapped", async () => {
+	await assert.rejects(startUi({ repo, home, dist, port: server.port }), {
 		message: `Port ${server.port} is in use.`,
 	});
 });
 
 test("without --port, a taken default moves to the next free port", async () => {
-	const first = startUi({ repo, home, dist });
-	const second = startUi({ repo, home, dist });
+	const first = await startUi({ repo, home, dist });
+	const second = await startUi({ repo, home, dist });
 	try {
 		// A real `equip ui` may hold ports in the range too, so only the order and the range are fixed.
 		assert.ok(first.port >= 4600 && second.port > first.port);
 		assert.ok(second.port <= 4619);
 	} finally {
-		await first.stop(true);
-		await second.stop(true);
+		await first.stop();
+		await second.stop();
 	}
+});
+
+test("a clone's UI build older than its source is stale; a package install without src never is", () => {
+	const root = mkdtempSync(join(tmpdir(), "ui-stale-"));
+	const dist = join(root, "dist", "client");
+	mkdirSync(dist, { recursive: true });
+	writeFileSync(join(dist, "_shell.html"), "");
+	assert.equal(staleBuild(dist), false, "no src/: a package install");
+	mkdirSync(join(root, "src", "routes"), { recursive: true });
+	writeFileSync(join(root, "src", "cli.ts"), "");
+	const page = join(root, "src", "routes", "index.tsx");
+	writeFileSync(page, "");
+	const old = new Date(Date.now() - 60_000);
+	utimesSync(page, old, old);
+	assert.equal(staleBuild(dist), false, "source older than the build");
+	const future = new Date(Date.now() + 60_000);
+	utimesSync(page, future, future);
+	assert.equal(staleBuild(dist), true, "source changed after the build");
+	utimesSync(page, old, old);
+	// An editor's lock file is a dangling symlink; it must not stop the UI.
+	symlinkSync("user@host.123", join(root, "src", "routes", ".#index.tsx"));
+	assert.equal(staleBuild(dist), false, "a dangling symlink is skipped");
 });

@@ -59,6 +59,14 @@ test("an unknown flag prints the usage and exits 2", () => {
 	assert.match(r.stderr, /Usage:/);
 });
 
+for (const flag of ["--help", "-h", "help"])
+	test(`equip ${flag} prints the usage to stdout and exits 0`, () => {
+		const r = cli(flag);
+		assert.equal(r.status, 0);
+		assert.match(r.stdout, /^Usage: equip install/);
+		assert.equal(r.stderr, "");
+	});
+
 // A real task link without ASANA_TOKEN fails before any model call, so that error shows the flag was read.
 for (const out of [["--out=x.json"], ["--out", "x.json"]])
 	test(`${out.join(" ")} is accepted`, () => {
@@ -123,7 +131,7 @@ test("profile from a subfolder writes to the git root and notes each env overrid
 	);
 });
 
-// Run as `equip` runs after bun link: through the shebang. The test sandbox refuses any file named .env,
+// Run as the source runs directly: through its bun shebang. The test sandbox refuses any file named .env,
 // so the repo's file is .env.development, which Bun autoloads from the working directory the same way.
 test("equip ignores the working directory's env files and reads ~/.equip/.env", () => {
 	const cwd = realpathSync(mkdtempSync(join(tmpdir(), "cli-")));
@@ -280,7 +288,7 @@ test("an unknown command prints the usage even with a broken team file", () => {
 	writeFileSync(join(root, "equip.config.json"), "{oops");
 	const r = run(root, {}, "bogus");
 	assert.equal(r.status, 2);
-	assert.match(r.stderr, /^Usage: equip init/);
+	assert.match(r.stderr, /^Usage: equip install/);
 });
 
 // equip run in a fresh git repo, with a fake claude first on PATH that fails when $FAIL is a file.

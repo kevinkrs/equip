@@ -53,11 +53,11 @@ Versioning: a minor version only adds optional fields, and readers ignore fields
 
 ### Dashboard (Built)
 
-A full-screen canvas with the chain of agents, a floating window with a switcher between the repo's saved setups, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress. `equip ui` serves it as a single-page app from a `Bun.serve` on 127.0.0.1 (`src/lib/ui-server.ts`), which lists and reads the setup files and builds the handoff command. It refreshes the list every 3 s while the tab is visible.
+A full-screen canvas with the chain of agents, a floating window with a switcher between the repo's saved setups, and a details view per agent explaining why it is there and what it does. It shows the proposed setup; it does not show progress. `equip ui` serves it as a single-page app from a `node:http` server on 127.0.0.1 (`src/lib/ui-server.ts`), which lists and reads the setup files and builds the handoff command. It refreshes the list every 3 s while the tab is visible.
 
 ### Configuration (Built)
 
-The team settings live in `equip.config.json` at the repository root, committed; `schema/equip-config-1.json` is its JSON Schema. Each one can be overridden by an environment variable, documented in `.env.example`; precedence is env, then the file, then the built-in default. Keys and endpoints stay in `~/.equip/.env`, outside every repo; the CLI's shebang (`bun --no-env-file`) keeps Bun from loading the `.env` of the folder it runs in. The `EQUIP_*` settings and the file are validated in `src/lib/config.ts`; the provider and OpenTelemetry settings are read by the SDKs and the CLI as they are.
+The team settings live in `equip.config.json` at the repository root, committed; `schema/equip-config-1.json` is its JSON Schema. Each one can be overridden by an environment variable, documented in `.env.example`; precedence is env, then the file, then the built-in default. Keys and endpoints stay in `~/.equip/.env`, outside every repo; the shipped CLI runs on Node.js, which loads no `.env`, and the source runs with `bun --no-env-file`, so neither loads the `.env` of the folder it runs in. The `EQUIP_*` settings and the file are validated in `src/lib/config.ts`; the provider and OpenTelemetry settings are read by the SDKs and the CLI as they are.
 
 - **The triage model** (`EQUIP_AGENT_MODEL`), as `provider:model-name`. Anthropic and OpenAI-compatible endpoints work out of the box, which includes local servers such as Ollama. Other LangChain providers need their package installed.
 - **The harness** (`EQUIP_HARNESS`): the Deep Agents harness, or one plain model call.

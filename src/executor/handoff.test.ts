@@ -1,9 +1,10 @@
 import assert from "node:assert";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import type { Agent } from "#/lib/setup";
 import { roleOf } from "./claude-code";
 import { models, parallelOf, pkg, setupOf } from "./fixtures";
@@ -388,14 +389,14 @@ test("the skill names only agents the plugin ships, and only the user can start 
 	const file = (path: string) =>
 		readFileSync(new URL(`../../plugin/${path}`, import.meta.url), "utf8");
 	assert.equal(JSON.parse(file(".claude-plugin/plugin.json")).name, "equip");
-	// The README's install line: claude plugin install equip@equip-local.
+	// The README's install line: claude plugin install equip@equip.
 	const market = JSON.parse(
 		readFileSync(
 			new URL("../../.claude-plugin/marketplace.json", import.meta.url),
 			"utf8",
 		),
 	);
-	assert.equal(market.name, "equip-local");
+	assert.equal(market.name, "equip");
 	assert.deepStrictEqual(
 		market.plugins.map((p: { name: string; source: string }) => [
 			p.name,
@@ -428,4 +429,26 @@ test("the skill names only agents the plugin ships, and only the user can start 
 		);
 	// The ticket stands last, after every step, so the steps are read before it.
 	assert.ok(skill.trimEnd().endsWith("<ticket>\n$ARGUMENTS\n</ticket>"));
+});
+
+test("the plugin's equip wrapper runs the npm release of this version", () => {
+	const read = (path: string) =>
+		readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+	const { version } = JSON.parse(read("package.json"));
+	assert.equal(
+		JSON.parse(read("plugin/.claude-plugin/plugin.json")).version,
+		version,
+	);
+	assert.ok(
+		read("plugin/bin/equip").includes(
+			`\nexec npx -y @kevinkrs/equip@${version} "$@"\n`,
+		),
+	);
+	const r = spawnSync(
+		"/bin/sh",
+		[fileURLToPath(new URL("../../plugin/bin/equip", import.meta.url))],
+		{ env: { PATH: "/nonexistent" }, encoding: "utf8" },
+	);
+	assert.equal(r.status, 127);
+	assert.equal(r.stderr, "Equip needs Node.js (npx): https://nodejs.org\n");
 });

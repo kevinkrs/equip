@@ -5,7 +5,8 @@ import { parseArgs } from "node:util";
 import { loadUserEnv } from "./lib/config";
 import { PROFILE_PATH, writeProfile } from "./lib/profile";
 
-// Runs from inside the project a ticket lands in, as equip after bun link, or as bun --no-env-file <this repo>/src/cli.ts:
+// Runs from inside the project a ticket lands in, as equip (the Node build in dist/cli), or as bun --no-env-file <this repo>/src/cli.ts:
+//   equip install                                 add the equip plugin to Claude Code (claude plugin marketplace add, then install)
 //   equip init [flags]                            set up equip.config.json and ~/.equip/.env, asking, or from flags with --yes
 //   equip profile                                 build or refresh the project profile
 //   equip triage [--] <link|text> [--out <file>]  triage a ticket against that project; the setup is saved under the repo's .equip/setups, and --out writes a copy;
@@ -16,7 +17,13 @@ import { PROFILE_PATH, writeProfile } from "./lib/profile";
 //                                                without a path, this checkout's newest saved setup or the one whose name matches
 //   equip ui [--port N]                           serve the web UI of the repo's saved setups on 127.0.0.1
 // Settings come from the environment and ~/.equip/.env, then equip.config.json at the project's root.
-// No other .env is read: the shebang turns Bun's autoload off, so a repo's key is never billed by equip.
+// No other .env is read: Node loads none, and this file's shebang turns Bun's autoload off, so a repo's key is never billed by equip.
+const usage =
+	"Usage: equip install | equip init [flags] | equip profile | equip triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | equip prompt | equip plan - | equip run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet] | equip ui [--port N]";
+if (["--help", "-h", "help"].includes(process.argv[2] ?? "")) {
+	console.log(usage);
+	process.exit(0);
+}
 const envError = loadUserEnv(
 	process.env,
 	homedir(),
@@ -28,8 +35,6 @@ else if (envError) {
 	console.error(envError);
 	process.exit(1);
 }
-const usage =
-	"Usage: equip init [flags] | equip profile | equip triage [--] <ticket link or text> [--out <file>] [--quiet] [--handoff] | equip prompt | equip plan - | equip run [<setup.json> or name] [--record-root <dir>] [--run-id <id>] [--tier-only] [--quiet] | equip ui [--port N]";
 // init comes first: it must run without loading the team file it is about to write.
 if (process.argv[2] === "init") {
 	const { runInit } = await import("./lib/init-run");
@@ -46,6 +51,10 @@ if (process.argv[2] === "init") {
 	});
 	process.exit();
 }
+if (process.argv[2] === "install") {
+	const { installCommand } = await import("./lib/install");
+	process.exit(installCommand());
+}
 // The /equip skill's commands: the session triages, so no model key is needed.
 if (process.argv[2] === "prompt" || process.argv[2] === "plan") {
 	const { sessionCommand } = await import("./lib/session-triage");
@@ -55,7 +64,7 @@ if (process.argv[2] === "prompt" || process.argv[2] === "plan") {
 // ui only reads saved setups: no team file, no key. It keeps running until Ctrl-C.
 if (process.argv[2] === "ui") {
 	const { uiCommand } = await import("./lib/ui-server");
-	const code = uiCommand(process.argv.slice(3));
+	const code = await uiCommand(process.argv.slice(3));
 	if (code !== undefined) process.exit(code);
 	await new Promise(() => {});
 }
