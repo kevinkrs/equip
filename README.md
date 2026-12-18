@@ -8,7 +8,7 @@ Equip reads a ticket and writes a plan: which model does the work, whether quest
 
 The plan isn't enforced yet. Your session is told to follow it, and nothing stops it from doing otherwise.
 
-![The setup for a ticket in the Equip UI: stages, agents and model tiers](assets/readme/canvas.png)
+![The setup for a ticket in the Equip UI: stages, agents and models](assets/readme/canvas.png)
 
 ## How it works
 
