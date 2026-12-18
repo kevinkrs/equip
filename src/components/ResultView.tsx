@@ -132,11 +132,14 @@ export function ResultView({
 	selected,
 	focusOnOpen = false,
 	onSelect,
+	handoff = true,
 }: {
 	t: Triage;
 	selected?: string;
 	focusOnOpen?: boolean;
 	onSelect: (key?: string) => void;
+	// The site's demo has no server to build the command.
+	handoff?: boolean;
 }) {
 	const { hardness, assessment, setup } = t;
 	// Escape clears the selection from anywhere on the page.
@@ -160,7 +163,13 @@ export function ResultView({
 				: focusOnOpen
 					? document.getElementById("verdict-title")
 					: null;
-		target?.scrollIntoView({ block: "center" });
+		// Scroll only the result pane: scrollIntoView would also scroll the page around the site's demo iframe.
+		const box = target?.closest(".result-scroll");
+		if (box && target) {
+			const b = box.getBoundingClientRect();
+			const r = target.getBoundingClientRect();
+			box.scrollTop += r.top - b.top - (b.height - r.height) / 2;
+		}
 		target?.focus({ preventScroll: true });
 	}, []);
 	const agents = setup.steps.flatMap((s) => s.agents);
@@ -271,7 +280,7 @@ export function ResultView({
 					)}
 					<p className="text-[var(--muted)]">{sentence(setup.summary)}</p>
 				</div>
-				<Handoff t={t} />
+				{handoff && <Handoff t={t} />}
 				<TriageMeta t={t} />
 			</section>
 

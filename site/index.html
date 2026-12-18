@@ -127,6 +127,13 @@ figure { margin: 0; }
   overflow: hidden;
 }
 .shot img { display: block; width: 100%; height: auto; }
+/* The frame stays navy in both themes, so its fallback text keeps the dark theme's colours. */
+.shot noscript p { margin: 0; padding: 1.25rem 1.5rem; color: #e8eeff; }
+.shot noscript a { color: #6ea8ff; }
+/* The hero demo is the app itself, in its own document so its styles stay its own. */
+.demo-label { margin: 3.5rem 0 0.85rem; font-weight: 700; }
+.demo .shot { margin-top: 0; }
+.shot iframe { display: block; width: 100%; height: min(78vh, 720px); min-height: 520px; border: 0; }
 figcaption { margin-top: 0.85rem; font-size: 0.9375rem; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
   .hero .shot { animation: rise 900ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both; }
@@ -139,7 +146,7 @@ figcaption { margin-top: 0.85rem; font-size: 0.9375rem; color: var(--muted); }
 /* Sections */
 section { padding-block: 5rem; }
 h2 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.1; font-weight: 800; letter-spacing: -0.03em; text-wrap: balance; }
-.intro { margin: 1rem 0 0; max-width: 60ch; color: var(--muted); }
+.intro, .note { margin: 1rem 0 0; max-width: 60ch; color: var(--muted); }
 
 /* How it works: a sequence with one gate */
 .steps { list-style: none; margin: 2.75rem 0 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(4, 1fr); counter-reset: step; }
@@ -167,12 +174,11 @@ h2 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.1; font-w
 .steps .gate h3::after { content: " · it asks first"; font-weight: 600; font-size: 0.8125rem; color: var(--accent); white-space: nowrap; }
 
 /* Does it work */
-.bench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 3rem; align-items: start; }
-.facts { margin: 0; display: grid; gap: 0; border-top: 1px solid var(--line-strong); }
-.facts div { padding-block: 1rem; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 9rem 1fr; gap: 1rem; }
-.facts dt { font-weight: 800; }
-.facts dd { margin: 0; color: var(--muted); }
-.bench .more { margin-top: 1.5rem; font-weight: 700; }
+/* A first-person note from the founder: one reading column. */
+.letter { max-width: 42rem; margin-inline: auto; }
+.letter p { margin: 1.1rem 0 0; color: var(--muted); }
+.letter .lead { margin-top: 1.25rem; font-size: 1.3rem; font-weight: 700; color: var(--text); }
+.letter .more { margin-top: 2rem; }
 
 /* Install */
 .code {
@@ -195,6 +201,8 @@ h2 { margin: 0; font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.1; font-w
 }
 .code .copy:hover { background: #16244a; }
 .then { margin: 2rem 0 0; }
+.launch { margin: 2.5rem 0 0; padding-top: 1.5rem; border-top: 1px solid color-mix(in srgb, var(--muted) 30%, transparent); }
+.launch .label { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--accent); }
 .code.small pre { font-size: 0.95rem; }
 
 /* Closing and footer */
@@ -205,18 +213,19 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: c
 
 @media (max-width: 960px) {
   .steps { grid-template-columns: repeat(2, 1fr); }
-  .bench { grid-template-columns: 1fr; gap: 2rem; }
 }
 @media (max-width: 560px) {
   .hero { padding-block: 2.5rem 2rem; }
+  .demo-label { margin-top: 2.5rem; }
+  .shot iframe { height: 480px; }
   section { padding-block: 3.5rem; }
   .steps { grid-template-columns: 1fr; }
-  .facts div { grid-template-columns: 1fr; gap: 0.25rem; }
   .shot { margin-top: 2.5rem; border-radius: 12px; }
   .code .copy { position: static; margin: 0.6rem 0.6rem 0; }
   .steps .gate h3::after { display: block; margin-top: 0.2rem; }
 }
 </style>
+<noscript><style>.shot iframe { display: none; }</style></noscript>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -242,11 +251,13 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: c
       </a>
     </div>
     <p class="fine">Open source, Apache-2.0. A Claude Code plugin.</p>
-    <figure>
+    <figure class="demo">
+      <p class="demo-label">A real plan from Equip, for a ticket written from Actual Budget's public PR #8878.</p>
       <div class="shot">
-        <img src="assets/canvas.png" width="2994" height="1722" alt="The Equip UI showing one ticket's setup: the ticket, rated 5 of 5 very hard, then an Opus 5.5 design stop, a Sonnet 5.5 worker on 7 packages in order, and an Opus 5.5 strong review.">
+        <noscript><p>The live demo needs JavaScript. The plan it shows is in <a href="https://github.com/kevinkrs/equip/blob/main/site-demo/actual-8878.json">site-demo/actual-8878.json</a>.</p></noscript>
+        <iframe src="demo/index.html" title="Interactive demo: Equip's plan for actual #8878. Select a step to see the rule behind it." loading="eager"></iframe>
       </div>
-      <figcaption>The setup for one ticket: each stage, its agent and its model tier.</figcaption>
+      <figcaption>Triaged by Claude Sonnet in a Claude Code session, planned by ruleset 7.1. Ticket: <a href="https://github.com/actualbudget/actual/pull/8878">actualbudget/actual #8878</a>. This demo shows the plan only; nothing runs here.</figcaption>
     </figure>
   </div>
 
@@ -281,17 +292,13 @@ footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: c
   </section>
 
   <section id="bench" aria-labelledby="h-bench">
-    <div class="wrap bench">
-      <div>
-        <h2 id="h-bench">Does it work?</h2>
-        <p class="intro">On two epic tickets (wagtail #14477, actual #8878), Equip reached the same result as plain Opus and a hand-built heavy setup. We publish every run, losses included.</p>
-        <p class="more"><a href="https://github.com/kevinkrs/equip/blob/main/bench/results/epics-2026-12-09.md">See every run, with its cost and test results →</a></p>
-      </div>
-      <dl class="facts">
-        <div><dt>Result</dt><dd>The same as plain Opus and a hand-built heavy setup: every run resolved actual and none resolved wagtail, and a blind judge found blocking problems in every diff.</dd></div>
-        <div><dt>Cost</dt><dd>1.4× plain Opus on wagtail, 2.8× on actual, 1.8× in total; about as much as the heavy setup.</dd></div>
-        <div><dt>Sample</dt><dd>Two runs per setup. This shows a direction, not a measurement.</dd></div>
-      </dl>
+    <div class="wrap letter">
+      <h2 id="h-bench">Does it work?</h2>
+      <p class="lead">Honestly: I don't know yet. Equip is experimental.</p>
+      <p>It started in my own workflow. My AGENTS.md defines a design agent and a reviewer, and my sessions kept forgetting they existed. I'd type "use the reviewer" for the fifth time that day and wonder why I was the one keeping track. So I wrote down the rules I was applying in my head, and Equip applies them to every ticket and shows its work.</p>
+      <p>Whether that beats a plain session, and by how much, is something one person can't settle. My first bench runs are early and directional: two tickets, a few runs each. <a href="https://github.com/kevinkrs/equip/blob/main/bench/results/epics-2026-12-09.md">See them →</a></p>
+      <p>So here's the ask: try it on your next few tickets and tell me what happened, good or bad. Did it pick a setup you'd pick? Did your session follow it?</p>
+      <p class="more"><a class="btn btn-quiet" href="https://github.com/kevinkrs/equip/issues">Open an issue →</a></p>
     </div>
   </section>
 
@@ -309,7 +316,21 @@ claude plugin install equip@equip-local</code></pre>
       </div>
       <p class="then">Then, in the repository your ticket belongs to:</p>
       <div class="code small">
-        <pre><code>/equip &lt;Asana link or ticket text&gt;</code></pre>
+        <pre><code>/equip &lt;ticket link or text&gt;</code></pre>
+      </div>
+      <p class="note">Bring the ticket from Asana or a GitHub issue, or paste its text. Your session reads it with the tools it already has, such as an Asana connector or <code>gh</code>; <code>/equip</code> itself connects to nothing.</p>
+      <p class="note">In the web UI (<code>/equip ui</code>), paste the ticket's text, or an Asana link once you've added an Asana token.</p>
+      <div class="launch">
+        <p class="label">Available at launch</p>
+        <p class="intro">You need Claude Code and Node.js.</p>
+        <div class="code small">
+          <pre><code>npx @kevinkrs/equip install</code></pre>
+        </div>
+        <p class="note">This adds Equip's plugin, with the <code>equip</code> command it runs, to Claude Code.</p>
+        <p class="note">Or, with the <code>claude</code> command:</p>
+        <div class="code small">
+          <pre><code>claude plugin install equip --marketplace kevinkrs/equip</code></pre>
+        </div>
       </div>
       <p class="fine">Claude Code only, macOS or Linux, one worker per setup. <a href="https://github.com/kevinkrs/equip#requirements-and-limits">Requirements and limits →</a></p>
     </div>
